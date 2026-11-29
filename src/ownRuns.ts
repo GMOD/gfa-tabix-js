@@ -1,0 +1,104 @@
+import { END_KINDS } from './walkRuns.ts'
+
+import type { WalkRuns } from './walkRuns.ts'
+
+const rejoining = (kind: number) => kind <= END_KINDS.indexOf('elsewhere')
+
+interface OwnRow {
+  hapStart: number
+  own: number
+  missing: number
+  leave: number
+  leaveAgainst: number
+  rejoin: number
+  rejoinAgainst: number
+}
+
+/**
+ * Where a window's walks leave the reference for sequence of their own, as
+ * rows of the cut's departure table, in fragment order: for each fragment
+ * one row per stretch past its first with `offBefore` over 0, then its
+ * `after` end where it rejoins the reference, the departure to the walk's
+ * next fragment or past the window. `hapStarts` is where the own sequence
+ * starts on the walk's contig: for a run, the fragment's start, its lead,
+ * and the bp of the stretches and runs before it; for an end, the
+ * fragment's end less its tail. A stretch is left at its end, or its start
+ * where the walk takes it against the reference, and rejoined at its start,
+ * or its end where taken against it; an end's rejoin, own bp and missing bp
+ * are the end's. A run's `missingBp` is 0, since a fragment lies on one W
+ * line.
+ */
+export function ownRuns({
+  walks,
+  stretches,
+}: Pick<WalkRuns, 'walks' | 'stretches'>): WalkRuns['departing'] {
+  const names: string[] = []
+  const hapStarts: number[] = []
+  const ownBp: number[] = []
+  const missingBp: number[] = []
+  const leavePos: number[] = []
+  const leaveReversed: number[] = []
+  const rejoinPos: number[] = []
+  const rejoinReversed: number[] = []
+  const push = (name: string, row: OwnRow) => {
+    names.push(name)
+    hapStarts.push(row.hapStart)
+    ownBp.push(row.own)
+    missingBp.push(row.missing)
+    leavePos.push(row.leave)
+    leaveReversed.push(row.leaveAgainst)
+    rejoinPos.push(row.rejoin)
+    rejoinReversed.push(row.rejoinAgainst)
+  }
+  const leaveOf = (k: number) =>
+    stretches.against[k] === 1
+      ? stretches.starts[k]!
+      : stretches.starts[k]! + stretches.bp[k]!
+  const rejoinOf = (k: number) =>
+    stretches.against[k] === 1
+      ? stretches.starts[k]! + stretches.bp[k]!
+      : stretches.starts[k]!
+  walks.names.forEach((name, p) => {
+    const first = walks.offsets[p]!
+    const last = walks.offsets[p + 1]! - 1
+    const lead = walks.starts[p]! + walks.leadBp[p]!
+    const { after } = walks
+    let at = lead + stretches.bp[first]!
+    for (let k = first + 1; k <= last; k++) {
+      const own = stretches.offBefore[k]!
+      if (own > 0) {
+        push(name, {
+          hapStart: at,
+          own,
+          missing: 0,
+          leave: leaveOf(k - 1),
+          leaveAgainst: stretches.against[k - 1]!,
+          rejoin: rejoinOf(k),
+          rejoinAgainst: stretches.against[k]!,
+        })
+      }
+      at += own + stretches.bp[k]!
+    }
+    if (last >= first && rejoining(after.kinds[p]!)) {
+      push(name, {
+        hapStart: walks.ends[p]! - walks.tailBp[p]!,
+        own: after.ownBp[p]!,
+        missing: after.missingBp[p]!,
+        leave: leaveOf(last),
+        leaveAgainst: stretches.against[last]!,
+        rejoin: after.pos[p]!,
+        rejoinAgainst: after.reversed[p]!,
+      })
+    }
+  })
+  return {
+    names,
+    hapStarts: Float64Array.from(hapStarts),
+    ownBp: Float64Array.from(ownBp),
+    missingBp: Float64Array.from(missingBp),
+    leavePos: Float64Array.from(leavePos),
+    leaveReversed: Uint8Array.from(leaveReversed),
+    rejoinPos: Float64Array.from(rejoinPos),
+    rejoinReversed: Uint8Array.from(rejoinReversed),
+  }
+}

@@ -3,12 +3,14 @@ import { crc32, deflateRawSync } from 'node:zlib'
 
 import { BlobFile } from 'generic-filehandle2'
 
+import { ownRuns } from './ownRuns.ts'
+import { departureStretch } from './walkDeparture.ts'
 import { WalkFile } from './walkFile.ts'
 import { GAP_KINDS } from './walkGaps.ts'
 import { isPlaceholder, runName } from './walkRows.ts'
 import { END_KINDS } from './walkRuns.ts'
 
-import type { GraphTables } from './util.ts'
+import type { DepartureTable, GraphTables } from './util.ts'
 import type { WalkFilehandle, WalkUnit } from './walkContainer.ts'
 import type { WalkRuns } from './walkRuns.ts'
 import type { FilehandleOptions } from 'generic-filehandle2'
@@ -642,4 +644,88 @@ export function endsAgainstGaps(runs: WalkRuns, tables: GraphTables) {
     }
   })
   return { checked, mismatches }
+}
+
+// A departure table's row as one string of its columns
+const rowKey = (table: WalkRuns['departing'], k: number) =>
+  [
+    table.names[k],
+    table.hapStarts[k],
+    table.ownBp[k],
+    table.missingBp[k],
+    table.leavePos[k],
+    table.leaveReversed[k],
+    table.rejoinPos[k],
+    table.rejoinReversed[k],
+  ].join(' ')
+
+// ownRuns of a window's runs held to its cut's departure table: the rows
+// over the drawn stretch missing from it, as the cut lists those alone, and
+// its rows with own bp, none missing and both breakpoints inside the drawn
+// stretch, of a walk with a fragment, missing from the rows; with how many
+// rows lie off the drawn stretch, which only a plain cut's stretches off it
+// give, and how many follow a lead, another run of the fragment, or a
+// stretch taken against the reference, or rejoin one
+export function ownAgainstCut(runs: WalkRuns, departures: DepartureTable) {
+  const rows = ownRuns(runs)
+  const inCut = new Set(departures.names.map((_, k) => rowKey(departures, k)))
+  const own = new Set(rows.names.map((_, k) => rowKey(rows, k)))
+  const fragmented = new Set(runs.walks.names)
+  const { drawn } = runs
+  const inside = (pos: number) => pos > drawn.start && pos < drawn.end
+  const led = new Set(
+    runs.walks.names.flatMap((name, p) =>
+      runs.walks.leadBp[p]! > 0 ? [name] : [],
+    ),
+  )
+  const seen = new Set<string>()
+  const notInCut: string[] = []
+  const notOwn: string[] = []
+  const out = {
+    rows: rows.names.length,
+    offDrawn: 0,
+    cutRows: 0,
+    led: 0,
+    afterOwn: 0,
+    leavingAgainst: 0,
+    rejoiningAgainst: 0,
+    notInCut,
+    notOwn,
+  }
+  rows.names.forEach((name, k) => {
+    const key = rowKey(rows, k)
+    const [lo, hi] = departureStretch({
+      ownBp: rows.ownBp[k]!,
+      leavePos: rows.leavePos[k]!,
+      leaveReversed: rows.leaveReversed[k] === 1,
+      rejoinPos: rows.rejoinPos[k]!,
+      rejoinReversed: rows.rejoinReversed[k] === 1,
+    })
+    const overDrawn = lo < drawn.end && hi > drawn.start
+    out.offDrawn += overDrawn ? 0 : 1
+    out.led += led.has(name) ? 1 : 0
+    out.afterOwn += seen.has(name) ? 1 : 0
+    out.leavingAgainst += rows.leaveReversed[k]!
+    out.rejoiningAgainst += rows.rejoinReversed[k]!
+    seen.add(name)
+    if (overDrawn && !inCut.has(key)) {
+      notInCut.push(key)
+    }
+  })
+  departures.names.forEach((name, k) => {
+    if (
+      fragmented.has(name) &&
+      departures.ownBp[k]! > 0 &&
+      departures.missingBp[k] === 0 &&
+      inside(departures.leavePos[k]!) &&
+      inside(departures.rejoinPos[k]!)
+    ) {
+      out.cutRows++
+      const key = rowKey(departures, k)
+      if (!own.has(key)) {
+        notOwn.push(key)
+      }
+    }
+  })
+  return out
 }

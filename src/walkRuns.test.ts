@@ -2,11 +2,13 @@ import { readdirSync } from 'node:fs'
 
 import { LocalFile } from 'generic-filehandle2'
 
+import { ownRuns } from './ownRuns.ts'
 import { MissingSequenceError } from './refNames.ts'
 import {
   bytesRead,
   endsAgainstGaps,
   firstDifference,
+  ownAgainstCut,
   readsOf,
   runsBreaks,
   unitsRead,
@@ -283,7 +285,23 @@ interface Sweep {
   overBytes: string[]
   attachChanges: number
   details: string[]
+  own: Record<OwnCount | 'offDrawnContained', number> & {
+    notInCut: string[]
+    notOwn: string[]
+  }
 }
+
+const OWN_COUNTS = [
+  'rows',
+  'offDrawn',
+  'cutRows',
+  'led',
+  'afterOwn',
+  'leavingAgainst',
+  'rejoiningAgainst',
+] as const
+
+type OwnCount = (typeof OWN_COUNTS)[number]
 
 async function sweep(): Promise<Sweep> {
   const out: Sweep = {
@@ -300,6 +318,18 @@ async function sweep(): Promise<Sweep> {
     overBytes: [],
     attachChanges: 0,
     details: [],
+    own: {
+      rows: 0,
+      offDrawn: 0,
+      cutRows: 0,
+      led: 0,
+      afterOwn: 0,
+      leavingAgainst: 0,
+      rejoiningAgainst: 0,
+      offDrawnContained: 0,
+      notInCut: [],
+      notOwn: [],
+    },
   }
   for (const name of FIXTURES) {
     const data = new LocalFile(`${DATA}${name}.walks.gz`)
@@ -394,6 +424,17 @@ async function sweep(): Promise<Sweep> {
               const found = firstDifference(read, expected)
               if (found !== undefined) {
                 out.differences.push(`${where}: ${found}`)
+              }
+              const own = ownAgainstCut(read, tables.departures)
+              for (const count of OWN_COUNTS) {
+                out.own[count] += own[count]
+              }
+              out.own.offDrawnContained += contained ? own.offDrawn : 0
+              for (const key of own.notInCut) {
+                out.own.notInCut.push(`${where}: ${key}`)
+              }
+              for (const key of own.notOwn) {
+                out.own.notOwn.push(`${where}: ${key}`)
               }
               for (const k of casesOf(expected, tables, starts, contained)) {
                 out.cases.set(k, out.cases.get(k)! + 1)
@@ -492,6 +533,29 @@ describe('the fixture sweep: every fixture and reference sequence, plain and con
   test('walkDepartures reads the departures the runs read, haplotype by haplotype', () => {
     expect(result.departuresCompared).toBeGreaterThan(100)
     expect(result.departureMismatches.slice(0, 20)).toEqual([])
+  })
+
+  test("ownRuns' rows over the drawn stretch are rows of the cut's departure table, past a lead, another run and a stretch taken against the reference, and a contained cut's rows all lie over it", () => {
+    const { own } = result
+    console.warn(
+      `ownRuns: ${own.rows} rows, ${own.offDrawn} of them off the drawn stretch; ${own.led} past a lead, ${own.afterOwn} past another run, ${own.leavingAgainst} leaving and ${own.rejoiningAgainst} rejoining a stretch taken against the reference`,
+    )
+    expect(own.offDrawnContained).toBe(0)
+    expect(own.notInCut.slice(0, 20)).toEqual([])
+    expect(own.rows).toBeGreaterThan(1000)
+    expect(own.led).toBeGreaterThan(0)
+    expect(own.afterOwn).toBeGreaterThan(0)
+    expect(own.leavingAgainst).toBeGreaterThan(0)
+    expect(own.rejoiningAgainst).toBeGreaterThan(0)
+  })
+
+  test('every cut departure row with own bp, none missing and both breakpoints inside the drawn stretch, of a walk with a fragment, is a row of ownRuns', () => {
+    const { own } = result
+    console.warn(
+      `cut rows ownRuns lacks: ${own.notOwn.length} of ${own.cutRows}, in ${[...new Set(own.notOwn.map(m => m.split(' ')[0]))].join(', ')}`,
+    )
+    expect(own.cutRows).toBeGreaterThan(1000)
+    expect(own.notOwn.slice(0, 20)).toEqual([])
   })
 
   test('no runs read a detail unit, or more bytes than bytesFor says of the window', () => {
@@ -803,6 +867,60 @@ describe('hand-built fragments', () => {
       recorded.departing.rejoinPos[0],
       recorded.departing.ownBp[0],
     ]).toEqual([30, 40, 5])
+  })
+
+  test("ownRuns gives a row per run of own bp between two stretches of a fragment and per end that rejoins the reference, where it starts on the contig and where it leaves and rejoins, as the cut's departure table does", async () => {
+    const runs = await handRuns(ONE_TILE, whole, { context: 0 })
+    const rows = ownRuns(runs)
+    const table = rows.names.map((name, k) => [
+      name,
+      rows.hapStarts[k],
+      rows.ownBp[k],
+      rows.missingBp[k],
+      rows.leavePos[k],
+      rows.leaveReversed[k],
+      rows.rejoinPos[k],
+      rows.rejoinReversed[k],
+    ])
+    expect(table).toEqual([
+      ['PH#1#p', 21, 15, 0, 21, 0, 31, 0],
+      ['SNP#1#s', 10, 1, 0, 10, 0, 11, 0],
+    ])
+    const ended = ownRuns(
+      await handRuns(TWO_TILES, { start: 0, end: 30 }, { context: 0 }),
+    )
+    expect([
+      ended.names,
+      [...ended.hapStarts],
+      [...ended.ownBp],
+      [...ended.leavePos],
+      [...ended.rejoinPos],
+    ]).toEqual([['RECD#1#b'], [30], [5], [30], [40]])
+    const cut = await walkFileFrom(walkFileOf(ONE_TILE)).getCutForRange(
+      'R#0#c',
+      whole.start,
+      whole.end,
+      { context: 0 },
+    )
+    const { departures } = tablesOf(cut)
+    expect(
+      table.filter(
+        row =>
+          !departures.names.some(
+            (name, k) =>
+              [
+                name,
+                departures.hapStarts[k],
+                departures.ownBp[k],
+                departures.missingBp[k],
+                departures.leavePos[k],
+                departures.leaveReversed[k],
+                departures.rejoinPos[k],
+                departures.rejoinReversed[k],
+              ].join(' ') === row.join(' '),
+          ),
+      ),
+    ).toEqual([])
   })
 
   test('runDepartures reads where each fragment leaves a stretch along its way and rejoins the next', async () => {

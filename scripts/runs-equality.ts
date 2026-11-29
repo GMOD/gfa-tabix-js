@@ -3,7 +3,11 @@
 // getCutForRange's tables with
 // the same options and no budget, every haplotype at once, plain and
 // contained, with the browser's context. Each fragment end is held to the
-// cut's gap rows beside it too, and no runs may read a detail unit. Prints
+// cut's gap rows beside it too, no runs may read a detail unit, and ownRuns
+// of the runs is held to the cut's departure table: every row over the drawn
+// stretch is a row of it, a contained cut's rows all lie over it, and every
+// row of it with own bp, none missing and both breakpoints inside the drawn
+// stretch, of a walk with a fragment, is a row. Prints
 // each window's time and bytes for the runs and for the cut, every
 // difference, and the ends of the walks `--probe` names at a position.
 //
@@ -19,6 +23,7 @@ import {
   bytesRead,
   endsAgainstGaps,
   firstDifference,
+  ownAgainstCut,
   readsOf,
   unitsRead,
 } from '../src/testing.ts'
@@ -123,6 +128,7 @@ for (const { sequence, start, end } of windows) {
     const expected = fragmentRuns(tables, refName, header.holes)
     const found = firstDifference(runs, expected)
     const gaps = endsAgainstGaps(expected, tables)
+    const own = ownAgainstCut(runs, tables.departures)
     compared++
     const kinds = (side: 'before' | 'after') =>
       END_KINDS.map(
@@ -141,11 +147,32 @@ for (const { sequence, start, end } of windows) {
     print(
       `  ends held to the gaps: ${[...gaps.checked].map(([what, n]) => `${what} ${n}`).join(', ')}`,
     )
+    print(
+      `  ownRuns: ${own.rows} rows, ${own.offDrawn} off the drawn stretch, ${own.notInCut.length} over it not in the cut; ${own.cutRows} cut rows inside it, ${own.notOwn.length} not in ownRuns`,
+    )
     const problems = [
       ...(found === undefined ? [] : [`runs differ at ${found}`]),
       ...gaps.mismatches.slice(0, 5).map(m => `gap rows differ: ${m}`),
       ...(gaps.mismatches.length > 5
         ? [`and ${gaps.mismatches.length - 5} more gap rows`]
+        : []),
+      ...own.notInCut
+        .slice(0, 5)
+        .map(key => `an ownRuns row is not in the cut: ${key}`),
+      ...own.notOwn
+        .slice(0, 5)
+        .map(key => `a cut row is not in ownRuns: ${key}`),
+      ...(Math.max(0, own.notInCut.length - 5) +
+        Math.max(0, own.notOwn.length - 5) >
+      0
+        ? [
+            `and ${Math.max(0, own.notInCut.length - 5) + Math.max(0, own.notOwn.length - 5)} more ownRuns rows or cut rows`,
+          ]
+        : []),
+      ...(contained && own.offDrawn > 0
+        ? [
+            `${own.offDrawn} ownRuns rows of a contained cut off the drawn stretch`,
+          ]
         : []),
       ...details.map(u => `a detail unit read: ${u.name}`),
       ...(runsBytes > allowed ? [`runs read ${runsBytes} > ${allowed}`] : []),

@@ -85,6 +85,31 @@ Each fragment end has a kind, an index into `END_KINDS`:
   `ownBp` is NaN for `edge`, and for `nowhere` it is the rest of the run past
   the stretch, all of it off the reference
 
+## Where a run lies on its contig
+
+`ownRuns(runs)` gives a row for each departure of a fragment to sequence of the
+walk's own, in the columns of the cut's departure table: `names`, `hapStarts`,
+`ownBp`, `missingBp`, `leavePos`, `leaveReversed`, `rejoinPos` and
+`rejoinReversed`.
+
+- A row is a stretch past a fragment's first whose `offBefore` is over 0, or the
+  fragment's `after` end where it is `beyond` or `elsewhere`: the departure to
+  the walk's next fragment, as across two W lines that abut or own sequence on
+  another reference sequence, or past the window
+- `hapStarts` is where the own sequence starts on the contig. For a run it is
+  the fragment's start, its `leadBp`, and the bp of the stretches and runs
+  before it. For an end it is the fragment's end less its `tailBp`
+- The leave is the stretch's end before the own sequence, or its start where the
+  walk takes that stretch against the reference. A run's rejoin is the next
+  stretch's start, or its end where the walk takes it against the reference. An
+  end's rejoin, `ownBp` and `missingBp` are the end's
+- A run's `missingBp` is 0
+- Each row over the drawn stretch is a row of the cut's departure table, and
+  each row of that table with own bp, none missing and both breakpoints inside
+  the drawn stretch, of a walk with a fragment, is a row. A contained cut keeps
+  every stretch on the window, so all its rows lie over it. A plain cut's
+  stretches off the window give rows the cut does not list
+
 ## Reading a cut back as runs
 
 `fragmentRuns(tables, refName, holes)` converts a cut's tables to runs. `holes`
@@ -93,4 +118,5 @@ are the walk file header's, which the tables lack. It returns what
 tables' `revisited`, which the caller checks is 0.
 
 `scripts/runs-equality.ts` checks that `getRunsForRange` equals `fragmentRuns`
-of the cut over every fixture window and over the hosted GRCh38 file.
+of the cut over every fixture window and over the hosted GRCh38 file, and holds
+`ownRuns` to the cut's departure table.
