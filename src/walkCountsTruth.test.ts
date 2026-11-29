@@ -28,6 +28,7 @@ const TWINS = new Map([
   ['edgewhole', 'edge'],
   ['gapnanwhole', 'gapnan'],
   ['holetile', 'hole'],
+  ['ownbasesabridged', 'ownbases'],
   ['ownendswhole', 'ownends'],
   ['secondlinewhole', 'secondline'],
   ['sortsfirstwhole', 'sortsfirst'],

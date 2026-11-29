@@ -50,7 +50,8 @@
     "release-check": "vitest run --config release-check/vitest.config.ts",
     "blocks-equality": "node --max-old-space-size=3072 scripts/blocks-equality.ts",
     "runs-equality": "node scripts/runs-equality.ts",
-    "runs-mutants": "node scripts/runs-mutants.ts"
+    "runs-mutants": "node scripts/runs-mutants.ts",
+    "departure-bases": "node scripts/departure-bases.ts"
   },
   "engines": {
     "node": ">=20"

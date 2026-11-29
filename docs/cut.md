@@ -81,6 +81,27 @@ once.
 - Own steps in an abridged piece the cut did not load are a placeholder, which
   `expand` naming the walk reads in full
 
+### Own bases
+
+```ts
+const { tables, sequences } = await walks.getGraphForRange('chr6', start, end, {
+  sequences: true,
+})
+const bases = departureBases(tables, sequences, k)
+```
+
+- `departureBases` gives row `k` of `tables.departures` as bases: its own steps'
+  bases in the walk's order, a reversed step's reverse-complemented, which are
+  the walk's contig from `hapStart` for `ownBp`
+- It is undefined wherever the cut cannot state every base: `missingBp` is not
+  0, the departure has no steps, its steps break (`breakAt`), a step is a
+  placeholder, a step's node has no bases of its length, or the steps' bp do not
+  sum to `ownBp`
+- `sameBases(bases, contig)` is true where the two are the same length and the
+  same bases, upper or lower case, as a soft-masked assembly gives them. Held to
+  the assembly's own bases there, it checks the contig position a walk file
+  states
+
 ## Gaps
 
 `gaps` lists what lies on each walk's contig between its fragments, past its

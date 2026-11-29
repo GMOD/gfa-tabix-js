@@ -56,6 +56,7 @@ export type {
 } from './walkRows.ts'
 export { ATTACH_BP, departureKind, placementChoice } from './walkDeparture.ts'
 export type { DepartureKind, WalkDeparture } from './walkDeparture.ts'
+export { departureBases, sameBases } from './departureBases.ts'
 export { GAP_KINDS } from './walkGaps.ts'
 export type { GapKind, GapSegment, WalkGap } from './walkGaps.ts'
 export { END_KINDS, RunsRefusedError, fragmentRuns } from './walkRuns.ts'
