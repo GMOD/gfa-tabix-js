@@ -1,9 +1,3 @@
-## [Unreleased]
-
-### Other Changes
-
-- Format with the oxfmt config the GMOD graph repos share: oxfmt 0.81.0, prose wrapped at 80, imports sorted with scripts left as written ([ef3900b](https://github.com/GMOD/gfa-tabix-js/commit/ef3900b0277d13fd4c74fc9edd365af10bb76dab))
-
 ## [10.2.0](https://github.com/GMOD/gfa-tabix-js/compare/v10.1.0...v10.2.0) (2026-11-30)
 
 ### Documentation
