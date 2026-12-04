@@ -46,6 +46,7 @@
     "test": "vitest run",
     "prepack": "pnpm build",
     "preversion": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm build",
+    "version": "scripts/version.sh",
     "postversion": "git push --follow-tags",
     "release-check": "vitest run --config release-check/vitest.config.ts",
     "blocks-equality": "node --max-old-space-size=3072 scripts/blocks-equality.ts",
@@ -59,6 +60,7 @@
   "devDependencies": {
     "@gmod/tabix": "^3.13.1",
     "@types/node": "^26.6.11",
+    "git-cliff": "^2.14.2",
     "oxfmt": "^0.81.0",
     "oxlint": "^1.95.0",
     "tsrs": "7.1.0-beta.tsrs5",
