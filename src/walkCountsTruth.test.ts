@@ -442,12 +442,10 @@ test.each(FIXTURES)(
                   problems.push(`${where}: ${problem}`)
                 }
               } catch (error) {
-                if (
-                  !(
-                    more.stepBudget !== undefined &&
-                    error instanceof RegionTooLargeError
-                  )
-                ) {
+                if (!(
+                  more.stepBudget !== undefined &&
+                  error instanceof RegionTooLargeError
+                )) {
                   problems.push(`${where}: throws ${String(error)}`)
                 }
               }
