@@ -15,6 +15,7 @@ export type {
   GraphForRangeOptions,
   RunsForRangeOptions,
   WalkCountOptions,
+  Unabridged,
   WalkCutOptions,
   WalkFileHeader,
   WalkFileOptions,
