@@ -1289,8 +1289,6 @@ function report(kind: string, where: string, lines: string[]) {
 const size = (rows: Rows) =>
   [...rows.values()].reduce((sum, list) => sum + list.length, 0)
 
-const expand = () => true
-
 // A window's cut that expands nothing against the one that expands every
 // walk, and against itself made again by a fresh reader, one cut held at a
 // time
@@ -1559,7 +1557,7 @@ async function main() {
                   stepBudget: Infinity,
                   byteBudget: Infinity,
                   departureByteBudget: Infinity,
-                  ...(expanding ? { expand } : {}),
+                  unabridged: expanding,
                 },
               )
             },

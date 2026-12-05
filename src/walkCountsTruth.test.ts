@@ -3,14 +3,13 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { LocalFile } from 'generic-filehandle2'
 import { expect, test } from 'vitest'
 
-import { rangesRead, readsOf } from './testing.ts'
+import { HollowWalkFile, rangesRead, readsOf } from './testing.ts'
 import { RegionTooLargeError } from './util.ts'
 import { COUNT_REASONS } from './walkCounts.ts'
-import { WalkFile } from './walkFile.ts'
 import { walksKept } from './walkRows.ts'
 
 import type { CountColumns, WalkCounts } from './walkCounts.ts'
-import type { CutForRange, WalkCountOptions } from './walkFile.ts'
+import type { CutForRange, WalkCountOptions, WalkFile } from './walkFile.ts'
 
 const DATA = new URL('../test_data/', import.meta.url).pathname
 
@@ -42,8 +41,8 @@ const gfaOf = (fixture: string) =>
 
 const SETTINGS: [string, WalkCountOptions][] = [
   ['unexpanded', {}],
-  ['expanded', { expand: () => true }],
-  ['expanded within 3 steps', { expand: () => true, stepBudget: 3 }],
+  ['expanded', { unabridged: true }],
+  ['expanded within 3 steps', { unabridged: true, stepBudget: 3 }],
 ]
 
 const linkName = (a: number, b: number) => {
@@ -377,7 +376,7 @@ test.each(FIXTURES)(
   async fixture => {
     const path = `${DATA}${fixture}.R.walks.gz`
     const data = new LocalFile(path)
-    const reader = new WalkFile({
+    const reader = new HollowWalkFile({
       walksFilehandle: data,
       idxFilehandle: new LocalFile(`${path}.idx`),
     })
@@ -431,7 +430,7 @@ test.each(FIXTURES)(
                     found.push(problem)
                   }
                   if (
-                    more.expand &&
+                    more.unabridged === true &&
                     JSON.stringify(rangesRead(counted)) !==
                       JSON.stringify(rangesRead(reads))
                   ) {
@@ -493,7 +492,7 @@ test.each(FIXTURES)(
   "%s: a cut of one haplotype with links 'between' lists only the GFA's links, each the counts find between its nodes, and each it walks",
   async fixture => {
     const path = `${DATA}${fixture}.R.walks.gz`
-    const reader = new WalkFile({
+    const reader = new HollowWalkFile({
       walksFilehandle: new LocalFile(path),
       idxFilehandle: new LocalFile(`${path}.idx`),
     })

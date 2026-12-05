@@ -1,5 +1,7 @@
 import { LocalFile, RemoteFile } from 'generic-filehandle2'
 
+import { abridgedRuns, missedErrorText } from './abridgedWalks.ts'
+import { InFullChoice } from './inFull.ts'
 import {
   MissingSequenceError,
   refNameLookup,
@@ -72,6 +74,8 @@ import {
   windowRuns,
 } from './walkRuns.ts'
 
+import type { AbridgedCut, MissedWalks, Unabridged } from './abridgedWalks.ts'
+import type { InFullPiece } from './inFull.ts'
 import type {
   AbridgedPiece,
   ChunkRef,
@@ -88,7 +92,13 @@ import type {
 } from './walkContainer.ts'
 import type { CountUnit, CountWalk } from './walkCounts.ts'
 import type { WalkDeparture } from './walkDeparture.ts'
-import type { BudgetNames, WalkHeader, WalkRow } from './walkRows.ts'
+import type {
+  BudgetNames,
+  WalkFragment,
+  WalkHeader,
+  WalkNode,
+  WalkRow,
+} from './walkRows.ts'
 import type { RunsPiece } from './walkRuns.ts'
 
 // A window reads whole tiles and keeps the steps on it, so a narrow window
@@ -117,7 +127,8 @@ export const WALK_BUDGETS = Object.freeze({
   attachBp: ATTACH_BP,
 })
 
-// The same cut rules in both; a figure has no window to protect
+// The same cut rules in both; a figure has no window to protect, and fails
+// where a walk it asked for in full stays hollow
 export const CUT_PRESETS = Object.freeze({
   browser: Object.freeze({
     context: WALK_CONTEXT,
@@ -126,6 +137,7 @@ export const CUT_PRESETS = Object.freeze({
     stepBudget: WALK_BUDGETS.stepBudget,
     byteBudget: WALK_BUDGETS.byteBudget,
     departureByteBudget: WALK_BUDGETS.departureByteBudget,
+    missed: 'report',
   }),
   figure: Object.freeze({
     context: WALK_CONTEXT,
@@ -134,6 +146,7 @@ export const CUT_PRESETS = Object.freeze({
     stepBudget: Infinity,
     byteBudget: Infinity,
     departureByteBudget: Infinity,
+    missed: 'throw',
   }),
 }) satisfies Record<string, WalkCutOptions>
 
@@ -243,8 +256,8 @@ export interface WalkCutOptions {
   stepBudget?: number
   // the most compressed bytes a cut fetches from the tiles under its window
   // and context and the tiles fetched for records' own steps, WALK_BUDGETS'
-  // by default; Infinity has no limit. The detail records `expand` reads
-  // count only against stepBudget
+  // by default; Infinity has no limit. The detail units of the walks read in
+  // full are held to it apart, and none over it is read
   byteBudget?: number
   // the most compressed bytes the departure read fetches, WALK_BUDGETS' by
   // default; Infinity has no limit
@@ -275,26 +288,24 @@ export interface WalkCutOptions {
   // keep the reference over the window and its context alone, and split each
   // walk where it steps onto the reference off them
   contained?: boolean
-  // the abridged walks to read from their detail records: those a function
-  // accepts by `sample#haplotype#contig`, or those under any of a list's
-  // PanSN prefixes (`HG00097`, `HG00097#1`); none by default. Of such a walk
-  // the cut reads the records of the pieces whose steps it keeps or attaches
-  expand?: readonly string[] | ((name: string) => boolean)
-  // the abridged walks to read in full, as a spec states them: `true` every
-  // one, `false` none, or those under any of a list's PanSN prefixes, each
-  // beside those `expand` names. `"auto"` reads every one where the cut then
-  // keeps to its budgets, and to WALK_BUDGETS where its own are larger, and
-  // where it does not, or a detail record cannot be read, cuts again with
-  // those `expand` names alone. It reads no detail record where the steps it
-  // is likely to keep pass the step budget, an abridged row's steps counted
-  // by the share of its tile the cut draws, or where the records it would
-  // read are over the byte budget or hold over READ_STEPS_PER_KEPT times the
-  // step budget. A cut that is too large whatever it reads in full throws
-  // without cutting again
-  unabridged?: Unabridged
+  // the abridged walks to read in full, as a spec states them, "auto" by
+  // default and for null. `false` reads none. "auto" reads as many as fit,
+  // chosen per walk before any detail unit is read: fewest stated steps
+  // first, ties in file order, within the cut's step and byte budgets where
+  // they are finite and WALK_BUDGETS' where not, and within `nodeLimit`. A
+  // list reads the walks under its PanSN prefixes (`HG00097`, `HG00097#1`,
+  // `HG00097#1#chr6`) first, in its order, within the cut's own budgets, then
+  // fills as "auto" does. `true` reads every walk within the cut's own
+  // budgets. A walk asked for by a list or by `true` that does not fit stays
+  // hollow and is listed in the result's `abridged.missed`, or throws under
+  // `missed: 'throw'`. A cut too large with no walk in full throws
+  // RegionTooLargeError whatever this says
+  unabridged?: Unabridged | null
+  // what a walk asked for in full that does not fit does: 'report', the
+  // default, leaves it hollow and names it in `abridged.missed`; 'throw'
+  // throws an UnabridgedMissedError
+  missed?: 'report' | 'throw'
 }
-
-export type Unabridged = 'auto' | boolean | readonly string[]
 
 export type WalkCountOptions = Pick<
   WalkCutOptions,
@@ -305,7 +316,7 @@ export type WalkCountOptions = Pick<
   | 'stepBudget'
   | 'byteBudget'
   | 'departureByteBudget'
-  | 'expand'
+  | 'unabridged'
   | 'budgetNames'
 >
 
@@ -333,9 +344,12 @@ type WalkRunsOptions = Pick<
   | 'context'
   | 'contained'
   | 'attachBp'
+  | 'stepBudget'
   | 'byteBudget'
   | 'departureByteBudget'
   | 'budgetNames'
+  | 'unabridged'
+  | 'missed'
 >
 
 export interface RunsForRangeOptions
@@ -455,8 +469,32 @@ interface Met extends Needed {
   into: WalkRow[]
 }
 
-const stepsStatedBy = (items: Met[]) =>
-  items.reduce((sum, item) => sum + item.piece.abridged.steps, 0)
+// What a cut with no walk in full is likely to keep of each window tile, by
+// its rows' count, and the steps those rows give the read budget, an
+// abridged row's left to the walk it is read in full for
+function inFullBase(
+  tiles: WalkUnit[],
+  lines: string[][],
+  keep: ((name: string) => boolean) | undefined,
+  tallyOf = (k: number) => tileSteps(lines[k] ?? [], keep),
+) {
+  return {
+    tiles: tiles.map((unit, k) => ({ unit, kept: tallyOf(k)?.kept ?? 0 })),
+    read: tiles.reduce((sum, _, k) => {
+      const tally = tallyOf(k)
+      const stated = statedAbridgedSteps(lines[k] ?? [], keep)
+      return (
+        sum +
+        (tally
+          ? readSteps({
+              n: Math.max(0, tally.n - stated),
+              interior: tally.interior,
+            })
+          : 0)
+      )
+    }, 0),
+  }
+}
 
 // An abridged row with its blocks row
 interface Read extends Met {
@@ -472,6 +510,7 @@ interface Detail {
   piece: AbridgedPiece
   into: WalkRow[]
   pieces: Map<string, number>
+  steps: number
 }
 
 // Where each piece of `rows` starts on its contig
@@ -643,19 +682,164 @@ function openWalkFile(opts: WalkFileOptions) {
   return new WalkContainer(walks, idx, opts)
 }
 
-const everyWalk = () => true
+// A cut too large once it had read walks in full: `refusal` is what it would
+// have thrown, `cap` what its next try may read, and `sole` the walk it read
+// in full where it read one alone
+class TooLargeInFull extends Error {
+  readonly refusal: RegionTooLargeError
+  readonly cap: number
+  readonly sole: string | undefined
 
-// The abridged walks a cut reads from their detail records: those a
-// function accepts, or those under any of a list's PanSN prefixes
-const expandFilter = (expand: WalkCutOptions['expand']) =>
-  typeof expand === 'object'
-    ? (name: string) => expand.some(prefix => panSNMatchesPrefix(name, prefix))
-    : expand
+  constructor(
+    refusal: RegionTooLargeError,
+    cap: number,
+    sole: string | undefined,
+  ) {
+    super(refusal.message)
+    this.refusal = refusal
+    this.cap = cap
+    this.sole = sole
+  }
+}
 
-// An auto cut's first try is too large for reading every abridged walk in
-// full: by what it is likely to keep or would read, before it reads a detail
-// record, or by a budget or limit once it has read one
-class TooLargeInFull extends Error {}
+// Walks whose detail a try could not read, or whose detail failed its
+// checks: the next try leaves them hollow
+class DetailUnread extends Error {
+  readonly names: string[]
+
+  constructor(names: string[], cause: unknown) {
+    super('A detail unit could not be read', { cause })
+    this.names = names
+  }
+}
+
+/**
+ * A walk asked for in full, by name or by `unabridged: true`, that the cut
+ * left hollow under `missed: 'throw'`; `abridged` is what the cut's result
+ * would have stated, and `cause` the error of a detail unit that could not
+ * be read, where one left it hollow.
+ */
+export class UnabridgedMissedError extends RegionTooLargeError {
+  readonly abridged: AbridgedCut
+
+  constructor(
+    abridged: AbridgedCut & { missed: MissedWalks },
+    limit: number,
+    windowBp: number,
+  ) {
+    super(missedErrorText(abridged), limit, windowBp, abridged.missed.fitsBp)
+    this.abridged = abridged
+    this.cause = abridged.unread[0]?.error
+  }
+}
+
+function checkMissed(
+  abridged: AbridgedCut,
+  missed: WalkCutOptions['missed'],
+  limit: number,
+  region: { start: number; end: number },
+) {
+  if (abridged.missed && missed === 'throw') {
+    throw new UnabridgedMissedError(
+      { ...abridged, missed: abridged.missed },
+      limit,
+      region.end - region.start,
+    )
+  }
+}
+
+// The lines of each detail unit, read together, or where that fails one by
+// one, so a unit that cannot be read names only its own walks
+async function readDetailUnits(
+  container: WalkContainer,
+  wanted: { unit: WalkUnit; names: string[] }[],
+  signal: AbortSignal | undefined,
+) {
+  try {
+    return await container.read(
+      wanted.map(({ unit }) => unit),
+      signal,
+    )
+  } catch (error) {
+    if (signal?.aborted === true) {
+      throw error
+    }
+    const each = await Promise.allSettled(
+      wanted.map(({ unit }) => container.read([unit], signal)),
+    )
+    const failure = each.find(result => result.status === 'rejected')
+    if (failure?.status === 'rejected') {
+      throw new DetailUnread(
+        wanted.flatMap(({ names }, k) =>
+          each[k]?.status === 'rejected' ? names : [],
+        ),
+        failure.reason,
+      )
+    }
+    return each.flatMap(result =>
+      result.status === 'fulfilled' ? result.value : [],
+    )
+  }
+}
+
+// Tries `attempt` again with each walk whose detail it could not read left
+// hollow; a caller's abort rejects
+async function withUnread<T>(
+  signal: AbortSignal | undefined,
+  attempt: (unread: Map<string, unknown>) => Promise<T>,
+) {
+  const unread = new Map<string, unknown>()
+  for (;;) {
+    try {
+      return await attempt(unread)
+    } catch (error) {
+      const names =
+        error instanceof DetailUnread && signal?.aborted !== true
+          ? error.names.filter(name => !unread.has(name))
+          : []
+      if (error instanceof DetailUnread && names.length > 0) {
+        for (const name of names) {
+          unread.set(name, error.cause)
+        }
+      } else {
+        throw error instanceof DetailUnread ? error.cause : error
+      }
+    }
+  }
+}
+
+// The walks of a cut with a stretch it holds as placeholders, each with the
+// bp of them
+function hollowWalks(
+  fragments: WalkFragment[],
+  departures: WalkDeparture[],
+  nodes: Map<number, WalkNode>,
+) {
+  const held = new Map<string, Set<number>>()
+  const add = (name: string, ids: Int32Array | undefined) => {
+    for (const id of ids ?? []) {
+      if (isPlaceholder(id)) {
+        const own = held.get(name) ?? new Set<number>()
+        held.set(name, own)
+        own.add(id)
+      }
+    }
+  }
+  for (const fragment of fragments) {
+    add(fragment.name, fragment.ids)
+  }
+  for (const departure of departures) {
+    add(departure.name, departure.steps?.ids)
+  }
+  return Array.from(held, ([name, ids]) => {
+    let bp = 0
+    for (const id of ids) {
+      const node = nodes.get(id)
+      bp += node ? node.end - node.start : 0
+    }
+    return { name, bp }
+  }).filter(walk => walk.bp > 0)
+}
 
 /**
  * A `gfa-to-tabix --walks` file of walk format 8, `<prefix>.<sample>.walks.gz`
@@ -664,8 +848,8 @@ class TooLargeInFull extends Error {}
  * a window, the tiles and departure blocks overlapping the window and its
  * context, in one read wherever their bytes touch, each tile decoded once;
  * the `blocks` unit of each of those tiles that abridges a walk kept and not
- * expanded; the detail records of the pieces of the walks `expand` names
- * that the cut builds; then every tile holding own steps the read lacks of
+ * read in full; the detail units of the pieces of the walks `unabridged`
+ * reads in full that the cut builds; then every tile holding own steps the read lacks of
  * a record within `attachBp` that leaves or rejoins on the window or its
  * context, which give those steps alone, from the tile's rows and the
  * records, with no `blocks` unit read. A record that only jumps over them
@@ -883,53 +1067,103 @@ export class WalkFile {
   private async cut(
     refName: string,
     region: { start: number; end: number },
-    { unabridged = false, ...opts }: WalkCutOptions,
+    opts: WalkCutOptions,
   ) {
-    const stated = expandFilter(opts.expand)
-    const listed =
-      typeof unabridged === 'object' ? expandFilter(unabridged) : undefined
-    const named = listed
-      ? (name: string) => listed(name) || stated?.(name) === true
-      : stated
-    const {
-      stepBudget = WALK_BUDGETS.stepBudget,
-      byteBudget = WALK_BUDGETS.byteBudget,
-    } = opts
-    const browser = {
-      stepBudget: Math.min(stepBudget, WALK_BUDGETS.stepBudget),
-      byteBudget: Math.min(byteBudget, WALK_BUDGETS.byteBudget),
-    }
-    const narrowed =
-      browser.stepBudget < stepBudget || browser.byteBudget < byteBudget
-    const cutWith = async (expand: typeof stated, firstTry?: typeof browser) =>
-      Object.assign(
-        await this.cutOnce(
-          refName,
-          region,
-          { ...opts, ...firstTry, expand },
-          firstTry !== undefined,
-        ),
-        { unabridged: expand === everyWalk },
-      )
-    if (unabridged === 'auto') {
-      try {
-        return await cutWith(everyWalk, browser)
-      } catch (error) {
-        const tooLargeAsAsked =
-          !narrowed && error instanceof RegionTooLargeError
-        if (opts.signal?.aborted === true || tooLargeAsAsked) {
-          throw error
+    let cap: number | undefined
+    let overflow: RegionTooLargeError | undefined
+    let tries = 0
+    const tooLarge = new Set<string>()
+    const cut = await withUnread(opts.signal, async unread => {
+      for (;;) {
+        try {
+          return await this.cutOnce(refName, region, opts, {
+            cap,
+            overflow,
+            unread,
+            tooLarge,
+            tries,
+          })
+        } catch (error) {
+          if (error instanceof TooLargeInFull) {
+            if (error.sole === undefined) {
+              cap = error.cap
+            } else {
+              tooLarge.add(error.sole)
+              cap = undefined
+            }
+            overflow = error.refusal
+            tries++
+          } else {
+            throw error
+          }
         }
       }
+    })
+    const asked = opts.unabridged
+    const others =
+      typeof asked === 'object' && asked !== null
+        ? cut.abridged.hollow.filter(
+            walk =>
+              !asked.some(prefix => panSNMatchesPrefix(walk.name, prefix)),
+          )
+        : []
+    if (others.length > 0) {
+      const auto = await this.cut(refName, region, {
+        ...opts,
+        unabridged: 'auto',
+        missed: 'report',
+      }).catch((error: unknown) => {
+        if (
+          error instanceof RegionTooLargeError &&
+          opts.signal?.aborted !== true
+        ) {
+          return undefined
+        }
+        throw error
+      })
+      const hollowInAuto = new Set(auto?.abridged.hollow.map(walk => walk.name))
+      cut.abridged = {
+        ...cut.abridged,
+        displaced: [
+          ...new Set(
+            others
+              .filter(
+                walk => auto !== undefined && !hollowInAuto.has(walk.name),
+              )
+              .map(walk => walk.haplotype),
+          ),
+        ],
+      }
     }
-    return cutWith(unabridged === true ? everyWalk : named)
+    checkMissed(
+      cut.abridged,
+      opts.missed,
+      opts.stepBudget ?? WALK_BUDGETS.stepBudget,
+      region,
+    )
+    return cut
   }
 
+  // One try at the cut, reading in full the walks its choice takes under
+  // `cap`, but those `unread` and `tooLarge` hold; `overflow` is the refusal
+  // of the last of the `tries` before it, each too large once it had read more
   private async cutOnce(
     refName: string,
     region: { start: number; end: number },
     opts: WalkCutOptions,
-    firstTry: boolean,
+    {
+      cap,
+      overflow,
+      unread: unreadWalks,
+      tooLarge: readAloneTooLarge,
+      tries,
+    }: {
+      cap: number | undefined
+      overflow: RegionTooLargeError | undefined
+      unread: ReadonlyMap<string, unknown>
+      tooLarge: ReadonlySet<string>
+      tries: number
+    },
   ) {
     const {
       signal,
@@ -944,7 +1178,6 @@ export class WalkFile {
       nodeLimit = Infinity,
       placeholderLimit = Infinity,
     } = opts
-    const expand = expandFilter(opts.expand)
     checkRange(refName, region.start, region.end)
     const [header, units] = await Promise.all([
       this.getHeader({ signal }),
@@ -953,6 +1186,26 @@ export class WalkFile {
     const { tile } = header
     const drawn = drawnSpan(region, context)
     const { tiles, departureBlocks } = windowUnits(units, drawn)
+    let tileLines: string[][] = []
+    const tallied = new Map<number, ReturnType<typeof tileSteps>>()
+    const tallyOf = (k: number) => {
+      const tally = tallied.has(k)
+        ? tallied.get(k)
+        : tileSteps(tileLines[k] ?? [], keep)
+      tallied.set(k, tally)
+      return tally
+    }
+    const asked = opts.unabridged ?? 'auto'
+    const choice = new InFullChoice({
+      asked,
+      budgets: { stepBudget, byteBudget, readPerKept: READ_STEPS_PER_KEPT },
+      fallback: WALK_BUDGETS,
+      drawn,
+      baseOf: () => inFullBase(tiles, tileLines, keep, tallyOf),
+      cap,
+      unread: unreadWalks,
+      tooLarge: readAloneTooLarge,
+    })
     const tileBytesTo = (end: number) =>
       bytesOf(tiles.filter(u => u.start < end + context))
     const checkBytes = (
@@ -1142,20 +1395,34 @@ export class WalkFile {
       }
       place(tileCut, unit.end)
     }
-    let readsInFull = false
-    const readDetails = (run: Detail[]) => {
-      readsInFull = true
-      return this.container.read(
-        run.map(detail => detail.unit),
+    // the steps stated by the pieces chosen to read in full, those of them
+    // decoded, and whether a detail unit is being decoded
+    const inFullSteps = { chosen: 0, decoded: 0, decoding: false }
+    const readDetails = (run: Detail[]) =>
+      readDetailUnits(
+        this.container,
+        run.map(detail => ({ unit: detail.unit, names: [detail.piece.name] })),
         reads.signal,
       )
-    }
-    const tooLarge = (error: RegionTooLargeError) =>
-      firstTry && readsInFull ? new TooLargeInFull() : error
+    const tooLarge = (error: RegionTooLargeError, overBy?: number) =>
+      inFullSteps.chosen > 0
+        ? new TooLargeInFull(
+            error,
+            choice.fewer({
+              over: overBy,
+              decoded: inFullSteps.decoding
+                ? inFullSteps.decoded / inFullSteps.chosen
+                : undefined,
+              tries,
+            }),
+            choice.sole,
+          )
+        : error
     const decodeDetail = (
-      { unit, ref, piece, into, pieces }: Detail,
+      { unit, ref, piece, into, pieces, steps }: Detail,
       held: string[][],
     ) => {
+      inFullSteps.decoding = true
       const tileCut = decodeChunk(
         held,
         piece.chunkStart,
@@ -1181,6 +1448,8 @@ export class WalkFile {
         into.push(row)
       }
       place({ ...tileCut, rows: taken }, piece.chunkStart + tile)
+      inFullSteps.decoded += steps
+      inFullSteps.decoding = false
     }
     const onDrawn = (span: { start: number; end: number }) =>
       span.start < over.end && span.end > over.start
@@ -1229,18 +1498,12 @@ export class WalkFile {
       }
       return cores
     }
-    const expanding = (item: Met) => expand?.(item.piece.name) === true
-    const inFullSoFar = { likely: 0, read: 0, bytes: 0 }
-    const tooLargeInFull = (more: typeof inFullSoFar) => {
-      inFullSoFar.likely += more.likely
-      inFullSoFar.read += more.read
-      inFullSoFar.bytes += more.bytes
-      return inFullSoFar.likely > stepBudget ||
-        inFullSoFar.read > stepBudget * READ_STEPS_PER_KEPT ||
-        inFullSoFar.bytes > byteBudget
-        ? new TooLargeInFull()
-        : undefined
-    }
+    const inFullPiece = (item: Met, attaching: boolean): InFullPiece => ({
+      name: item.piece.name,
+      steps: item.piece.abridged.steps,
+      detail: detailUnits.get(item.piece.abridged.detail.name),
+      tile: attaching ? undefined : item.unit,
+    })
     const ownRunsOf = (piece: AbridgedPiece) =>
       (ownRecords.get(piece.name) ?? []).flatMap(d => {
         const stretch = ownStretch(piece, d)
@@ -1341,6 +1604,7 @@ export class WalkFile {
         piece: item.piece,
         into: item.into,
         pieces: new Map<string, number>(),
+        steps: 0,
       }
     }
     // The cut builds the pieces whose span lies over the drawn stretch, those
@@ -1368,6 +1632,10 @@ export class WalkFile {
           (reached.has(item) && runs.some(run => run.trailing))
         )
       })
+      const reading = choice.choose(
+        built.map(item => inFullPiece(item, attaching)),
+      )
+      const expanding = (item: Met) => reading.has(item.piece.name)
       const inFull = built.filter(expanding)
       const details = new Map<string, Detail>()
       for (const item of inFull) {
@@ -1375,23 +1643,17 @@ export class WalkFile {
         const detail = details.get(name) ?? detailOf(item)
         details.set(name, detail)
         detail.pieces.set(keyOf(item.piece), item.piece.hapBp)
+        detail.steps += item.piece.abridged.steps
+        inFullSteps.chosen += item.piece.abridged.steps
       }
-      const overStated = firstTry
-        ? tooLargeInFull({
-            likely: attaching ? stepsStatedBy(inFull) : 0,
-            read: stepsStatedBy(
-              batch.filter(item =>
-                details.has(item.piece.abridged.detail.name),
-              ),
-            ),
-            bytes: bytesOf([...details.values()].map(detail => detail.unit)),
-          })
-        : undefined
-      if (overStated) {
-        throw overStated
-      }
+      const builtSet = new Set(built)
       const blocks = await blocksOf(
-        attaching ? [] : batch.filter(item => !expanding(item)),
+        attaching
+          ? []
+          : batch.filter(
+              item =>
+                !expanding(item) && (asked === false || builtSet.has(item)),
+            ),
         attaching,
       )
       const fromBlocks = built.flatMap(item => {
@@ -1400,25 +1662,45 @@ export class WalkFile {
       })
       const cores = coresOf(
         fromBlocks.map(({ read }) => read),
-        built.filter(expanding),
+        inFull,
       )
       const wanted = [...details.values()]
       const held = new Map<Detail, string[]>()
-      let decoded = 0
-      await readInOrder(
-        touchingRuns(wanted, DETAIL_READ_BYTES),
-        DETAIL_READS,
-        reads.signal,
-        readDetails,
-        (run, fetched) => {
-          run.forEach((detail, k) => held.set(detail, fetched[k] ?? []))
-          while (decoded < wanted.length && held.has(wanted[decoded]!)) {
-            const detail = wanted[decoded++]!
-            decodeDetail(detail, split(held.get(detail) ?? []))
-            held.delete(detail)
-          }
-        },
-      )
+      const progress: { decoded: number; decoding?: Detail } = { decoded: 0 }
+      try {
+        await readInOrder(
+          touchingRuns(wanted, DETAIL_READ_BYTES),
+          DETAIL_READS,
+          reads.signal,
+          readDetails,
+          (run, fetched) => {
+            run.forEach((detail, k) => held.set(detail, fetched[k] ?? []))
+            for (
+              let detail = wanted[progress.decoded];
+              detail && held.has(detail);
+              detail = wanted[progress.decoded]
+            ) {
+              progress.decoding = detail
+              progress.decoded++
+              decodeDetail(detail, split(held.get(detail) ?? []))
+              held.delete(detail)
+              progress.decoding = undefined
+            }
+          },
+        )
+      } catch (error) {
+        throw error instanceof RegionTooLargeError ||
+          error instanceof DetailUnread ||
+          reads.signal.aborted
+          ? error
+          : new DetailUnread(
+              (progress.decoding
+                ? [progress.decoding]
+                : wanted.slice(progress.decoded)
+              ).map(detail => detail.piece.name),
+              error,
+            )
+      }
       const starts = attaching ? pieceStarts(attachRows) : pieceStarts(rows)
       for (const { piece } of batch) {
         starts.set(keyOf(piece), piece.hapOffset)
@@ -1536,7 +1818,6 @@ export class WalkFile {
       const nodesFit = () =>
         !Number.isFinite(nodeLimit) ||
         (fetching.length === 0 &&
-          all.every(t => t?.expanded === false) &&
           read
             .slice(0, tiles.length)
             .reduce((ids, lines) => tileNodeIds(lines, ids), new Set<number>())
@@ -1569,28 +1850,22 @@ export class WalkFile {
     // could take it over, the cut reads the blocks units it would read
     // anyway and adds what it builds of each abridged piece on the drawn
     // stretch (blocksSteps), in any tile of the window. Where no notice comes
-    // on an auto cut's first try, it gives up reading in full where the steps
-    // it is likely to keep pass the budget: each tile's rows' and those its
-    // abridged rows state, an edge tile's by the share of it the cut draws
+    // here, the cut goes on to choose the walks it reads in full. The counts
+    // are those of a cut with no walk in full, which keeps no more steps than
+    // one that reads any
     const earlyRefusal = async (
       read: string[][],
       records: WalkDeparture[],
       ownTiles: Map<WalkDeparture, number[]>,
     ) => {
       const counted = tiles.map((unit, k) =>
-        unit.start > drawn.start && unit.end < drawn.end
-          ? tileSteps(read[k]!, keep, expand)
-          : 'edge',
+        unit.start > drawn.start && unit.end < drawn.end ? tallyOf(k) : 'edge',
       )
       const rowSteps = counted.map(tally =>
         tally === 'edge' ? undefined : tally?.kept,
       )
       const kept = rowSteps.reduce<number>((sum, n) => sum + (n ?? 0), 0)
-      const all = () =>
-        tiles.map((_, k) => {
-          const tally = counted[k]
-          return tally === 'edge' ? tileSteps(read[k]!, keep, expand) : tally
-        })
+      const all = () => tiles.map((_, k) => tallyOf(k))
       // an edge tile's `steps` are those of its abridged pieces on the drawn
       // stretch, and `whole` what its rows keep where the cut draws all of it
       const refusal = (
@@ -1628,13 +1903,7 @@ export class WalkFile {
         const builtOf = async () => {
           await readBlocks(abridging)
           return abridging.map(({ unit, k }) =>
-            blocksSteps(
-              read[k]!,
-              blocksRead.get(unit) ?? [],
-              bounds,
-              keep,
-              expand,
-            ),
+            blocksSteps(read[k]!, blocksRead.get(unit) ?? [], bounds, keep),
           )
         }
         const built = noEarlierRefusal(read, tallies, records, ownTiles)
@@ -1651,36 +1920,26 @@ export class WalkFile {
             )
           : undefined
       }
-      const statedSteps = (expanded: typeof expand) =>
+      const statedSteps = tiles.reduce(
+        (sum, _, k) => sum + statedAbridgedSteps(read[k]!, keep),
+        0,
+      )
+      const likelyInFull = () =>
         tiles.reduce(
-          (sum, _, k) => sum + statedAbridgedSteps(read[k]!, keep, expanded),
-          0,
-        )
-      const surelyOver =
-        kept > stepBudget
-          ? noEarlierRefusal(read, all(), records, ownTiles)
-            ? refusal(rowSteps)
-            : undefined
-          : kept + statedSteps(expand) > stepBudget
-            ? await fromBlocks()
-            : undefined
-      const likelyInFull = () => {
-        const tallies = all()
-        return tiles.reduce(
           (sum, unit, k) =>
             sum +
-            ((tallies[k]?.kept ?? 0) +
-              statedAbridgedSteps(read[k]!, keep, undefined)) *
-              (counted[k] === 'edge' ? drawnPart(unit, drawn).share : 1),
+            ((tallyOf(k)?.kept ?? 0) + statedAbridgedSteps(read[k]!, keep)) *
+              drawnPart(unit, drawn).share,
           0,
         )
-      }
-      return (
-        surelyOver ??
-        (firstTry
-          ? tooLargeInFull({ likely: likelyInFull(), read: 0, bytes: 0 })
-          : undefined)
-      )
+      return kept > stepBudget
+        ? noEarlierRefusal(read, all(), records, ownTiles)
+          ? refusal(rowSteps)
+          : undefined
+        : kept + statedSteps > stepBudget &&
+            (asked === false || likelyInFull() > stepBudget)
+          ? fromBlocks()
+          : undefined
     }
     let cut: ReturnType<typeof walkCut>
     try {
@@ -1697,6 +1956,7 @@ export class WalkFile {
         reads.signal,
       )
       const tilesAndRecords = tiles.length + departureBlocks.length
+      tileLines = read.slice(0, tiles.length)
       jumps.forEach((x, k) => {
         extra.push(x)
         blocksRead.set(x.unit, read[tilesAndRecords + k]!)
@@ -1818,13 +2078,34 @@ export class WalkFile {
       keptNodesError(nodes, nodeLimit, region, filtered) ??
       keptNodesError(placeholders, placeholderLimit, region, filtered)
     if (tooMany) {
-      throw tooLarge(tooMany)
+      throw tooLarge(
+        tooMany,
+        Math.max(
+          (cut.fragments.reduce((sum, f) => sum + f.ids.length, 0) +
+            cut.departures.reduce(
+              (sum, d) => sum + (d.steps?.ids.length ?? 0),
+              0,
+            )) /
+            stepBudget,
+          nodes / nodeLimit,
+        ),
+      )
     }
     addLinks(cut.links)
     addLinks(piecesJoined(pieceEnds))
     const { kept, fragments, departures } = cut
+    const abridged = choice.result(
+      hollowWalks(fragments, departures, graph.nodes),
+      [...fragments, ...departures]
+        .map(walk => walk.name)
+        .filter(name => name !== refName),
+      region,
+      context,
+      overflow,
+    )
     return {
       refName,
+      abridged,
       graph,
       kept,
       fragments,
@@ -1840,7 +2121,9 @@ export class WalkFile {
   /**
    * How many of the file's haplotypes step each node and link over the range,
    * and how often, read as a cut that keeps every walk reads, with the same
-   * `context`, `contained`, `attachBp`, budgets and `expand`. It counts each
+   * `context`, `contained`, `attachBp`, budgets and `unabridged`, which
+   * chooses the walks read in full as a cut with no node limit does before it
+   * reads any. It counts each
    * piece the cut builds whole, and each piece holding the own steps of a
    * record the cut attaches, while it decodes the rows, keeping no step and
    * building no graph. Every count states why it may fall short, or that it
@@ -1853,13 +2136,16 @@ export class WalkFile {
     opts: CountsForRangeOptions = {},
   ) {
     const sequence = await this.resolve(refName, opts)
-    return this.counts(sequence.refName, { start, end }, opts)
+    return withUnread(opts.signal, unread =>
+      this.counts(sequence.refName, { start, end }, opts, unread),
+    )
   }
 
   private async counts(
     refName: string,
     region: { start: number; end: number },
     opts: WalkCountOptions,
+    unread: ReadonlyMap<string, unknown>,
   ) {
     const {
       signal,
@@ -1870,7 +2156,7 @@ export class WalkFile {
       departureByteBudget = WALK_BUDGETS.departureByteBudget,
       attachBp = ATTACH_BP,
     } = opts
-    const expand = expandFilter(opts.expand)
+    const asked = opts.unabridged ?? 'auto'
     checkRange(refName, region.start, region.end)
     const [header, units, sequences] = await Promise.all([
       this.getHeader({ signal }),
@@ -1911,7 +2197,7 @@ export class WalkFile {
         const unit = blocksUnits.get(tileUnit.name)
         return unit ? [{ unit, from: tileUnit.start }] : []
       })
-    const prefetched = expand === undefined ? blocksOf(tiles) : []
+    const prefetched = asked === false ? blocksOf(tiles) : []
     checkBytes(prefetched)
     checkDepartureBytes(departureBlocks, departureByteBudget)
     const read = await this.container.read(
@@ -2012,11 +2298,31 @@ export class WalkFile {
     if (tooManyRead) {
       throw tooManyRead
     }
-    let stepsRead = rowSteps.reduce((sum, row) => sum + readSteps(row), 0)
-    let stopped = false
-    // the detail units of the pieces `expand` names that fit the step budget,
-    // each with the pieces it gives; the rest stay unloaded
-    const detailsOf = (wanted: { unit: CountUnit; moved: AbridgedPiece }[]) => {
+    const choice = new InFullChoice({
+      asked,
+      budgets: {
+        stepBudget,
+        byteBudget,
+        readPerKept: READ_STEPS_PER_KEPT,
+      },
+      fallback: WALK_BUDGETS,
+      drawn,
+      baseOf: () => inFullBase(tiles, read.slice(0, tiles.length), undefined),
+      unread,
+    })
+    // the detail units of the pieces the choice reads in full, each with the
+    // pieces it gives; the rest stay unloaded
+    const detailsOf = (
+      wanted: { unit: CountUnit; tile?: WalkUnit; moved: AbridgedPiece }[],
+    ) => {
+      const reading = choice.choose(
+        wanted.map(({ moved, tile }) => ({
+          name: moved.name,
+          steps: moved.abridged.steps,
+          detail: detailUnits.get(moved.abridged.detail.name),
+          tile,
+        })),
+      )
       const details = new Map<
         string,
         { unit: WalkUnit; tile: CountUnit; pieces: Map<string, AbridgedPiece> }
@@ -2024,49 +2330,59 @@ export class WalkFile {
       for (const { unit, moved: abridged } of wanted) {
         const { name } = abridged.abridged.detail
         const detail = detailUnits.get(name)
-        if (!detail) {
-          throw new WalkFormatError(
-            `${refName}'s unit table lists no detail unit ${name}, which an abridged row of ${abridged.name} names`,
-          )
+        if (detail && reading.has(abridged.name)) {
+          const held = details.get(name) ?? {
+            unit: detail,
+            tile: unit,
+            pieces: new Map<string, AbridgedPiece>(),
+          }
+          details.set(name, held)
+          held.pieces.set(keyOf(abridged), abridged)
         }
-        const held = details.get(name) ?? {
-          unit: detail,
-          tile: unit,
-          pieces: new Map<string, AbridgedPiece>(),
-        }
-        details.set(name, held)
-        held.pieces.set(keyOf(abridged), abridged)
       }
-      return [...details.values()].filter(({ pieces: given }) => {
-        const steps = [...given.values()].reduce(
-          (sum, piece) => sum + piece.abridged.steps,
-          0,
-        )
-        stopped ||= stepsRead + steps > stepBudget * READ_STEPS_PER_KEPT
-        stepsRead += stopped ? 0 : steps
-        return !stopped
-      })
+      return [...details.values()]
     }
+    const namesIn = (details: ReturnType<typeof detailsOf>) => [
+      ...new Set(
+        details.flatMap(({ pieces: given }) =>
+          Array.from(given.values(), piece => piece.name),
+        ),
+      ),
+    ]
+    const readDetails = (details: ReturnType<typeof detailsOf>) =>
+      readDetailUnits(
+        this.container,
+        details.map(detail => ({
+          unit: detail.unit,
+          names: namesIn([detail]),
+        })),
+        signal,
+      )
     const countDetails = (
       details: ReturnType<typeof detailsOf>,
       unitLines: string[][],
     ) => {
-      details.forEach(({ unit, tile, pieces: given }, k) => {
-        const held = tally.detail(split(unitLines[k]!), tile)
-        const taken = held.walks.filter(walk => given.has(keyOf(walk)))
-        if (taken.length !== given.size) {
-          throw new WalkFormatError(
-            `${refName}'s detail unit ${unit.name} holds walk rows for ${taken.length} of the ${given.size} pieces that the counts read from it`,
-          )
-        }
-        for (const walk of taken) {
-          const bp = tally.walk(held, walk, true)
-          const hapBp = given.get(keyOf(walk))!.hapBp
-          if (bp !== hapBp) {
+      details.forEach((detail, k) => {
+        const { unit, tile, pieces: given } = detail
+        try {
+          const held = tally.detail(split(unitLines[k]!), tile)
+          const taken = held.walks.filter(walk => given.has(keyOf(walk)))
+          if (taken.length !== given.size) {
             throw new WalkFormatError(
-              `${refName}'s detail unit ${unit.name} holds ${bp} bp of steps for piece ${walk.piece} of ${walk.name}, and its abridged row states a hapBp of ${hapBp}`,
+              `${refName}'s detail unit ${unit.name} holds walk rows for ${taken.length} of the ${given.size} pieces that the counts read from it`,
             )
           }
+          for (const walk of taken) {
+            const bp = tally.walk(held, walk, true)
+            const hapBp = given.get(keyOf(walk))!.hapBp
+            if (bp !== hapBp) {
+              throw new WalkFormatError(
+                `${refName}'s detail unit ${unit.name} holds ${bp} bp of steps for piece ${walk.piece} of ${walk.name}, and its abridged row states a hapBp of ${hapBp}`,
+              )
+            }
+          }
+        } catch (error) {
+          throw new DetailUnread(namesIn([detail]), error)
         }
       })
       return new Set(
@@ -2078,25 +2394,26 @@ export class WalkFile {
         ? [{ unit: item.unit, tile: item.tile, moved: item.moved }]
         : [],
     )
-    const details = detailsOf(
-      abridgedChosen.filter(item => expand?.(item.moved.name) === true),
-    )
+    const details = detailsOf(abridgedChosen)
     const expanded = new Set(
       details.flatMap(({ pieces: given }) => [...given.values()]),
     )
     const fromBlocks = abridgedChosen.filter(item => !expanded.has(item.moved))
     const blocksWanted =
-      expand === undefined
+      asked === false
         ? []
         : blocksOf([...new Set(fromBlocks.map(item => item.tile))])
     checkBytes(blocksWanted)
     signal?.throwIfAborted()
-    const more = await this.container.read(
-      [...details.map(d => d.unit), ...blocksWanted.map(x => x.unit)],
-      signal,
-    )
+    const [more, blocksLines] = await Promise.all([
+      readDetails(details),
+      this.container.read(
+        blocksWanted.map(x => x.unit),
+        signal,
+      ),
+    ])
     blocksWanted.forEach((x, k) => {
-      listed.set(x.unit, more[details.length + k]!)
+      listed.set(x.unit, blocksLines[k]!)
     })
     const starts = new Map<string, number>()
     for (const item of pieces) {
@@ -2221,17 +2538,9 @@ export class WalkFile {
         )
         .map(moved => ({ unit, moved }))
     })
-    const ownDetails = detailsOf(
-      owned.filter(item => expand?.(item.moved.name) === true),
-    )
+    const ownDetails = detailsOf(owned)
     signal?.throwIfAborted()
-    const loaded = countDetails(
-      ownDetails,
-      await this.container.read(
-        ownDetails.map(d => d.unit),
-        signal,
-      ),
-    )
+    const loaded = countDetails(ownDetails, await readDetails(ownDetails))
     for (const { moved } of owned) {
       if (!loaded.has(moved)) {
         tally.unread(moved)
@@ -2265,18 +2574,21 @@ export class WalkFile {
       refName: sequence.refName,
       sample: sequence.sample,
       sequences: opts.sequences === true ? cut.graph.sequences : undefined,
-      unabridged: cut.unabridged,
+      abridged: cut.abridged,
     }
   }
 
   /**
-   * The walks of a cut of the range that expands nothing, with the same
-   * `context`, `contained` and `attachBp`, as runs (walkRuns.ts), read from
-   * the rows without decoding a step: each walk row's route choices and each
-   * abridged piece's blocks row, from the tiles and departure blocks over the
-   * window and its context and those tiles' blocks units, with no detail
-   * unit and no attach tile. Its walks are the reference's and those of the
-   * `haplotypes` asked for, every one by default. It refuses a file whose
+   * The walks of a cut of the range, with the same `context`, `contained`,
+   * `attachBp` and `unabridged`, as runs (walkRuns.ts), read from the rows
+   * without decoding a step: each walk row's route choices, each abridged
+   * piece of a walk read in full from its detail unit and any other's blocks
+   * row, from the tiles and departure blocks over the window and its context,
+   * those tiles' blocks units and the detail units, with no attach tile. It
+   * chooses the walks it reads in full as a cut does before it reads a detail
+   * unit, and `abridged` states what it left hollow. Its walks are the
+   * reference's and those of the `haplotypes` asked for, every one by
+   * default. It refuses a file whose
    * header does not state revisited:i:0 with a RunsRefusedError, so its
    * `revisited` is always 0, and a window past the byte budgets as a cut
    * does; it never refuses on a step budget, node limit or placeholder
@@ -2290,17 +2602,21 @@ export class WalkFile {
   ) {
     const { haplotypes, ...rest } = opts
     const sequence = await this.resolve(refName, opts)
-    return this.runs(
-      sequence.refName,
-      { start, end },
-      { ...rest, keep: walksKept(haplotypes, sequence.refName) },
+    return withUnread(opts.signal, unread =>
+      this.runs(
+        sequence.refName,
+        { start, end },
+        { ...rest, keep: walksKept(haplotypes, sequence.refName) },
+        unread,
+      ),
     )
   }
 
   private async runs(
     refName: string,
     region: { start: number; end: number },
-    opts: WalkRunsOptions = {},
+    opts: WalkRunsOptions,
+    unread: ReadonlyMap<string, unknown>,
   ) {
     const {
       signal,
@@ -2308,6 +2624,7 @@ export class WalkFile {
       context = WALK_CONTEXT,
       contained = false,
       attachBp = ATTACH_BP,
+      stepBudget = WALK_BUDGETS.stepBudget,
       byteBudget = WALK_BUDGETS.byteBudget,
       departureByteBudget = WALK_BUDGETS.departureByteBudget,
     } = opts
@@ -2355,38 +2672,6 @@ export class WalkFile {
     const blocksUnits = new Map(
       units.filter(u => u.kind === 'blocks').map(u => [u.name, u]),
     )
-    const wanted = tiles.flatMap((tileUnit, k) => {
-      const unit = blocksUnits.get(tileUnit.name)
-      if (decoded[k]!.abridged.length > 0 && !unit) {
-        throw new WalkFormatError(
-          `${refName}'s unit table lists no blocks unit ${tileUnit.name}, which the abridged rows of that tile need`,
-        )
-      }
-      return unit && decoded[k]!.abridged.length > 0
-        ? [{ unit, from: tileUnit.start, k }]
-        : []
-    })
-    checkBytes(
-      end =>
-        tileBytesTo(end) +
-        bytesOf(wanted.filter(x => x.from < end + context).map(x => x.unit)),
-    )
-    const blocksRead = await this.container.read(
-      wanted.map(x => x.unit),
-      signal,
-    )
-    const blocksRows = new Map<number, Map<string, string[]>>()
-    wanted.forEach(({ k }, w) => {
-      blocksRows.set(
-        k,
-        new Map(
-          split(blocksRead[w]!).map(cols => [
-            pieceKey(cols[4] ?? '', cols[5] ?? '', cols[6] ?? ''),
-            cols,
-          ]),
-        ),
-      )
-    })
     // the drawn stretch as far as the reference's passes over it reach, and
     // the window and its context as walkCut widens them
     const over = { ...drawn }
@@ -2449,21 +2734,135 @@ export class WalkFile {
         (reached.has(piece) && runs.some(run => run.trailing))
       )
     }
-    const pieces: RunsPiece[] = decoded.flatMap(tile => tile.pieces)
-    for (const { piece, k } of abridged) {
-      const cols = blocksRows.get(k)?.get(keyOf(piece))
-      if (built(piece) && !cols) {
+    const detailUnits = new Map(
+      units.filter(u => u.kind === 'detail').map(u => [u.name, u]),
+    )
+    const choice = new InFullChoice({
+      asked: opts.unabridged ?? 'auto',
+      budgets: {
+        stepBudget,
+        byteBudget,
+        readPerKept: READ_STEPS_PER_KEPT,
+      },
+      fallback: WALK_BUDGETS,
+      drawn,
+      baseOf: () => inFullBase(tiles, read.slice(0, tiles.length), keep),
+      unread,
+    })
+    const builtPieces = abridged.filter(({ piece }) => built(piece))
+    const reading = choice.choose(
+      builtPieces.map(({ piece, k }) => ({
+        name: piece.name,
+        steps: piece.abridged.steps,
+        detail: detailUnits.get(piece.abridged.detail.name),
+        tile: tiles[k],
+      })),
+    )
+    const details = new Map<
+      WalkUnit,
+      { k: number; name: string; pieces: Map<string, AbridgedPiece> }
+    >()
+    for (const { piece, k } of builtPieces) {
+      const unit = detailUnits.get(piece.abridged.detail.name)
+      if (unit && reading.has(piece.name)) {
+        const detail = details.get(unit) ?? {
+          k,
+          name: piece.name,
+          pieces: new Map<string, AbridgedPiece>(),
+        }
+        details.set(unit, detail)
+        detail.pieces.set(keyOf(piece), piece)
+      }
+    }
+    const fromBlocks = new Set(
+      builtPieces.flatMap(({ piece, k }) => (reading.has(piece.name) ? [] : k)),
+    )
+    const wanted = tiles.flatMap((tileUnit, k) => {
+      const unit = blocksUnits.get(tileUnit.name)
+      if (fromBlocks.has(k) && !unit) {
         throw new WalkFormatError(
-          `${refName}'s blocks unit ${tiles[k]!.name} holds no row for piece ${piece.piece} of ${piece.name}, which its tile abridges`,
+          `${refName}'s unit table lists no blocks unit ${tileUnit.name}, which the abridged rows of that tile need`,
         )
       }
-      pieces.push(
-        cols && built(piece)
-          ? blocksPiece(piece, cols, decoded[k]!.path)
-          : skippedPiece(piece),
+      return unit && fromBlocks.has(k)
+        ? [{ unit, from: tileUnit.start, k }]
+        : []
+    })
+    checkBytes(
+      end =>
+        tileBytesTo(end) +
+        bytesOf(wanted.filter(x => x.from < end + context).map(x => x.unit)),
+    )
+    const readDetails = () =>
+      readDetailUnits(
+        this.container,
+        Array.from(details, ([unit, detail]) => ({
+          unit,
+          names: [detail.name],
+        })),
+        signal,
       )
+    const [blocksRead, detailsRead] = await Promise.all([
+      this.container.read(
+        wanted.map(x => x.unit),
+        signal,
+      ),
+      readDetails(),
+    ])
+    const blocksRows = new Map<number, Map<string, string[]>>()
+    wanted.forEach(({ k }, w) => {
+      blocksRows.set(
+        k,
+        new Map(
+          split(blocksRead[w]!).map(cols => [
+            pieceKey(cols[4] ?? '', cols[5] ?? '', cols[6] ?? ''),
+            cols,
+          ]),
+        ),
+      )
+    })
+    const pieces: RunsPiece[] = decoded.flatMap(tile => tile.pieces)
+    const inFull = new Set<AbridgedPiece>()
+    Array.from(details).forEach(([unit, detail], d) => {
+      try {
+        const tile = decoded[detail.k]!
+        const taken = runsTile(
+          split(detailsRead[d]!),
+          Number(tiles[detail.k]!.name),
+          name => name === detail.name,
+          tile,
+        ).pieces.filter(piece => detail.pieces.has(keyOf(piece)))
+        if (taken.length !== detail.pieces.size) {
+          throw new WalkFormatError(
+            `${refName}'s detail unit ${unit.name} holds walk rows for ${taken.length} of the ${detail.pieces.size} pieces of ${detail.name} that the runs read from it`,
+          )
+        }
+        for (const piece of taken) {
+          pieces.push(piece)
+        }
+        for (const piece of detail.pieces.values()) {
+          inFull.add(piece)
+        }
+      } catch (error) {
+        throw new DetailUnread([detail.name], error)
+      }
+    })
+    for (const { piece, k } of abridged) {
+      if (!inFull.has(piece)) {
+        const cols = blocksRows.get(k)?.get(keyOf(piece))
+        if (built(piece) && !cols) {
+          throw new WalkFormatError(
+            `${refName}'s blocks unit ${tiles[k]!.name} holds no row for piece ${piece.piece} of ${piece.name}, which its tile abridges`,
+          )
+        }
+        pieces.push(
+          cols && built(piece)
+            ? blocksPiece(piece, cols, decoded[k]!.path)
+            : skippedPiece(piece),
+        )
+      }
     }
-    return windowRuns({
+    const runs = windowRuns({
       refName,
       pieces,
       records,
@@ -2473,6 +2872,14 @@ export class WalkFile {
       holes: header.holes,
       revisited: header.revisited ?? Number.NaN,
     })
+    const abridgedCut = choice.result(
+      abridgedRuns(runs),
+      runs.walks.names.filter(name => name !== refName),
+      region,
+      context,
+    )
+    checkMissed(abridgedCut, opts.missed, stepBudget, region)
+    return { ...runs, abridged: abridgedCut }
   }
 
   /**
@@ -2501,6 +2908,7 @@ export class WalkFile {
       { start, end },
       {
         links: 'none',
+        unabridged: false,
         stepBudget: Math.max(stepBudget, FORMS_STEP_BUDGET),
         byteBudget,
         departureByteBudget,
@@ -2528,3 +2936,5 @@ export class WalkFile {
 export type CutForRange = Awaited<ReturnType<WalkFile['getCutForRange']>>
 
 export type GraphForRange = Awaited<ReturnType<WalkFile['getGraphForRange']>>
+
+export type RunsForRange = Awaited<ReturnType<WalkFile['getRunsForRange']>>

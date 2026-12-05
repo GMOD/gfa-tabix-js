@@ -4,7 +4,7 @@ A cut reads every selected haplotype's walk through the region, so the bytes to
 download and the nodes to draw grow with the region's width and the number of
 haplotypes. A cut over one of its limits throws. Where a stretch of the graph is
 too large for any window, the file stores its costliest paths as abridged walks,
-which a cut reads in full when `expand` names them.
+which a cut reads in full where `unabridged` asks and they fit.
 
 ## Large genomic regions
 
@@ -45,61 +45,141 @@ usual case.
 - By default a cut returns an abridged piece with its steps on the reference and
   one placeholder step for each run off the reference. The placeholder has the
   run's bp and no node
-- `expand` naming the walk reads the piece from its detail record. A cut that
-  expands every walk it keeps returns what a file written without abridging
-  returns, within its budgets
+- `unabridged` names the walks a cut reads from their detail records. A cut that
+  reads every walk it keeps in full returns what a file written without
+  abridging returns, within its budgets
 - `isPlaceholder(id)` identifies a placeholder step. Its node, in `graph.nodes`
   and in the tables' `nodes` with `placeholders` set, has the run's bp as its
   length and the name `walk:start-end`. The name is the same in every cut, and
   the id is valid in its cut alone
 - Two placeholders of equal bp may stand for different sequence, and a
   placeholder can stand for nodes of the reference where the reference passes a
-  node more than once. Expanding the walk is the way to tell
+  node more than once. Reading the walk in full is the way to tell
 - A fragment's `abridged`, and a departure's, list the pieces the cut did not
   load, each with its `steps` and the `detail` unit that holds it. The tables
   have the step counts as `walks.abridgedSteps` and `departures.abridgedSteps`
-- `unabridged: 'auto'` reads every abridged walk in full where the cut then
-  keeps to its budgets, and to the browser's where its own are larger, and cuts
-  again with none where it does not, so a caller need not try twice. `true`,
-  `false` and a list of PanSN prefixes say the same as a spec does
-- Before `auto` reads a detail unit it estimates the steps the cut would keep in
-  full: for each tile, the steps its rows surely keep and the steps its abridged
-  rows state, and for a tile the cut draws part of, the share of them it draws.
-  Past the step budget it reads no detail unit and cuts with none in full. A
-  tile's steps are not spread evenly along it, so `auto` can leave abridged a
-  walk that `unabridged: true` or `expand` reads within the same budget
-- `auto` also reads no detail unit where the units it would read are more
-  compressed bytes than the byte budget, or hold over 8 times the step budget in
-  steps. A detail unit holds whole pieces whatever the window keeps of them, so
-  the bytes a window needs do not shrink with it: a 5 kb window on a satellite
-  of a pggb chrY graph needs over 14 MB of detail units. With the default
-  budgets `auto` fetches at most 8 MB of detail units before it cuts with none
-  in full. `unabridged: true` and `expand` count detail units against the step
-  budget alone
-- Where a detail unit cannot be read or fails its checks, `auto` cuts with none
-  in full. A caller's abort still rejects the cut
-- A cut that is too large before it reads a detail unit throws without a second
-  cut, unless its own budgets are larger than the browser's. `auto`'s second cut
-  reads its tiles and departure blocks from the file's [cache](caching.md)
-- The result's `unabridged` is `true` where `unabridged` had the cut read every
-  abridged walk in full. Counts of that cut take
-  `expand: unabridged ? () => true : expand`
-- `loadInFullText(label)` words the action that reads one:
-  `Load HG002#1 in full`
-- `abridgedWalks(tables)` lists each walk with a run off the reference that the
-  cut did not load, as `{ name, bp }`, and `abridgedText(walk, label)` writes it
-  as a sentence:
+
+### Which walks a cut reads in full
+
+`unabridged` takes what a spec states, and `null` is `"auto"`:
+
+| `unabridged`             | Reads in full                                                    | A walk that does not fit |
+| ------------------------ | ---------------------------------------------------------------- | ------------------------ |
+| `"auto"` (the default)   | As many walks as fit, fewest stated steps first                  | Stays hollow             |
+| `["HG002", "HG00097#1"]` | The walks under each PanSN prefix, in list order, then as `auto` | Missed, if it is named   |
+| `true`                   | Every walk, fewest stated steps first                            | Missed                   |
+| `false`                  | None                                                             |                          |
+
+- The cut chooses per walk from each abridged piece's walk, stated steps and
+  detail unit before it reads a detail unit. It chooses again for the pieces of
+  tiles it fetches to attach, which it meets only after the window's detail
+  reads, and a walk left hollow at the first stage stays hollow
+- A walk counts the steps its pieces state, a piece of a tile the cut draws part
+  of by the share it draws, against the step budget, the read budget of 8 times
+  the step budget, and the byte budget for its detail units. Ties take file
+  order, so the choice is the same every time
+- Walks named, and every walk under `true`, are chosen against the cut's own
+  budgets. The rest are chosen against the cut's budgets where they are finite
+  and against `WALK_BUDGETS` where they are not. A figure's cut, with no budget
+  to pass once it has read them, keeps every walk so chosen, so it can read more
+  in full than the browser preset, which cuts again where its reads prove too
+  large
+- A cut that proves too large once it has read its walks, over a budget or
+  `nodeLimit`, cuts again reading fewer. A named walk that is too large read
+  alone is left hollow and the next is tried. These cuts read their units from
+  the file's [cache](caching.md)
+- A walk whose detail unit cannot be read or fails its checks stays hollow.
+  Under `auto` that never fails a cut; a named walk is then missed. A caller's
+  abort still rejects the cut
+- A cut too large with no walk in full throws `RegionTooLargeError`, before it
+  reads a detail unit, whatever `unabridged` says
+
+### What a cut left hollow
+
+The cut's result has `abridged`, an `AbridgedCut`:
+
+| Field              | What it holds                                                                                                                           |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `hollow`           | Each walk with a hollow stretch: `name`, its `bp` here, its `haplotype` and `loadable`, whether naming the haplotype would read it here |
+| `hollowHaplotypes` | How many haplotypes have a hollow stretch                                                                                               |
+| `haplotypes`       | How many haplotypes the cut holds, the reference aside                                                                                  |
+| `displaced`        | The haplotypes `auto` alone reads in full that a list's names left hollow to make room                                                  |
+| `unread`           | Each walk whose detail unit could not be read, with the `error`                                                                         |
+| `missed`           | Where a named walk, or one under `true`, stays hollow: `names`, `all` for `true`, and `fitsBp` and `zoomHelps` as a refusal has them    |
+
+- `missed: 'report'`, the default and the browser preset's, returns the cut with
+  `abridged.missed` set. `missed: 'throw'`, the figure preset's, throws an
+  `UnabridgedMissedError`, a `RegionTooLargeError` with `abridged`, and with
+  `cause` where an unread detail unit left the walk hollow
+- `loadable` is an estimate made before the reads. A walk that was named and
+  still did not fit, or whose detail unit could not be read, is not loadable
+- `displaced` costs a second cut with `"auto"` where a list leaves a walk it
+  does not name hollow, read from the cache
+- `getCountsForRange` and `getRunsForRange` take `unabridged` the same way, and
+  runs return `abridged` too
+- `readUnabridged(value)` reads a flag, URL key or config value: a lone `auto`,
+  `true` or `false` in any case is that, and anything else is a comma-separated
+  list of names, so a sample called `auto` inside a list is a name
+
+### Words for hollow walks
+
+Every string a viewer shows for a hollow walk is built by an exported function,
+so the apps and the R packages say the same thing. A label is a haplotype, such
+as `IAI39#1`, and a bp readout is `bpReadout(bp)`, such as `11 bp` or `106 kb`.
+
+| Function                                      | Text                                                                          |
+| --------------------------------------------- | ----------------------------------------------------------------------------- |
+| `hollowKeyText('app')`                        | `length only: sequence not read yet`                                          |
+| `hollowKeyText('app', false)`                 | `length only: too large to read here`                                         |
+| `hollowKeyText('print')`                      | `length only: sequence not read`                                              |
+| `hollowCountText(abridged)`                   | `3 of 90 haplotypes`                                                          |
+| `hollowMarkText(bp)`                          | `106 kb · length only`                                                        |
+| `offReferenceKeyText(ref)`                    | `sequence not on GRCh38 chr6's path`                                          |
+| `ONE_WIDTH_NOTE_TEXT`                         | `one width: some haplotypes are length only here`                             |
+| `hollowHoverText(label, bp, loadable)`        | `IAI39#1: 11 bp here, not read yet`                                           |
+| `hollowHoverActionText(label, app)`           | `Click for details and Load IAI39#1 in full`                                  |
+| `hollowDetailsTitleText(label, bp, loadable)` | `IAI39#1: 11 bp not read yet`                                                 |
+| `HOLLOW_DETAILS_BODY_TEXT`                    | `Only the length of this stretch was read, to keep the region quick to open.` |
+| `loadInFullText(label)`                       | `Load IAI39#1 in full`                                                        |
+| `loadAllInFullText(n)`                        | `Load all 4 in full`                                                          |
+| `loadingText(label)`                          | `Loading IAI39#1…`                                                            |
+| `tooLargeHereText(label)`                     | `IAI39#1 is too large to read here`                                           |
+| `loadedInFullText(label, displaced)`          | `Loaded IAI39#1 in full. To make room, 1 other haplotype is length only now`  |
+| `LENGTH_ONLY_HEADER_TEXT`, `notReadYetText`   | `Length only`, `11 bp not read yet`                                           |
+| `ALWAYS_IN_FULL_TEXT`, `askedForText`         | `Always read in full:`, `IAI39#1 (too large here)`                            |
+| `removeAskedText(label)`                      | `Show IAI39#1 as length only again`                                           |
+| `missedText(abridged, app, label)`            | `IAI39#1 is too large to read in full here, so it stays length only. …`       |
+| `missedErrorText(abridged, label)`            | The missed sentence, then `Use a smaller region.`                             |
+| `hollowMessageText(abridged, region, label)`  | The R message, with no "yet"                                                  |
+| `hollowNoteText(abridged, label)`             | The CLI note, with no "yet"                                                   |
+| `docsFirstMentionText(label)`                 | The first mention in an app's docs                                            |
+
+- `missedText` advises by app: panbandage and pantubemap to open a smaller
+  region, the plugin to zoom in, and where no smaller region would read the
+  walks, to show fewer haplotypes, or in pantubemap that no smaller region would
+  fit
+- `hollowHaplotypes(abridged)` sums the hollow walks by haplotype, for a list
+  with one row a haplotype
 
 ```ts
-abridgedWalks(tables).map(walk => abridgedText(walk))
+const cut = await walks.getCutForRange('R#0#c', 0, 30, {
+  context: 0,
+  unabridged: false,
+})
+cut.abridged.hollow.map(walk =>
+  hollowHoverText(walk.haplotype, walk.bp, walk.loadable),
+)
 // ownends.R over R#0#c:0-30 with no context, among others:
-// 'S#1#c: 70 kb not read yet'
-// 'V#1#c: 20 bp not read yet'
+// 'S#1: 70 kb here, not read yet'
+// 'V#1: 20 bp here, not read yet'
 ```
 
+- `abridgedWalks(tables)` lists the same walks from a cut's tables, as
+  `{ name, bp }`
+
 `pnpm blocks-equality <walks.gz or URL>` checks a walk file: over random windows
-on its abridged tiles, the cut that expands nothing must agree with the cut that
-expands every walk.
+on its abridged tiles, the cut that reads no walk in full must agree with the
+cut that reads every walk in full.
 
 ## Units a cut reads
 
@@ -108,8 +188,8 @@ A cut reads these units of the file, each once:
 - **The window's tiles and departure blocks,** which are the units that overlap
   the window and its context
 - **`blocks` units,** one for each of those tiles that abridges a walk the cut
-  keeps and does not expand
-- **Detail units,** with `expand`, for the pieces of the walks named
+  keeps and does not read in full
+- **Detail units,** for the pieces of the walks `unabridged` reads in full
 - **Tiles fetched to attach,** for each departure that leaves or rejoins on the
   window or its context ([Departures](cut.md#departures)) and has its own steps
   in a tile outside the window's
@@ -120,11 +200,12 @@ line in the departure blocks and no tile.
 `getBytesForRange(refName, start, end, { context, attachBp })` adds these up
 before a cut is made:
 
-- The result is exact for a cut that keeps every walk and expands none
+- The result is exact for a cut that keeps every walk and reads none in full,
+  `unabridged: false`
 - With `keep` or `haplotypes` it is an upper bound, since fewer walks need fewer
   `blocks` units and attached tiles
-- With `expand` the cut also reads its detail units, which `getBytesForRange`
-  does not count
+- A cut that reads walks in full also reads their detail units, which
+  `getBytesForRange` does not count, and no `blocks` unit for them
 - It reads the departure blocks, so it throws a `DepartureReadError` past
   `departureByteBudget`
 

@@ -65,8 +65,9 @@ const { tables, refName, sample } = await walks.getGraphForRange(
   list is empty
 - `sequences: true` adds `sequences`, each node's bases by id, from a file
   written with `--sequences`
-- `unabridged` in the result is `true` where the `unabridged` option had the cut
-  read every abridged walk in full, which says what `'auto'` came to
+- `abridged` in the result says which walks the cut left hollow, which a list or
+  `true` missed and how many haplotypes are hollow; see
+  [What a cut left hollow](reads.md#what-a-cut-left-hollow)
 
 ### Naming the range
 
@@ -87,28 +88,28 @@ const { tables, refName, sample } = await walks.getGraphForRange(
 
 ## Options
 
-| Option                | Effect                                                                                                                                                                                                                                 | Default        |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
-| `haplotypes`          | The walks to keep beside the reference, by PanSN prefix                                                                                                                                                                                | every walk     |
-| `referenceSample`     | The sample whose contig `refName` names                                                                                                                                                                                                | header's first |
-| `context`             | bp of reference kept past each end of the range                                                                                                                                                                                        | 1000           |
-| `contained`           | `true` keeps each walk within the window; see [Contained cuts](cut.md#contained-cuts)                                                                                                                                                  | false          |
-| `attachBp`            | The most bp of own sequence a [departure](cut.md#departures) gets its steps for                                                                                                                                                        | 65,536         |
-| `stepBudget`          | The most steps a cut keeps                                                                                                                                                                                                             | 4,000,000      |
-| `byteBudget`          | The most compressed bytes the walk and attach reads fetch                                                                                                                                                                              | 8 MB           |
-| `departureByteBudget` | The most compressed bytes the departure read fetches                                                                                                                                                                                   | 2 MB           |
-| `nodeLimit`           | The most nodes a cut keeps, placeholders not among them                                                                                                                                                                                | no limit       |
-| `placeholderLimit`    | The most placeholders a cut keeps                                                                                                                                                                                                      | no limit       |
-| `links`               | `'walked'`, `'between'` or `'none'`; see [Links](#links)                                                                                                                                                                               | `'walked'`     |
-| `sequences`           | `true` returns each node's bases, from a file written with `--sequences`                                                                                                                                                               | false          |
-| `expand`              | Which abridged walks to read in full: PanSN prefixes, or a function of the walk's name                                                                                                                                                 | none           |
-| `unabridged`          | Which abridged walks to read in full, as a spec states it: `"auto"` every one where the cut then fits its budgets and none where it does not, `true` every one, `false` none, or a list of PanSN prefixes; beside those `expand` names | `false`        |
-| `signal`              | An `AbortSignal` that stops the reads                                                                                                                                                                                                  |                |
-| `budgetNames`         | The words a `RegionTooLargeError` message uses for the step and byte budgets                                                                                                                                                           |                |
+| Option                | Effect                                                                                                                                                                                                                                             | Default        |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| `haplotypes`          | The walks to keep beside the reference, by PanSN prefix                                                                                                                                                                                            | every walk     |
+| `referenceSample`     | The sample whose contig `refName` names                                                                                                                                                                                                            | header's first |
+| `context`             | bp of reference kept past each end of the range                                                                                                                                                                                                    | 1000           |
+| `contained`           | `true` keeps each walk within the window; see [Contained cuts](cut.md#contained-cuts)                                                                                                                                                              | false          |
+| `attachBp`            | The most bp of own sequence a [departure](cut.md#departures) gets its steps for                                                                                                                                                                    | 65,536         |
+| `stepBudget`          | The most steps a cut keeps                                                                                                                                                                                                                         | 4,000,000      |
+| `byteBudget`          | The most compressed bytes the walk and attach reads fetch                                                                                                                                                                                          | 8 MB           |
+| `departureByteBudget` | The most compressed bytes the departure read fetches                                                                                                                                                                                               | 2 MB           |
+| `nodeLimit`           | The most nodes a cut keeps, placeholders not among them                                                                                                                                                                                            | no limit       |
+| `placeholderLimit`    | The most placeholders a cut keeps                                                                                                                                                                                                                  | no limit       |
+| `links`               | `'walked'`, `'between'` or `'none'`; see [Links](#links)                                                                                                                                                                                           | `'walked'`     |
+| `sequences`           | `true` returns each node's bases, from a file written with `--sequences`                                                                                                                                                                           | false          |
+| `unabridged`          | Which abridged walks to read in full: `"auto"` as many as fit, `true` every one, `false` none, or a list of PanSN prefixes read first, then as many others as fit; see [Which walks a cut reads in full](reads.md#which-walks-a-cut-reads-in-full) | `"auto"`       |
+| `missed`              | What a walk named in `unabridged`, or one under `true`, that stays hollow does: `'report'` lists it in `abridged.missed`, `'throw'` throws an `UnabridgedMissedError`                                                                              | `'report'`     |
+| `signal`              | An `AbortSignal` that stops the reads                                                                                                                                                                                                              |                |
+| `budgetNames`         | The words a `RegionTooLargeError` message uses for the step and byte budgets                                                                                                                                                                       |                |
 
 A cut over a budget or limit throws a `RegionTooLargeError`, whose `fitsBp` is
 about how wide a window would fit. [Large genomic regions](reads.md) covers the
-error, placeholders and `expand`.
+error, placeholders and `unabridged`.
 
 ## Cut presets
 
@@ -129,10 +130,13 @@ const { tables } = await walks.getGraphForRange('chr6', start, end, {
 | `stepBudget`          | 4,000,000 | Infinity |
 | `byteBudget`          | 8,000,000 | Infinity |
 | `departureByteBudget` | 2,000,000 | Infinity |
+| `missed`              | 'report'  | 'throw'  |
 
 - `CUT_PRESETS.browser` is what a cut does with no options, for a track that
   follows a browser window
-- `CUT_PRESETS.figure` lifts the budgets, for a static figure of one region
+- `CUT_PRESETS.figure` lifts the budgets, for a static figure of one region, and
+  throws where a walk it asks for in full stays hollow, where the browser preset
+  reports it
 - `context`, `contained` and `attachBp` are the same in both, so a cut within
   the browser's budgets returns the same tables with either preset
 - `WALK_BUDGETS` holds the default budgets and `attachBp`, and `WALK_CONTEXT`
@@ -249,12 +253,12 @@ const gfa = await gfaTabix.getGraphForRange(
 
 ## Going further
 
-| To get                                                    | Call                | Page                                            |
-| --------------------------------------------------------- | ------------------- | ----------------------------------------------- |
-| Fragments, departures and gaps as objects                 | `getCutForRange`    | [Cut objects](cut.md)                           |
-| A region too large to load, or a file with abridged walks | `expand`, budgets   | [Large genomic regions](reads.md)               |
-| Each walk as stretches of reference, with no step decoded | `getRunsForRange`   | [Runs](runs.md)                                 |
-| How many haplotypes pass through each node and link       | `getCountsForRange` | [Counts](counts.md)                             |
-| Haplotypes grouped by the structural changes they make    | `getFormsForRange`  | [Structural forms](structural-forms.md)         |
-| The bytes a cut would read, before making it              | `getBytesForRange`  | [Units a cut reads](reads.md#units-a-cut-reads) |
-| Every pass of the reference over a range                  | `getReferenceNodes` |                                                 |
+| To get                                                    | Call                  | Page                                            |
+| --------------------------------------------------------- | --------------------- | ----------------------------------------------- |
+| Fragments, departures and gaps as objects                 | `getCutForRange`      | [Cut objects](cut.md)                           |
+| A region too large to load, or a file with abridged walks | `unabridged`, budgets | [Large genomic regions](reads.md)               |
+| Each walk as stretches of reference, with no step decoded | `getRunsForRange`     | [Runs](runs.md)                                 |
+| How many haplotypes pass through each node and link       | `getCountsForRange`   | [Counts](counts.md)                             |
+| Haplotypes grouped by the structural changes they make    | `getFormsForRange`    | [Structural forms](structural-forms.md)         |
+| The bytes a cut would read, before making it              | `getBytesForRange`    | [Units a cut reads](reads.md#units-a-cut-reads) |
+| Every pass of the reference over a range                  | `getReferenceNodes`   |                                                 |

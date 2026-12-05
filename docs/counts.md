@@ -40,11 +40,11 @@ counts.haplotypes.window // haplotypes over the window
   its contigs count as one haplotype
 - A link counts whichever way a walk takes it: `>3>4` and `<4<3` are one link
 - `getCountsForRange` takes a cut's `context`, `contained`, `attachBp`, budgets
-  and `expand`, and has no `keep`. Every node and link of a cut of the same
+  and `unabridged`, and has no `keep`. Every node and link of a cut of the same
   region with the same options has a count
-- Counts have no `unabridged`. For a cut made with it, pass `expand: () => true`
-  where the cut's `unabridged` is `true`, and the cut's own `expand` where it is
-  `false`
+- Counts choose the walks they read in full as a cut does before it reads a
+  detail unit. A cut that proves too large once it has read them, which counts
+  cannot tell, can read fewer
 - `haplotypes.file` can be fewer than the graph's haplotypes, since a haplotype
   that steps no reference node has no row in the file
 
@@ -56,7 +56,7 @@ A count is exact where its reason mask is 0. Otherwise it is a lower bound, and
 | Reason       | Meaning                                                                                                                |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------- |
 | `elsewhere`  | The node is off the reference, or off the window, so a step on it can be in a part of the file the counts did not read |
-| `unloaded`   | A haplotype over the window has a run off the reference the counts did not load: an abridged piece not expanded        |
+| `unloaded`   | A haplotype over the window has a run off the reference the counts did not load: an abridged piece not read in full    |
 | `unattached` | A haplotype over the window has a departure whose own sequence the counts did not read, such as one past `attachBp`    |
 | `revisited`  | The reference passes the node more than once, so a step on it can be at a pass the counts did not read                 |
 
@@ -66,7 +66,7 @@ A count is exact where its reason mask is 0. Otherwise it is a lower bound, and
 - In a file that states `revisited` above 0, or does not state it, every count
   has `elsewhere` and is a lower bound
 - A haplotype count equal to `haplotypes.file` is exact in any file
-- `expand: () => true` removes `unloaded` wherever the step budget holds
+- `unabridged: true` removes `unloaded` wherever the budgets hold
 - An exact count is of the lines the file has. gfa-to-tabix's checks compare the
   file against its GFA
 
@@ -93,7 +93,7 @@ A count is exact where its reason mask is 0. Otherwise it is a lower bound, and
 - `byteBudget` and `departureByteBudget` apply as in a cut, and the counts throw
   before reading. Walk rows past 8 times `stepBudget` steps throw a
   `RegionTooLargeError`, whose message is worded for counting
-- With `expand`, counts stop expanding at the first detail unit that would pass
-  the step budget, and the haplotypes of the pieces left are `unloaded`
+- The haplotypes of the pieces `unabridged` leaves hollow, by the budgets or a
+  detail unit that cannot be read, are `unloaded`
 - A file whose rows disagree with its header or its `abridged` rows throws a
   `WalkFormatError`

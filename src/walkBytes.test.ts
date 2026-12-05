@@ -2,8 +2,7 @@ import { readdirSync } from 'node:fs'
 
 import { LocalFile } from 'generic-filehandle2'
 
-import { bytesRead, readsOf, unitsRead } from './testing.ts'
-import { WalkFile } from './walkFile.ts'
+import { HollowWalkFile, bytesRead, readsOf, unitsRead } from './testing.ts'
 import { walksKept } from './walkRows.ts'
 
 import type { WalkCutOptions } from './walkFile.ts'
@@ -22,7 +21,7 @@ const CONTEXTS = [undefined, 0, 7]
 async function opened(fixture: string) {
   const path = `${DATA}${fixture}.walks.gz`
   const data = new LocalFile(path)
-  const reader = new WalkFile({
+  const reader = new HollowWalkFile({
     walksFilehandle: data,
     idxFilehandle: new LocalFile(`${path}.idx`),
   })
@@ -118,7 +117,7 @@ test.each(FIXTURES)(
 test.each(FIXTURES)(
   'a cut that expands every walk reads its detail units, no blocks unit, and else what bytesFor counts but the blocks units, on %s',
   async fixture => {
-    const cuts = await eachCut(fixture, () => ({ expand: () => true }))
+    const cuts = await eachCut(fixture, () => ({ unabridged: true }))
     expect(
       cuts.filter(
         cut =>

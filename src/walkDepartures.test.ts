@@ -2,10 +2,10 @@ import { LocalFile } from 'generic-filehandle2'
 
 import { AmbiguousSequenceError } from './refNames.ts'
 import { describeForm, structuralForms } from './structuralForms.ts'
-import { walkFileFrom, walkFileOf } from './testing.ts'
+import { HollowWalkFile, walkFileFrom, walkFileOf } from './testing.ts'
 import { RegionTooLargeError, panSNHaplotypeOrSample } from './util.ts'
 import { walkDepartures } from './walkDepartures.ts'
-import { DepartureReadError, WalkFile } from './walkFile.ts'
+import { DepartureReadError } from './walkFile.ts'
 import { walkCut } from './walkRows.ts'
 
 import type { WalkDeparture } from './walkDeparture.ts'
@@ -403,7 +403,7 @@ describe('a forms cut', () => {
   const DATA = new URL('../test_data/', import.meta.url).pathname
   const reader = (name: string) => {
     const path = `${DATA}${name}.walks.gz`
-    return new WalkFile({
+    return new HollowWalkFile({
       walksFilehandle: new LocalFile(path),
       idxFilehandle: new LocalFile(`${path}.idx`),
     })
@@ -430,7 +430,7 @@ describe('a forms cut', () => {
     const refName = await walks.getSequenceName(references[0]!, window.refName)
     const cut = await walks.getCutForRange(refName!, window.start, window.end, {
       links: 'none',
-      expand: () => true,
+      unabridged: true,
     })
     return byHaplotype(
       walkDepartures(
@@ -475,7 +475,7 @@ describe('a forms cut', () => {
       detailReads += details.has(position) ? 1 : 0
       return read(length, position, opts)
     }
-    await new WalkFile({
+    await new HollowWalkFile({
       walksFilehandle: data,
       idxFilehandle: new LocalFile(`${path}.idx`),
     }).getFormsForRange(region.refName, region.start, region.end)
@@ -545,12 +545,12 @@ describe('a forms cut', () => {
       'M#1': { haplotype: 'M#1', covered: [[0, 18]], departures: [] },
     })
     expect(await unloaded('contigends.R', window)).toEqual(whole)
-    const fragments = async (expand?: () => boolean) => {
+    const fragments = async (unabridged = false) => {
       const cut = await reader('contigends.R').getCutForRange(
         'R#0#c',
         window.start,
         window.end,
-        { expand },
+        { unabridged },
       )
       return cut.fragments.map(f => [
         f.name,
@@ -561,7 +561,7 @@ describe('a forms cut', () => {
         [...f.refStarts].join(','),
       ])
     }
-    expect(await fragments()).toEqual(await fragments(() => true))
+    expect(await fragments()).toEqual(await fragments(true))
     expect(await fragments()).toEqual([
       ['R#0#c', 0, 36, 0, 0, '0,6,12,18,24,30'],
       ['M#1#c', 0, 18, 0, 30, '0,6,12'],

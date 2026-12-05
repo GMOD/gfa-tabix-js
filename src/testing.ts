@@ -12,11 +12,69 @@ import { END_KINDS } from './walkRuns.ts'
 
 import type { DepartureTable, GraphTables } from './util.ts'
 import type { WalkFilehandle, WalkUnit } from './walkContainer.ts'
+import type {
+  CountsForRangeOptions,
+  CutForRangeOptions,
+  GraphForRangeOptions,
+  RunsForRangeOptions,
+} from './walkFile.ts'
 import type { WalkRuns } from './walkRuns.ts'
 import type { FilehandleOptions } from 'generic-filehandle2'
 import type { Hash } from 'node:crypto'
 
 type Cut = Awaited<ReturnType<WalkFile['getCutForRange']>>
+
+// A WalkFile that reads no walk in full unless a call says which, for the
+// tests of what a read builds from abridged rows
+export class HollowWalkFile extends WalkFile {
+  override getCutForRange(
+    refName: string,
+    start: number,
+    end: number,
+    opts: CutForRangeOptions = {},
+  ) {
+    return super.getCutForRange(refName, start, end, {
+      ...opts,
+      unabridged: opts.unabridged === undefined ? false : opts.unabridged,
+    })
+  }
+
+  override getGraphForRange(
+    refName: string,
+    start: number,
+    end: number,
+    opts: GraphForRangeOptions = {},
+  ) {
+    return super.getGraphForRange(refName, start, end, {
+      ...opts,
+      unabridged: opts.unabridged === undefined ? false : opts.unabridged,
+    })
+  }
+
+  override getCountsForRange(
+    refName: string,
+    start: number,
+    end: number,
+    opts: CountsForRangeOptions = {},
+  ) {
+    return super.getCountsForRange(refName, start, end, {
+      ...opts,
+      unabridged: opts.unabridged === undefined ? false : opts.unabridged,
+    })
+  }
+
+  override getRunsForRange(
+    refName: string,
+    start: number,
+    end: number,
+    opts: RunsForRangeOptions = {},
+  ) {
+    return super.getRunsForRange(refName, start, end, {
+      ...opts,
+      unabridged: opts.unabridged === undefined ? false : opts.unabridged,
+    })
+  }
+}
 
 // Every read `data` makes from here on, as its byte range
 export function readsOf(data: WalkFilehandle) {
@@ -274,7 +332,7 @@ export const walkFileFrom = ({
 }: {
   data: WalkFilehandle
   directory: WalkFilehandle
-}) => new WalkFile({ walksFilehandle: data, idxFilehandle: directory })
+}) => new HollowWalkFile({ walksFilehandle: data, idxFilehandle: directory })
 
 export function walkFileOf(
   lines: string[],

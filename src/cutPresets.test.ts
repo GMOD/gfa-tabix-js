@@ -3,12 +3,8 @@ import { readFileSync } from 'node:fs'
 import { LocalFile } from 'generic-filehandle2'
 import { expect, test } from 'vitest'
 
-import {
-  CUT_PRESETS,
-  WALK_BUDGETS,
-  WALK_CONTEXT,
-  WalkFile,
-} from './walkFile.ts'
+import { HollowWalkFile } from './testing.ts'
+import { CUT_PRESETS, WALK_BUDGETS, WALK_CONTEXT } from './walkFile.ts'
 
 import type { WalkCutOptions } from './walkFile.ts'
 
@@ -17,7 +13,7 @@ const API_DOC = new URL('../docs/api.md', import.meta.url).pathname
 
 function open(fixture: string) {
   const path = `${DATA}${fixture}.walks.gz`
-  return new WalkFile({
+  return new HollowWalkFile({
     walksFilehandle: new LocalFile(path),
     idxFilehandle: new LocalFile(`${path}.idx`),
   })
@@ -28,7 +24,9 @@ const cellValue = (cell: string) =>
     ? Infinity
     : cell === 'true' || cell === 'false'
       ? cell === 'true'
-      : Number(cell.replaceAll(',', ''))
+      : cell.startsWith("'")
+        ? cell.slice(1, -1)
+        : Number(cell.replaceAll(',', ''))
 
 function documentedPresets() {
   const text = readFileSync(API_DOC, 'utf8')
@@ -36,8 +34,8 @@ function documentedPresets() {
     text.indexOf('## Cut presets'),
     text.indexOf('## Tables'),
   )
-  const browser: Record<string, number | boolean> = {}
-  const figure: Record<string, number | boolean> = {}
+  const browser: Record<string, number | boolean | string> = {}
+  const figure: Record<string, number | boolean | string> = {}
   for (const line of section.split('\n')) {
     const row = /^\| `(\w+)` +\| ([^|]+?) +\| ([^|]+?) +\|$/.exec(line)
     if (row) {
@@ -55,6 +53,7 @@ const BROWSER = {
   stepBudget: 4_000_000,
   byteBudget: 8_000_000,
   departureByteBudget: 2_000_000,
+  missed: 'report',
 }
 
 const FIGURE = {
@@ -62,6 +61,7 @@ const FIGURE = {
   stepBudget: Infinity,
   byteBudget: Infinity,
   departureByteBudget: Infinity,
+  missed: 'throw',
 }
 
 const CUTS = [
@@ -86,7 +86,7 @@ test('the presets are the ones docs/api.md tabulates', () => {
   expect(documentedPresets()).toEqual(CUT_PRESETS)
 })
 
-test('the presets keep WALK_CONTEXT and differ only in their budgets', () => {
+test('the presets keep WALK_CONTEXT and differ only in their budgets and what a miss does', () => {
   expect(CUT_PRESETS).toEqual({ browser: BROWSER, figure: FIGURE })
   expect(CUT_PRESETS.figure.context).toBe(WALK_CONTEXT)
 })

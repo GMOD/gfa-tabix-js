@@ -5,17 +5,17 @@ import {
   digestOf,
   idsNotOneToOne,
   placeholderRuns,
+  HollowWalkFile,
 } from './testing.ts'
-import { WalkFile } from './walkFile.ts'
 
-import type { WalkCutOptions } from './walkFile.ts'
+import type { WalkCutOptions, WalkFile } from './walkFile.ts'
 
 const DATA = new URL('../test_data/', import.meta.url).pathname
 const R = 'R#0#c'
 
 function open(fixture: string) {
   const path = `${DATA}${fixture}.walks.gz`
-  return new WalkFile({
+  return new HollowWalkFile({
     walksFilehandle: new LocalFile(path),
     idxFilehandle: new LocalFile(`${path}.idx`),
   })
@@ -31,7 +31,7 @@ const cutOf = (reader: WalkFile, { start, end, opts }: Window) =>
   reader.getCutForRange(R, start, end, opts)
 
 // Windows of 5 and 20 bp along a fixture's R: plain, contained, which splits
-// a placeholder at its context's end, and expanding some of the walks
+// a placeholder at its context's end, and reading every walk it can in full
 async function sweep(reader: WalkFile) {
   const length = await reader.getSequenceLength(R)
   const windows: Window[] = []
@@ -42,7 +42,7 @@ async function sweep(reader: WalkFile) {
         { context: 10 },
         { context: 0, contained: true },
         { context: 10, contained: true },
-        { context: 10, expand: (name: string) => name < 'N' },
+        { context: 10, unabridged: 'auto' as const },
       ]) {
         windows.push({ start, end: start + width, opts })
       }
@@ -52,7 +52,8 @@ async function sweep(reader: WalkFile) {
 }
 
 // Each cut keeps placeholders: every walk of blocks.R unloaded; PARTIAL's
-// placeholder split at the context's end; MULTI alone loaded; and of
+// placeholder split at the context's end; MULTI read first in full, with as
+// many others as a node limit of 9 leaves room for; and of
 // ownends.R, a record's own steps from a tile fetched to attach them
 const CUTS = [
   { fixture: 'blocks.R', start: 60, end: 120, opts: { context: 0 } },
@@ -66,7 +67,7 @@ const CUTS = [
     fixture: 'blocks.R',
     start: 60,
     end: 80,
-    opts: { context: 10, expand: (name: string) => name === 'MULTI#1#c' },
+    opts: { context: 10, unabridged: ['MULTI'], nodeLimit: 9 },
   },
   { fixture: 'ownends.R', start: 24, end: 30, opts: { context: 0 } },
   { fixture: 'interleaved.R', start: 0, end: 36, opts: { context: 0 } },

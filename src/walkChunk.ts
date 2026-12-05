@@ -1209,15 +1209,13 @@ const COUNTED_KINDS = new Set(['ref', 'walk', 'abridged'])
  *
  * `n` and `interior` bound the steps the decode's rows give the read budget,
  * and those of them off R: each `ref` and `walk` row's own, and an abridged
- * piece's `nsteps`, all off R where `expand` reads it from its detail
- * record, and else as many on R, no fewer than the row built from its blocks
+ * piece's `nsteps` as many on R, no fewer than the row built from its blocks
  * row or its bp holds. `blocks` says the cut reads a blocks row for one of
- * the tile's pieces, and `expanded` a detail record.
+ * the tile's pieces where it reads none in full.
  */
 export function tileSteps(
   lines: string[],
   keep: ((name: string) => boolean) | undefined,
-  expand: ((name: string) => boolean) | undefined,
 ) {
   const rows = lines.map(line => line.split('\t'))
   const routes = rows
@@ -1227,7 +1225,7 @@ export function tileSteps(
       interior: tokenCount(cols[5] ?? '.'),
       noExit: cols[6] === '.',
     }))
-  const tally = { kept: 0, n: 0, interior: 0, blocks: false, expanded: false }
+  const tally = { kept: 0, n: 0, interior: 0, blocks: false }
   let sound = true
   for (const cols of rows) {
     const kind = cols[3]!
@@ -1245,39 +1243,28 @@ export function tileSteps(
         tally.n += n
         tally.interior += off?.interior ?? 0
       } else {
-        const n = Number(cols[8])
-        const expanded = expand?.(name) === true
         sound &&= abridgedCounts(cols)
-        tally.n += expanded ? n : Math.max(n, 1)
-        tally.interior += expanded ? n : 0
-        tally.expanded ||= expanded
-        tally.blocks ||= !expanded
+        tally.n += Math.max(Number(cols[8]), 1)
+        tally.blocks = true
       }
     }
   }
   return sound ? tally : undefined
 }
 
-const takes = (
-  cols: string[],
-  keep: ((name: string) => boolean) | undefined,
-  expand: ((name: string) => boolean) | undefined,
-) =>
-  cols[3] === 'abridged' &&
-  (keep?.(cols[4]!) ?? true) &&
-  expand?.(cols[4]!) !== true
+const takes = (cols: string[], keep: ((name: string) => boolean) | undefined) =>
+  cols[3] === 'abridged' && (keep?.(cols[4]!) ?? true)
 
 // The steps a tile's `abridged` rows state for the pieces a cut builds from
 // their blocks rows, which is no fewer than it builds of them
 export function statedAbridgedSteps(
   lines: string[],
   keep: ((name: string) => boolean) | undefined,
-  expand: ((name: string) => boolean) | undefined,
 ) {
   let steps = 0
   for (const line of lines) {
     const cols = line.split('\t', 9)
-    const stated = takes(cols, keep, expand) ? Number(cols[8]) : 0
+    const stated = takes(cols, keep) ? Number(cols[8]) : 0
     steps += Number.isFinite(stated) ? stated : 0
   }
   return steps
@@ -1304,7 +1291,6 @@ export function blocksSteps(
   blocksLines: string[],
   drawn: { start: number; end: number },
   keep: ((name: string) => boolean) | undefined,
-  expand: ((name: string) => boolean) | undefined,
 ) {
   const kinds = new Set(['ref', 'abridged'])
   const rows = lines
@@ -1323,7 +1309,7 @@ export function blocksSteps(
   let sound = true
   try {
     const { path } = chunkRef(rows)
-    for (const cols of rows.filter(row => takes(row, keep, expand))) {
+    for (const cols of rows.filter(row => takes(row, keep))) {
       const piece = abridgedPiece(cols, 0)
       const row = listed.get(
         `${piece.name}\t${piece.fragStart}\t${piece.piece}`,

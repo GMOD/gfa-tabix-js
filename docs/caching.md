@@ -52,10 +52,10 @@ an empty cache.
   0.34 s, 3.5 s after 3.8 s), so the cache saves requests and leaves a cut's own
   work as it was
 - The last row and the first HLA row threw a `RegionTooLargeError` after their
-  reads. `unabridged: 'auto'` reads no detail unit on the satellite window of
-  the fifth row, where the tile's detail units are 123 MB against a byte budget
-  of 8 MB. On MC chr6:32,630,000-32,640,000 it reads 462 detail units, 3.4 MB,
-  and keeps 1.37 M steps
+  reads. `unabridged: 'auto'` reads at most the byte budget, 8 MB, of the 123 MB
+  of detail units on the satellite window of the fifth row, the walks with the
+  fewest stated steps first. On MC chr6:32,630,000-32,640,000, where every walk
+  fits, it reads all 462 detail units, 3.4 MB, and keeps 1.37 M steps
 - The 178 units of the last row are every detail unit of the costliest tile of
   the chrY file. The largest is 3.2 MB compressed and 28 MB inflated; the writer
   bounds a detail unit at 3 MB of compressed rows (`abridgebytes` in the header)

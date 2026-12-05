@@ -39,6 +39,11 @@ const { tables } = await walks.getGraphForRange(
   `chr6:160,614,798-160,647,758` is `160_614_797, 160_647_758`
 - `gfa-to-tabix --walks` writes the walk file, `<prefix>.<sample>.walks.gz`, and
   its directory
+- Where haplotypes carry long extra sequence, such as the KIV-2 repeat array in
+  this range, the file stores those stretches apart. A read takes as many
+  haplotypes in full as fit its budgets, `unabridged` names the ones to read
+  first, and `abridged` in the result says which stayed hollow, with only their
+  length; see [Large genomic regions](docs/reads.md)
 
 ## The GFA tabix file
 
@@ -50,6 +55,7 @@ and needs `@gmod/tabix`. Its use is in the
 ## Docs
 
 - [API reference](docs/api.md)
+- [Large genomic regions and abridged walks](docs/reads.md)
 - [Caching](docs/caching.md)
 
 ## See also

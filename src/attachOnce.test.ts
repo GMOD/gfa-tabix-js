@@ -1,6 +1,6 @@
 import { LocalFile } from 'generic-filehandle2'
 
-import { WalkFile } from './walkFile.ts'
+import { HollowWalkFile } from './testing.ts'
 
 import type { WalkDeparture } from './walkDeparture.ts'
 
@@ -35,7 +35,7 @@ vi.mock(import('./walkRows.ts'), async importOriginal => {
 
 function reader(name: string) {
   const path = `${DATA}${name}.walks.gz`
-  return new WalkFile({
+  return new HollowWalkFile({
     walksFilehandle: new LocalFile(path),
     idxFilehandle: new LocalFile(`${path}.idx`),
   })
@@ -56,7 +56,7 @@ test.each(['attachmany.R', 'attach.GRCh38', 'ownends.R', 'farrejoin.R'])(
           { context: 5 },
           { context: 5, contained: true },
           { context: 0, attachBp: 5 },
-          { context: 20, contained: true, expand: () => true },
+          { context: 20, contained: true, unabridged: true },
         ]) {
           await walks.getCutForRange(refName, start, start + width, options)
         }

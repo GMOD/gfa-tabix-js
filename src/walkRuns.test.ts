@@ -14,12 +14,12 @@ import {
   unitsRead,
   walkFileFrom,
   walkFileOf,
+  HollowWalkFile,
 } from './testing.ts'
 import { panSNHaplotypeOrSample } from './util.ts'
 import { WalkContainer } from './walkContainer.ts'
 import { ATTACH_BP, departureStretch, squeezer } from './walkDeparture.ts'
 import { chainDepartures, walkDepartures } from './walkDepartures.ts'
-import { WalkFile } from './walkFile.ts'
 import {
   END_KINDS,
   RunsRefusedError,
@@ -30,6 +30,7 @@ import {
 
 import type { GraphTables } from './util.ts'
 import type { Departure } from './walkDepartures.ts'
+import type { WalkFile } from './walkFile.ts'
 import type { WalkRuns } from './walkRuns.ts'
 
 const DATA = new URL('../test_data/', import.meta.url).pathname
@@ -334,7 +335,7 @@ async function sweep(): Promise<Sweep> {
   for (const name of FIXTURES) {
     const data = new LocalFile(`${DATA}${name}.walks.gz`)
     const reads = readsOf(data)
-    const reader = new WalkFile({
+    const reader = new HollowWalkFile({
       walksFilehandle: data,
       idxFilehandle: new LocalFile(`${DATA}${name}.walks.gz.idx`),
     })
@@ -422,7 +423,10 @@ async function sweep(): Promise<Sweep> {
               }
               const tables = tablesOf(c)
               const expected = fragmentRuns(tables, refName, header.holes)
-              const found = firstDifference(read, expected)
+              const found = firstDifference(
+                { ...read, abridged: undefined },
+                { ...expected, abridged: undefined },
+              )
               if (found !== undefined) {
                 out.differences.push(`${where}: ${found}`)
               }
@@ -490,7 +494,7 @@ describe('the fixture sweep: every fixture and reference sequence, plain and con
   test('runs refuse every fixture whose header does not state revisited:i:0, and only those', async () => {
     const stated = await Promise.all(
       FIXTURES.map(async name => {
-        const { revisited } = await new WalkFile({
+        const { revisited } = await new HollowWalkFile({
           walksPath: `${DATA}${name}.walks.gz`,
         }).getHeader()
         return revisited === 0 ? [] : [name]
@@ -677,7 +681,9 @@ async function handRuns(
     opts,
   )
   const { holes } = await reader.getHeader()
-  expect(runs).toEqual(fragmentRuns(tablesOf(cut), 'R#0#c', holes))
+  expect({ ...runs, abridged: undefined }).toEqual(
+    fragmentRuns(tablesOf(cut), 'R#0#c', holes),
+  )
   return runs
 }
 
@@ -949,7 +955,7 @@ describe('hand-built fragments', () => {
 
 describe('getRunsForRange takes a range as the other range methods do', () => {
   const chrM = () =>
-    new WalkFile({ walksPath: `${DATA}hprc-chrM.GRCh38.walks.gz` })
+    new HollowWalkFile({ walksPath: `${DATA}hprc-chrM.GRCh38.walks.gz` })
 
   test('a contig resolves on the reference sample to the file’s name for it, and the runs equal the cut’s read back', async () => {
     const file = chrM()
@@ -959,7 +965,9 @@ describe('getRunsForRange takes a range as the other range methods do', () => {
       await file.getRunsForRange('GRCh38#0#chrM', 1000, 1500),
     )
     const cut = await file.getCutForRange('chrM', 1000, 1500)
-    expect(byContig).toEqual(fragmentRuns(cut.tables(), 'GRCh38#0#chrM', []))
+    expect({ ...byContig, abridged: undefined }).toEqual(
+      fragmentRuns(cut.tables(), 'GRCh38#0#chrM', []),
+    )
   })
 
   test('haplotypes keeps their walks beside the reference’s, as getGraphForRange does', async () => {
@@ -970,7 +978,9 @@ describe('getRunsForRange takes a range as the other range methods do', () => {
     const { tables } = await file.getGraphForRange('chrM', 1000, 1500, {
       haplotypes: ['CHM13#0'],
     })
-    expect(runs).toEqual(fragmentRuns(tables, 'GRCh38#0#chrM', []))
+    expect({ ...runs, abridged: undefined }).toEqual(
+      fragmentRuns(tables, 'GRCh38#0#chrM', []),
+    )
     expect(new Set(runs.walks.names.map(panSNHaplotypeOrSample))).toEqual(
       new Set(['GRCh38#0', 'CHM13#0']),
     )

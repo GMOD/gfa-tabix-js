@@ -1,6 +1,7 @@
 export {
   CUT_PRESETS,
   DepartureReadError,
+  UnabridgedMissedError,
   WALK_BUDGETS,
   WALK_CONTEXT,
   WalkFile,
@@ -13,9 +14,9 @@ export type {
   FormsForRangeOptions,
   GraphForRange,
   GraphForRangeOptions,
+  RunsForRange,
   RunsForRangeOptions,
   WalkCountOptions,
-  Unabridged,
   WalkCutOptions,
   WalkFileHeader,
   WalkFileOptions,
@@ -48,6 +49,7 @@ export {
   bpString,
   panSNContig,
   panSNHaplotype,
+  panSNHaplotypeOrSample,
   panSNMatchesPrefix,
   panSNSample,
 } from './util.ts'
@@ -106,8 +108,47 @@ export type {
   SiteState,
   StructuralForms,
 } from './structuralForms.ts'
-export { abridgedText, abridgedWalks, loadInFullText } from './abridgedWalks.ts'
-export type { AbridgedWalk } from './abridgedWalks.ts'
+export {
+  ALWAYS_IN_FULL_TEXT,
+  HOLLOW_DETAILS_BODY_TEXT,
+  LENGTH_ONLY_HEADER_TEXT,
+  LENGTH_ONLY_TEXT,
+  ONE_WIDTH_NOTE_TEXT,
+  abridgedRuns,
+  abridgedWalks,
+  askedForText,
+  bpReadout,
+  docsFirstMentionText,
+  hollowCountText,
+  hollowDetailsTitleText,
+  hollowHaplotypes,
+  hollowHoverActionText,
+  hollowHoverText,
+  hollowKeyText,
+  hollowMarkText,
+  hollowMessageText,
+  hollowNoteText,
+  loadAllInFullText,
+  loadInFullText,
+  loadedInFullText,
+  loadingText,
+  missedAdviceText,
+  missedErrorText,
+  missedText,
+  notReadYetText,
+  offReferenceKeyText,
+  readUnabridged,
+  removeAskedText,
+  tooLargeHereText,
+} from './abridgedWalks.ts'
+export type {
+  AbridgedCut,
+  AbridgedWalk,
+  HollowWalk,
+  MissedWalks,
+  Unabridged,
+  WalkApp,
+} from './abridgedWalks.ts'
 export { checkRange } from './tabixSource.ts'
 export type { TabixSource } from './tabixSource.ts'
 export {

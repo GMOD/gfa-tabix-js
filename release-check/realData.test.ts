@@ -93,7 +93,7 @@ test.runIf(walks !== '').for(WINDOWS)(
       {
         ...lifted,
         links: 'none',
-        expand: () => true,
+        unabridged: true,
       },
     )
     const called = new Set<string>()

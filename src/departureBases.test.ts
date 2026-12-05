@@ -7,7 +7,7 @@ import {
   departureBasesRead,
   sameBases,
 } from './departureBases.ts'
-import { WalkFile } from './walkFile.ts'
+import { HollowWalkFile } from './testing.ts'
 
 import type { GraphTables } from './util.ts'
 import type { GraphForRangeOptions } from './walkFile.ts'
@@ -16,7 +16,7 @@ const DATA = new URL('../test_data/', import.meta.url).pathname
 
 function open(fixture: string) {
   const path = `${DATA}${fixture}.walks.gz`
-  return new WalkFile({
+  return new HollowWalkFile({
     walksFilehandle: new LocalFile(path),
     idxFilehandle: new LocalFile(`${path}.idx`),
   })
@@ -146,7 +146,7 @@ test('own steps in a piece the cut did not load have no bases, and reading it in
   ])
   const whole = await departuresOf('ownbases.R')
   const expanded = await departuresOf('ownbasesabridged.R', {
-    expand: () => true,
+    unabridged: true,
   })
   expect(reads(expanded.tables, expanded.sequences)).toEqual(
     reads(whole.tables, whole.sequences),

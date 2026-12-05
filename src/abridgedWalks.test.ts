@@ -3,11 +3,41 @@ import { readFileSync } from 'node:fs'
 import { LocalFile } from 'generic-filehandle2'
 import { expect, test } from 'vitest'
 
-import { abridgedText, abridgedWalks, loadInFullText } from './abridgedWalks.ts'
-import { readsOf, unitsRead } from './testing.ts'
+import {
+  ALWAYS_IN_FULL_TEXT,
+  HOLLOW_DETAILS_BODY_TEXT,
+  LENGTH_ONLY_HEADER_TEXT,
+  LENGTH_ONLY_TEXT,
+  ONE_WIDTH_NOTE_TEXT,
+  abridgedWalks,
+  askedForText,
+  bpReadout,
+  docsFirstMentionText,
+  hollowCountText,
+  hollowDetailsTitleText,
+  hollowHaplotypes,
+  hollowHoverActionText,
+  hollowHoverText,
+  hollowKeyText,
+  hollowMarkText,
+  hollowMessageText,
+  hollowNoteText,
+  loadAllInFullText,
+  loadInFullText,
+  loadedInFullText,
+  loadingText,
+  missedErrorText,
+  missedText,
+  notReadYetText,
+  offReferenceKeyText,
+  readUnabridged,
+  removeAskedText,
+  tooLargeHereText,
+} from './abridgedWalks.ts'
+import { HollowWalkFile, readsOf, unitsRead } from './testing.ts'
 import { RegionTooLargeError } from './util.ts'
 import { WalkFormatError } from './walkContainer.ts'
-import { WALK_BUDGETS, WalkFile } from './walkFile.ts'
+import { UnabridgedMissedError } from './walkFile.ts'
 
 import type { CutForRange, WalkCutOptions } from './walkFile.ts'
 
@@ -16,7 +46,7 @@ const READS_DOC = new URL('../docs/reads.md', import.meta.url).pathname
 
 function open(fixture: string) {
   const path = `${DATA}${fixture}.walks.gz`
-  return new WalkFile({
+  return new HollowWalkFile({
     walksFilehandle: new LocalFile(path),
     idxFilehandle: new LocalFile(`${path}.idx`),
   })
@@ -103,7 +133,7 @@ const OPTIONS: WalkCutOptions[] = [
   { context: 10 },
   { context: 0, contained: true },
   { context: 10, contained: true },
-  { context: 10, expand: name => name < 'N' },
+  { context: 10, unabridged: 'auto' },
 ]
 
 test.each(SWEPT)(
@@ -136,7 +166,7 @@ test('a cut of the unabridged twin, or one that expands every walk, lists none',
   const region = { start: 0, end: 100 }
   const twin = await cutOf('unabridged.R', 'R#0#chr', region)
   const expanded = await cutOf('abridged.R', 'R#0#chr', region, {
-    expand: () => true,
+    unabridged: true,
   })
   expect(abridgedWalks(twin.tables)).toEqual([])
   expect(abridgedWalks(expanded.tables)).toEqual([])
@@ -156,74 +186,187 @@ test('ownends.R lists the walks with a stretch off the reference not loaded on t
   expect(abridgedWalks(twin.tables)).toEqual([])
 })
 
-test('abridgedText says the bp a walk has not read yet in plain words', () => {
-  expect(abridgedText({ name: 'HG00097#1#chr6', bp: 1 })).toBe(
-    'HG00097#1#chr6: 1 bp not read yet',
-  )
-  expect(abridgedText({ name: 'HG00097#1#chr6', bp: 999 }, 'HG00097#1')).toBe(
-    'HG00097#1: 999 bp not read yet',
-  )
-  expect(abridgedText({ name: 'a', bp: 1000 })).toBe('a: 1.0 kb not read yet')
-  expect(abridgedText({ name: 'a', bp: 9_949 })).toBe('a: 9.9 kb not read yet')
-  expect(abridgedText({ name: 'a', bp: 2_100_000 })).toBe(
-    'a: 2100 kb not read yet',
-  )
-})
-
 test('the docs/reads.md example is what ownends.R gives', async () => {
   const text = readFileSync(READS_DOC, 'utf8')
-  const example = text.slice(text.indexOf('abridgedWalks(tables).map('))
+  const example = text.slice(text.indexOf('cut.abridged.hollow.map('))
   const lines = example
     .slice(0, example.indexOf('```'))
     .split('\n')
     .flatMap(line => /^\/\/ '(.+)'$/.exec(line)?.[1] ?? [])
-  const { tables } = await cutOf(
+  const { cut } = await cutOf(
     'ownends.R',
     'R#0#c',
     { start: 0, end: 30 },
-    { context: 0 },
+    { context: 0, unabridged: false },
   )
-  const said = abridgedWalks(tables).map(walk => abridgedText(walk))
+  const said = cut.abridged.hollow.map(walk =>
+    hollowHoverText(walk.haplotype, walk.bp, walk.loadable),
+  )
   expect(lines).toHaveLength(2)
   expect(said).toEqual(expect.arrayContaining(lines))
 })
 
 const OWN_ENDS = { start: 0, end: 30 }
 
-const leftAbridged = async (opts: WalkCutOptions) =>
-  abridgedWalks(
-    (await cutOf('ownends.R', 'R#0#c', OWN_ENDS, { context: 0, ...opts }))
-      .tables,
-  ).map(walk => walk.name)
+const hollowOf = async (opts: WalkCutOptions) => {
+  const { cut } = await cutOf('ownends.R', 'R#0#c', OWN_ENDS, {
+    context: 0,
+    ...opts,
+  })
+  return cut.abridged
+}
 
-test('unabridged reads in full every abridged walk, none, or those a list names by sample, haplotype or full name, beside those expand names', async () => {
+const leftAbridged = async (opts: WalkCutOptions) =>
+  (await hollowOf(opts)).hollow.map(walk => walk.name)
+
+// ownends.R over 0-30 keeps 51 steps with no walk in full and 62 with every
+// one. Its abridged rows state 6 steps for each of X, S, P, Q, T and Z, in
+// that file order, 7 for V and 9 for Y; P, Q and T are drawn exactly whether
+// read or not
+test('unabridged reads in full every abridged walk, none, or as many as fit, and null is auto', async () => {
   expect(await leftAbridged({ unabridged: true })).toEqual([])
-  expect(await leftAbridged({ unabridged: false })).toHaveLength(5)
-  expect(await leftAbridged({ unabridged: ['S', 'V#1', 'X#1#c'] })).toEqual([
+  expect(await leftAbridged({ unabridged: false })).toEqual([
     'Y#1#c',
-    'Z#1#c',
-  ])
-  expect(await leftAbridged({ unabridged: ['S'], expand: ['Y'] })).toEqual([
-    'V#1#c',
     'X#1#c',
+    'S#1#c',
     'Z#1#c',
+    'V#1#c',
   ])
+  expect(await leftAbridged({ unabridged: 'auto' })).toEqual([])
+  expect(await leftAbridged({ unabridged: null })).toEqual([])
 })
 
-test('unabridged auto reads every abridged walk in full where the cut fits, and where it is too large cuts with none', async () => {
-  const { tables } = await cutOf('ownends.R', 'R#0#c', OWN_ENDS, {
-    context: 0,
-    unabridged: true,
+test('unabridged auto reads walks in full one by one, fewest stated steps first and ties in file order, as many as fit, and never fails for it', async () => {
+  expect(await leftAbridged({ unabridged: 'auto', stepBudget: 54 })).toEqual([
+    'Y#1#c',
+    'X#1#c',
+    'Z#1#c',
+    'V#1#c',
+  ])
+  expect(await leftAbridged({ unabridged: 'auto', stepBudget: 55 })).toEqual([
+    'Y#1#c',
+    'S#1#c',
+    'Z#1#c',
+    'V#1#c',
+  ])
+  expect(await leftAbridged({ unabridged: 'auto', stepBudget: 56 })).toEqual([
+    'Y#1#c',
+  ])
+  expect(await leftAbridged({ unabridged: 'auto', stepBudget: 62 })).toEqual([])
+  const auto = await hollowOf({ unabridged: 'auto', stepBudget: 56 })
+  expect(auto.missed).toBeUndefined()
+  expect(auto.displaced).toEqual([])
+})
+
+test('a cut counts the haplotypes with a hollow stretch and those in it, the reference aside, and says which it could read alone', async () => {
+  expect(await hollowOf({ unabridged: 'auto', stepBudget: 55 })).toEqual({
+    hollow: [
+      { name: 'Y#1#c', bp: 40, haplotype: 'Y#1', loadable: true },
+      { name: 'S#1#c', bp: 70_010, haplotype: 'S#1', loadable: true },
+      { name: 'Z#1#c', bp: 10, haplotype: 'Z#1', loadable: true },
+      { name: 'V#1#c', bp: 20, haplotype: 'V#1', loadable: true },
+    ],
+    hollowHaplotypes: 4,
+    haplotypes: 8,
+    displaced: [],
+    unread: [],
   })
-  const nodeLimit = tables.nodes.lengths.length - 1
-  expect(await leftAbridged({ unabridged: 'auto' })).toEqual([])
-  expect(await leftAbridged({ unabridged: 'auto', nodeLimit })).toHaveLength(5)
+})
+
+test('a list reads its walks first, in its order and by sample, haplotype or full name, then fills as auto does', async () => {
+  for (const name of ['S', 'S#1', 'S#1#c']) {
+    expect(await leftAbridged({ unabridged: [name], stepBudget: 55 })).toEqual([
+      'Y#1#c',
+      'X#1#c',
+      'Z#1#c',
+      'V#1#c',
+    ])
+  }
   expect(
-    await leftAbridged({ unabridged: 'auto', nodeLimit, expand: ['Z'] }),
-  ).toHaveLength(4)
+    await leftAbridged({ unabridged: ['V', 'S'], stepBudget: 54 }),
+  ).toEqual(['Y#1#c', 'X#1#c', 'Z#1#c'])
+  expect(
+    await leftAbridged({ unabridged: ['Z', 'S'], stepBudget: 56 }),
+  ).toEqual(['Y#1#c'])
+})
+
+test('a list names the haplotypes auto alone reads in full that it leaves hollow to make room, and none where it only adds', async () => {
+  expect(
+    (await hollowOf({ unabridged: ['S'], stepBudget: 55 })).displaced,
+  ).toEqual(['X#1'])
+  expect(
+    (await hollowOf({ unabridged: ['V', 'S'], stepBudget: 54 })).displaced,
+  ).toEqual([])
+  expect(
+    (await hollowOf({ unabridged: ['Z'], stepBudget: 56 })).displaced,
+  ).toEqual([])
+  const fitsAlone = await hollowOf({ unabridged: ['Y'], stepBudget: 60 })
+  expect(fitsAlone.hollow.map(walk => walk.name)).toEqual([
+    'X#1#c',
+    'S#1#c',
+    'Z#1#c',
+    'V#1#c',
+  ])
+  expect(fitsAlone.displaced).toEqual(['X#1', 'S#1', 'Z#1', 'V#1'])
+  expect(fitsAlone.missed).toBeUndefined()
+})
+
+test('a walk a list names that does not fit is missed, not loadable, and the others still fill; a figure refuses it', async () => {
+  const opts = { unabridged: ['Y'], stepBudget: 56 } satisfies WalkCutOptions
+  const abridged = await hollowOf(opts)
+  expect(abridged.hollow).toEqual([
+    { name: 'Y#1#c', bp: 40, haplotype: 'Y#1', loadable: false },
+  ])
+  expect(abridged.missed).toEqual({
+    names: ['Y'],
+    all: false,
+    fitsBp: 29,
+    zoomHelps: true,
+  })
+  expect(missedText(abridged, 'panbandage')).toBe(
+    'Y is too large to read in full here, so it stays length only. Open a region of about 29 bp or smaller to read it.',
+  )
+  const error: unknown = await hollowOf({ ...opts, missed: 'throw' }).catch(
+    (e: unknown) => e,
+  )
+  expect(error).toBeInstanceOf(UnabridgedMissedError)
+  expect(error).toBeInstanceOf(RegionTooLargeError)
+  expect(error).toHaveProperty(
+    'message',
+    'Y is too large to read in full here, so it stays length only. Use a smaller region.',
+  )
+  expect(error).toHaveProperty('abridged.missed.names', ['Y'])
+})
+
+test('a walk a list names that does not fit leaves room for the next it names', async () => {
+  const abridged = await hollowOf({ unabridged: ['Y', 'S'], stepBudget: 54 })
+  expect(abridged.hollow.map(walk => walk.name)).toEqual([
+    'Y#1#c',
+    'X#1#c',
+    'Z#1#c',
+    'V#1#c',
+  ])
+  expect(abridged.missed?.names).toEqual(['Y'])
+})
+
+test('unabridged true reads every walk for certain and reports each haplotype that does not fit', async () => {
+  const abridged = await hollowOf({ unabridged: true, stepBudget: 56 })
+  expect(abridged.hollow.map(walk => walk.name)).toEqual(['Y#1#c'])
+  expect(abridged.missed).toEqual({
+    names: ['Y#1'],
+    all: true,
+    fitsBp: 29,
+    zoomHelps: true,
+  })
+  expect(missedText(abridged, 'pantubemap')).toBe(
+    'Not every haplotype can be read in full here: 1 of 8 stay length only. Open a region of about 29 bp or smaller to read it.',
+  )
+  expect(
+    (await hollowOf({ unabridged: true, stepBudget: 62 })).missed,
+  ).toBeUndefined()
   await expect(
-    leftAbridged({ unabridged: true, nodeLimit }),
-  ).rejects.toBeInstanceOf(RegionTooLargeError)
+    hollowOf({ unabridged: true, stepBudget: 56, missed: 'throw' }),
+  ).rejects.toBeInstanceOf(UnabridgedMissedError)
 })
 
 type Bytes = ReturnType<LocalFile['read']>
@@ -231,15 +374,15 @@ type Bytes = ReturnType<LocalFile['read']>
 // What a cut of ownends.R's c with no context reads: how many units of each
 // kind and which detail units, with how many walks it leaves abridged, or
 // the error it throws. A read reaching a detail unit gives what `detailRead`
-// makes of it
+// makes of it, by the detail units it reaches
 async function ownEndsReads(
   region: { start: number; end: number },
   opts: WalkCutOptions,
-  detailRead = (read: () => Bytes) => read(),
+  detailRead = (read: () => Bytes, _names: string[]) => read(),
 ) {
   const path = `${DATA}ownends.R.walks.gz`
   const data = new LocalFile(path)
-  const walks = new WalkFile({
+  const walks = new HollowWalkFile({
     walksFilehandle: data,
     idxFilehandle: new LocalFile(`${path}.idx`),
   })
@@ -247,17 +390,21 @@ async function ownEndsReads(
   const whole = data.read.bind(data)
   data.read = (length, position = 0, readOpts) => {
     const read = () => whole(length, position, readOpts)
-    return unitsRead(units, [{ position, length }]).some(
+    const details = unitsRead(units, [{ position, length }]).filter(
       unit => unit.kind === 'detail',
     )
-      ? detailRead(read)
+    return details.length > 0
+      ? detailRead(
+          read,
+          details.map(unit => unit.name),
+        )
       : read()
   }
   const reads = readsOf(data)
   const outcome = await walks
     .getCutForRange('R#0#c', region.start, region.end, { context: 0, ...opts })
     .then(
-      cut => abridgedWalks(cut.tables()).length,
+      cut => cut.abridged.hollow.length,
       (error: unknown) => error,
     )
   const read = unitsRead(units, reads)
@@ -271,27 +418,6 @@ async function ownEndsReads(
   }
 }
 
-// ownends.R over 0-30 draws the whole of its three tiles: their abridged rows
-// state 52 steps and their other rows surely keep 5, 57 against the 62 the
-// cut keeps in full and the 51 it keeps with none read in full
-test('unabridged auto reads no detail unit where the steps it is likely to keep in full pass the step budget', async () => {
-  const { outcome, details, blocks } = await ownEndsReads(OWN_ENDS, {
-    unabridged: 'auto',
-    stepBudget: 56,
-  })
-  expect({ outcome, details, blocks }).toEqual({
-    outcome: 5,
-    details: [],
-    blocks: 3,
-  })
-  const inFull = await ownEndsReads(OWN_ENDS, {
-    unabridged: true,
-    stepBudget: 56,
-  })
-  expect(inFull.outcome).toBeInstanceOf(RegionTooLargeError)
-  expect(inFull.details).toHaveLength(22)
-})
-
 // over 0-6 the cut draws half of the tile at 0, whose abridged rows state 27
 // steps and whose other rows keep 2: 14.5 likely, against the 13 it keeps in
 // full
@@ -303,66 +429,91 @@ test('unabridged auto reads in full a window over part of a tile whose abridged 
   })
   expect({ outcome, blocks }).toEqual({ outcome: 0, blocks: 0 })
   expect(details).toEqual(Array.from({ length: 8 }, (_, k) => `0:${k}`))
-  expect(
-    (await ownEndsReads(half, { unabridged: 'auto', stepBudget: 14 })).details,
-  ).toEqual([])
 })
 
 // over 0-1 the cut draws a twelfth of the tile at 0, whose 8 detail units
-// hold the 27 steps its abridged rows state
-test('unabridged auto reads no detail unit where those it would read hold over 8 times its step budget', async () => {
+// hold the 27 steps its abridged rows state, one unit a walk: Y's 6, X's 5,
+// S's 4, P's and V's 3 and Q's, T's and Z's 2
+test('unabridged auto reads no detail unit of a walk whose stated steps take those it reads over 8 times its step budget, fewest first', async () => {
   const narrow = { start: 0, end: 1 }
   const detailsRead = async (stepBudget: number) =>
     (await ownEndsReads(narrow, { unabridged: 'auto', stepBudget })).details
-  expect(await detailsRead(3)).toEqual([])
+  expect(await detailsRead(2)).toEqual(['0:3', '0:4', '0:5', '0:6', '0:7'])
   expect(await detailsRead(4)).toHaveLength(8)
 })
 
 // the 22 detail units of ownends.R over 0-30 are 2052 bytes
-test('unabridged auto reads no detail unit where those it would read are over its byte budget, which a cut that reads every one does not count them against', async () => {
+test('unabridged auto reads the detail units of as many walks as its byte budget holds, which a cut that names every one holds them to as well', async () => {
   const read = async (opts: WalkCutOptions) => {
     const { outcome, details } = await ownEndsReads(OWN_ENDS, opts)
     return { outcome, details: details.length }
   }
-  expect(await read({ unabridged: 'auto', byteBudget: 2051 })).toEqual({
-    outcome: 5,
-    details: 0,
-  })
   expect(await read({ unabridged: 'auto', byteBudget: 2052 })).toEqual({
     outcome: 0,
     details: 22,
   })
-  expect(await read({ unabridged: true, byteBudget: 2051 })).toEqual({
-    outcome: 0,
-    details: 22,
-  })
+  const some = await read({ unabridged: 'auto', byteBudget: 1500 })
+  expect(some.outcome).toBeGreaterThan(0)
+  expect(some.details).toBeLessThan(22)
+  expect(await read({ unabridged: true, byteBudget: 1500 })).toEqual(some)
 })
 
-test('unabridged auto cuts with none in full where a detail unit cannot be read or is not sound, which fails a cut that reads every one', async () => {
-  const failures = [
-    {
-      detailRead: () => Promise.reject(new Error('network down')),
-      thrown: Error,
-    },
-    {
-      detailRead: async (read: () => Bytes) => (await read()).subarray(0, -5),
-      thrown: WalkFormatError,
-    },
-  ]
+const failures = [
+  {
+    detailRead: () => Promise.reject(new Error('network down')),
+    thrown: Error,
+  },
+  {
+    detailRead: async (read: () => Bytes) => (await read()).subarray(0, -5),
+    thrown: WalkFormatError,
+  },
+]
+
+test('a walk whose detail unit cannot be read or is not sound stays hollow under auto, which never fails for it, and is a miss where it was asked for', async () => {
   for (const { detailRead, thrown } of failures) {
-    const { outcome, blocks } = await ownEndsReads(
+    const auto = await ownEndsReads(
       OWN_ENDS,
       { unabridged: 'auto' },
       detailRead,
     )
-    expect({ outcome, blocks }).toEqual({ outcome: 5, blocks: 3 })
-    const inFull = await ownEndsReads(
+    expect(auto.outcome).toEqual(expect.any(Number))
+    expect(auto.outcome).toBeGreaterThan(0)
+    const asked = await ownEndsReads(OWN_ENDS, { unabridged: true }, detailRead)
+    expect(asked.outcome).toBe(auto.outcome)
+    const refused = await ownEndsReads(
       OWN_ENDS,
-      { unabridged: true },
+      { unabridged: true, missed: 'throw' },
       detailRead,
     )
-    expect(inFull.outcome).toBeInstanceOf(thrown)
+    expect(refused.outcome).toBeInstanceOf(UnabridgedMissedError)
+    expect(refused.outcome).toHaveProperty('cause', expect.any(thrown))
   }
+})
+
+// detail unit 0:1 holds X's piece in the tile at 0
+test('a walk whose detail unit cannot be read stays hollow alone, and the cut names it with the error', async () => {
+  const ofX = new Set(['0:1'])
+  const down = new Error('network down')
+  const path = `${DATA}ownends.R.walks.gz`
+  const data = new LocalFile(path)
+  const walks = new HollowWalkFile({
+    walksFilehandle: data,
+    idxFilehandle: new LocalFile(`${path}.idx`),
+  })
+  const units = await walks.getUnits('R#0#c')
+  const whole = data.read.bind(data)
+  data.read = (length, position = 0, readOpts) =>
+    unitsRead(units, [{ position, length }]).some(unit => ofX.has(unit.name))
+      ? Promise.reject(down)
+      : whole(length, position, readOpts)
+  const { abridged } = await walks.getCutForRange('R#0#c', 0, 30, {
+    context: 0,
+    unabridged: 'auto',
+  })
+  expect(abridged.hollow.map(walk => walk.name)).toEqual(['X#1#c'])
+  expect(abridged.hollow[0]?.loadable).toBe(false)
+  expect(abridged.unread).toEqual([{ name: 'X#1#c', error: down }])
+  expect(abridged.missed).toBeUndefined()
 })
 
 test('unabridged auto whose caller aborts while it reads a detail unit rejects with the abort and does not cut again', async () => {
@@ -388,89 +539,249 @@ test('unabridged auto within its budgets reads each detail unit once and no bloc
   expect(new Set(details).size).toBe(22)
 })
 
-test('unabridged auto that is too large once it has read its detail units cuts again as a cut with none in full does', async () => {
-  const nodeLimit = 9
+test('unabridged auto that is too large once it has read its walks in full reads fewer, within the node limit', async () => {
   const { outcome, details } = await ownEndsReads(OWN_ENDS, {
     unabridged: 'auto',
-    nodeLimit,
+    nodeLimit: 9,
   })
-  expect(outcome).toBe(5)
+  expect(outcome).toBe(1)
   expect(details).toHaveLength(22)
-  const cutWith = async (opts: WalkCutOptions) =>
-    (await cutOf('ownends.R', 'R#0#c', OWN_ENDS, { context: 0, ...opts }))
-      .tables
-  expect(await cutWith({ unabridged: 'auto', nodeLimit })).toEqual(
-    await cutWith({ nodeLimit }),
-  )
+  expect(await leftAbridged({ unabridged: 'auto', nodeLimit: 9 })).toEqual([
+    'Y#1#c',
+  ])
 })
 
 // over 24-30 the abridged rows of the tile at 20 state 7 steps and its other
 // rows keep 1, and the pieces holding the own steps of X#1 and Z#1 in the
 // tiles at 0 and 10 state 8 more
-test('unabridged auto reads no detail unit of a tile fetched to attach where its stated steps pass the step budget', async () => {
+test('unabridged auto chooses the walks of a tile fetched to attach once it has read the window', async () => {
   const window = { start: 24, end: 30 }
   const ofWindow = Array.from({ length: 7 }, (_, k) => `20:${k}`)
-  const { outcome, details } = await ownEndsReads(window, {
+  const { details } = await ownEndsReads(window, {
     unabridged: 'auto',
-    stepBudget: 15,
+    stepBudget: 16,
   })
-  expect({ outcome, details }).toEqual({ outcome: 2, details: ofWindow })
-  expect(
-    (await ownEndsReads(window, { unabridged: 'auto', stepBudget: 16 }))
-      .details,
-  ).toEqual([...ofWindow, '0:1', '10:3'])
+  expect(details).toEqual([...ofWindow, '0:1', '10:3'])
 })
 
-test('unabridged auto does not cut again where the cut is too large before it reads a detail unit, unless its own budgets are larger than the browser’s', async () => {
-  const asked: string[] = []
-  const expand = (name: string) => {
-    asked.push(name)
-    return false
+test('a cut too large with no walk in full throws before it reads a detail unit, whatever unabridged asks', async () => {
+  for (const unabridged of ['auto', true, ['Z']] as const) {
+    const { outcome, details } = await ownEndsReads(OWN_ENDS, {
+      unabridged,
+      nodeLimit: 1,
+    })
+    expect(outcome).toBeInstanceOf(RegionTooLargeError)
+    expect(outcome).not.toBeInstanceOf(UnabridgedMissedError)
+    expect(details).toEqual([])
   }
-  const tooLarge = {
-    unabridged: 'auto',
-    nodeLimit: 1,
-    expand,
-  } satisfies WalkCutOptions
-  await expect(leftAbridged(tooLarge)).rejects.toBeInstanceOf(
-    RegionTooLargeError,
-  )
-  expect(asked).toEqual([])
-  await expect(
-    leftAbridged({ ...tooLarge, stepBudget: WALK_BUDGETS.stepBudget + 1 }),
-  ).rejects.toBeInstanceOf(RegionTooLargeError)
-  expect(asked).not.toEqual([])
 })
 
-test('a cut says whether unabridged had it read every abridged walk in full, and counts with that expand mirror it', async () => {
+test('counts and runs take unabridged as a cut does, and read in full the walks it reads', async () => {
   const walks = open('ownends.R')
-  const mirrored = async (opts: WalkCutOptions) => {
-    const { start, end } = OWN_ENDS
-    const { unabridged } = await walks.getGraphForRange('R#0#c', start, end, {
-      context: 0,
-      ...opts,
-    })
-    const counts = await walks.getCountsForRange('R#0#c', start, end, {
-      context: 0,
-      expand: unabridged ? () => true : opts.expand,
-    })
-    return { unabridged, unloaded: counts.haplotypes.unloaded.length }
-  }
-  expect(await mirrored({ unabridged: 'auto' })).toEqual({
-    unabridged: true,
-    unloaded: 0,
+  const { start, end } = OWN_ENDS
+  const unloadedWith = async (opts: WalkCutOptions) =>
+    (
+      await walks.getCountsForRange('R#0#c', start, end, {
+        context: 0,
+        ...opts,
+      })
+    ).haplotypes.unloaded
+  expect(await unloadedWith({ unabridged: 'auto' })).toEqual([])
+  expect(await unloadedWith({ unabridged: true })).toEqual([])
+  expect(await unloadedWith({ unabridged: null })).toEqual([])
+  expect(await unloadedWith({ unabridged: false })).toHaveLength(8)
+  const runs = await walks.getRunsForRange('R#0#c', start, end, {
+    context: 0,
+    unabridged: 'auto',
+    stepBudget: 56,
   })
-  expect(await mirrored({ unabridged: true })).toEqual({
-    unabridged: true,
-    unloaded: 0,
-  })
-  expect(await mirrored({ unabridged: 'auto', stepBudget: 53 })).toEqual({
-    unabridged: false,
-    unloaded: 8,
-  })
-  expect((await mirrored({ unabridged: ['S'] })).unabridged).toBe(false)
+  expect(runs.abridged.hollow.map(walk => walk.name)).toEqual(['Y#1#c'])
+  expect(
+    (
+      await walks.getRunsForRange('R#0#c', start, end, {
+        context: 0,
+        unabridged: false,
+      })
+    ).abridged.hollow.map(walk => walk.name),
+  ).toEqual(['S#1#c', 'X#1#c', 'Y#1#c', 'Z#1#c'])
 })
 
-test('loadInFullText names the walk a click reads in full', () => {
-  expect(loadInFullText('HG00097#1')).toBe('Load HG00097#1 in full')
+test('readUnabridged takes a lone auto, true or false in any case, and else names alone', () => {
+  expect(readUnabridged(undefined)).toBe('auto')
+  expect(readUnabridged(null)).toBe('auto')
+  expect(readUnabridged('')).toBe('auto')
+  expect(readUnabridged(' AUTO ')).toBe('auto')
+  expect(readUnabridged('True')).toBe(true)
+  expect(readUnabridged('FALSE')).toBe(false)
+  expect(readUnabridged(true)).toBe(true)
+  expect(readUnabridged('HG00097#1, auto,HG00097#1')).toEqual([
+    'HG00097#1',
+    'auto',
+  ])
+  expect(readUnabridged(['true', ' NA12878 ', ''])).toEqual(['true', 'NA12878'])
+})
+
+test('the key, mark, hover and details strings', () => {
+  expect(LENGTH_ONLY_TEXT).toBe('length only')
+  expect(LENGTH_ONLY_HEADER_TEXT).toBe('Length only')
+  expect(hollowKeyText('app')).toBe('length only: sequence not read yet')
+  expect(hollowKeyText('app', false)).toBe(
+    'length only: too large to read here',
+  )
+  expect(hollowKeyText('print')).toBe('length only: sequence not read')
+  expect(hollowCountText({ hollowHaplotypes: 3, haplotypes: 90 })).toBe(
+    '3 of 90 haplotypes',
+  )
+  expect(hollowMarkText(106_000)).toBe('106 kb · length only')
+  expect(offReferenceKeyText('GRCh38 chr6')).toBe(
+    "sequence not on GRCh38 chr6's path",
+  )
+  expect(ONE_WIDTH_NOTE_TEXT).toBe(
+    'one width: some haplotypes are length only here',
+  )
+  expect(hollowHoverText('IAI39#1', 11)).toBe(
+    'IAI39#1: 11 bp here, not read yet',
+  )
+  expect(hollowHoverText('IAI39#1', 11, false)).toBe(
+    'IAI39#1: 11 bp here, too large to read in this region',
+  )
+  expect(hollowHoverActionText('IAI39#1', 'panbandage')).toBe(
+    'Click for details and Load IAI39#1 in full',
+  )
+  expect(hollowHoverActionText('IAI39#1', 'plugin')).toBe(
+    'Right-click to load IAI39#1 in full',
+  )
+  expect(hollowDetailsTitleText('IAI39#1', 1500)).toBe(
+    'IAI39#1: 1.5 kb not read yet',
+  )
+  expect(hollowDetailsTitleText('IAI39#1', 1500, false)).toBe(
+    'IAI39#1: 1.5 kb too large to read in this region',
+  )
+  expect(HOLLOW_DETAILS_BODY_TEXT).toBe(
+    'Only the length of this stretch was read, to keep the region quick to open.',
+  )
+})
+
+test('bpReadout reads bp, kb and Mb', () => {
+  expect(bpReadout(1)).toBe('1 bp')
+  expect(bpReadout(999)).toBe('999 bp')
+  expect(bpReadout(1000)).toBe('1.0 kb')
+  expect(bpReadout(9_949)).toBe('9.9 kb')
+  expect(bpReadout(106_400)).toBe('106 kb')
+  expect(bpReadout(2_100_000)).toBe('2.1 Mb')
+})
+
+test('the action and asked-for list strings', () => {
+  expect(loadInFullText('IAI39#1')).toBe('Load IAI39#1 in full')
+  expect(loadAllInFullText(4)).toBe('Load all 4 in full')
+  expect(loadingText('IAI39#1')).toBe('Loading IAI39#1…')
+  expect(tooLargeHereText('IAI39#1')).toBe('IAI39#1 is too large to read here')
+  expect(loadedInFullText('IAI39#1')).toBe('Loaded IAI39#1 in full')
+  expect(loadedInFullText('IAI39#1', 1)).toBe(
+    'Loaded IAI39#1 in full. To make room, 1 other haplotype is length only now',
+  )
+  expect(loadedInFullText('IAI39#1', 3)).toBe(
+    'Loaded IAI39#1 in full. To make room, 3 other haplotypes are length only now',
+  )
+  expect(notReadYetText(11)).toBe('11 bp not read yet')
+  expect(ALWAYS_IN_FULL_TEXT).toBe('Always read in full:')
+  expect(askedForText('IAI39#1')).toBe('IAI39#1')
+  expect(askedForText('IAI39#1', true)).toBe('IAI39#1 (too large here)')
+  expect(removeAskedText('IAI39#1')).toBe('Show IAI39#1 as length only again')
+})
+
+const missedOf = (names: string[], zoomHelps = true, all = false) => ({
+  hollowHaplotypes: 5,
+  haplotypes: 90,
+  missed: { names, all, fitsBp: 23_456, zoomHelps },
+})
+
+test('the missed notices name one, two or three walks, or the first and how many others, and advise in each app', () => {
+  expect(missedText(missedOf(['W']), 'panbandage')).toBe(
+    'W is too large to read in full here, so it stays length only. Open a region of about 23 kb or smaller to read it.',
+  )
+  expect(missedText(missedOf(['W', 'V']), 'pantubemap')).toBe(
+    'W and V are too large to read in full here together, so they stay length only. Open a region of about 23 kb or smaller to read them.',
+  )
+  expect(missedText(missedOf(['W', 'V', 'U']), 'plugin')).toBe(
+    'W, V and U are too large to read in full here together, so they stay length only. Zoom in to about 23 kb to read them.',
+  )
+  expect(
+    missedText(missedOf(['W', 'V', 'U', 'T'], false), 'panbandage', name =>
+      name.toLowerCase(),
+    ),
+  ).toBe(
+    'w and 3 others are too large to read in full here together, so they stay length only. Show fewer haplotypes to read them.',
+  )
+  expect(missedText(missedOf(['W'], false), 'pantubemap')).toBe(
+    'W is too large to read in full here, so it stays length only. No smaller region would fit.',
+  )
+  expect(missedText(missedOf(['W#1', 'V#1'], true, true), 'plugin')).toBe(
+    'Not every haplotype can be read in full here: 5 of 90 stay length only. Zoom in to about 23 kb to read them.',
+  )
+  expect(missedText({ hollowHaplotypes: 1, haplotypes: 2 }, 'plugin')).toBe(
+    undefined,
+  )
+  expect(missedErrorText(missedOf(['W', 'V']))).toBe(
+    'W and V are too large to read in full here together, so they stay length only. Use a smaller region.',
+  )
+})
+
+const hollowOfMany = {
+  hollow: ['A', 'B', 'C', 'D', 'E', 'F', 'G'].map((sample, k) => ({
+    name: `${sample}#1#chr6`,
+    bp: 1000 * (k + 1),
+    haplotype: `${sample}#1`,
+    loadable: true,
+  })),
+  hollowHaplotypes: 7,
+  haplotypes: 90,
+}
+
+test('the printed message and note list what stayed length only, with no yet', () => {
+  expect(hollowMessageText(hollowOfMany, 'chr6:1-2,000')).toBe(
+    [
+      '7 of 90 haplotypes are drawn as length only over chr6:1-2,000: the sequence there was not read, to keep the cut small.',
+      '- A#1: 1.0 kb',
+      '- B#1: 2.0 kb',
+      '- C#1: 3.0 kb',
+      '- D#1: 4.0 kb',
+      '- E#1: 5.0 kb',
+      '- and 2 more',
+      'unabridged = c("A#1") reads the ones you name; unabridged = TRUE reads every one and can be slow.',
+    ].join('\n'),
+  )
+  expect(hollowNoteText(hollowOfMany)).toBe(
+    'note: 7 of 90 haplotypes are drawn as length only (A#1 and 6 others). --unabridged A#1 reads the ones you name.',
+  )
+  expect(
+    hollowNoteText({
+      ...hollowOfMany,
+      hollow: hollowOfMany.hollow.slice(0, 1),
+      hollowHaplotypes: 1,
+    }),
+  ).toBe(
+    'note: 1 of 90 haplotypes is drawn as length only (A#1). --unabridged A#1 reads the ones you name.',
+  )
+})
+
+test('the docs first mention', () => {
+  expect(docsFirstMentionText('IAI39#1')).toBe(
+    'Where haplotypes carry long extra sequence, such as a repeat array, a region can be too large to read whole. The viewer reads as many haplotypes in full as it can and draws the rest of that sequence as hollow marks that show only its length. Load IAI39#1 in full reads one.',
+  )
+})
+
+test('hollowHaplotypes sums each haplotype’s walks and loads it only where every walk loads', () => {
+  expect(
+    hollowHaplotypes({
+      hollow: [
+        { name: 'A#1#c1', bp: 10, haplotype: 'A#1', loadable: true },
+        { name: 'A#1#c2', bp: 5, haplotype: 'A#1', loadable: false },
+        { name: 'B#2#c1', bp: 7, haplotype: 'B#2', loadable: true },
+      ],
+    }),
+  ).toEqual([
+    { haplotype: 'A#1', bp: 15, loadable: false },
+    { haplotype: 'B#2', bp: 7, loadable: true },
+  ])
 })

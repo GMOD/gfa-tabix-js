@@ -279,20 +279,22 @@ class PieceItems {
 /**
  * A tile's R, its routes and its node lengths, its kept pieces as runs
  * items, the `ref` and `walk` rows decoded and the `abridged` rows listed
- * for blocksPiece, each walk row's span
+ * for blocksPiece, each walk row's span. Given `ref`, a tile's R and node
+ * lengths, the rows are a detail unit's, read against them
  */
 export function runsTile(
   rows: string[][],
   tileStart: number,
   keep: ((name: string) => boolean) | undefined,
+  ref?: { path: RefPath; lengths: Map<number, number> },
 ) {
-  const path = new RefPath()
-  const lengths = new Map<number, number>()
+  const path = ref?.path ?? new RefPath()
+  const lengths = new Map(ref?.lengths)
   const routes: Route[] = []
   const pieces: (RunsPiece & { span?: { start: number; end: number } })[] = []
   const abridged: AbridgedPiece[] = []
   const kept = (name: string) => keep === undefined || keep(name)
-  const references = refRows(rows).map(cols => {
+  const references = (ref ? [] : refRows(rows)).map(cols => {
     const handles = tokens(cols[9]!, { id: 0 }, [])
     const first = path.handles.length
     path.add(handles, numbers(cols[10]!), +cols[6]!)
@@ -369,7 +371,7 @@ export function runsTile(
       })
     }
   }
-  return { path, pieces, abridged }
+  return { path, lengths, pieces, abridged }
 }
 
 /**
@@ -1138,7 +1140,7 @@ function runsTables(
  * the reference, or rejoining its first. `holes` are the walk file's
  * header's, which the tables do not state. It does not refuse: it copies the
  * tables' `revisited`, which a caller checks is 0. It is what
- * WalkFile.getRunsForRange returns for a cut that expands nothing.
+ * WalkFile.getRunsForRange returns for the same cut, but its `abridged`.
  */
 export function fragmentRuns(
   { nodes, walks, departures, revisited }: GraphTables,

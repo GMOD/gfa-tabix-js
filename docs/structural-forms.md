@@ -25,8 +25,8 @@ result.forms.map(f => formTag(f, result))
 - `getFormsForRange` keeps to `FORMS_STEP_BUDGET` steps, or a larger
   `stepBudget`, and takes `byteBudget`. It throws a `RegionTooLargeError` past
   either
-- `getFormsForRange` expands no abridged walk, and returns the departures an
-  expanded cut gives
+- `getFormsForRange` reads no abridged walk in full, and returns the departures
+  a cut that reads every one in full gives
 - `walkDepartures` reads the same departures from a cut you already have
 - A result is plain data, so a worker can post it. Grouping again at another
   floor needs no new cut, and `structuralForms` took under 0.1 s in every window

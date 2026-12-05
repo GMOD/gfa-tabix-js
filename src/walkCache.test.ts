@@ -1,12 +1,17 @@
 import { SharedBudget } from '@gmod/shared-read-cache'
 import { LocalFile } from 'generic-filehandle2'
 
-import { bytesRead, rangesRead, readsOf, unitsRead } from './testing.ts'
+import {
+  HollowWalkFile,
+  bytesRead,
+  rangesRead,
+  readsOf,
+  unitsRead,
+} from './testing.ts'
 import { WalkContainer, WalkFormatError } from './walkContainer.ts'
-import { WalkFile } from './walkFile.ts'
 
 import type { WalkCacheOptions } from './walkContainer.ts'
-import type { WalkCutOptions } from './walkFile.ts'
+import type { WalkCutOptions, WalkFile } from './walkFile.ts'
 
 const PATH = new URL('../test_data/ownends.R.walks.gz', import.meta.url)
   .pathname
@@ -18,7 +23,7 @@ const NARROW = { start: 24, end: 30 }
 // its data fetches from then on, each as often as fetched
 async function opened(cache: WalkCacheOptions = {}) {
   const data = new LocalFile(PATH)
-  const walks = new WalkFile({
+  const walks = new HollowWalkFile({
     walksFilehandle: data,
     idxFilehandle: new LocalFile(`${PATH}.idx`),
     ...cache,
@@ -107,6 +112,12 @@ test('unabridged auto that cuts again reads its tile and departure units once', 
   }).toEqual({ tiles: 3, departures: 3, blocks: 3, details: 22 })
   expect(new Set(fetched()).size).toBe(fetched().length)
   expect(tables).toEqual(
+    await tablesOf((await opened()).walks, WHOLE, {
+      unabridged: 'auto',
+      nodeLimit,
+    }),
+  )
+  expect(tables).not.toEqual(
     await tablesOf((await opened()).walks, WHOLE, { nodeLimit }),
   )
 })

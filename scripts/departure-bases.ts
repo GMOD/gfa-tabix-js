@@ -11,20 +11,22 @@
 //   node scripts/departure-bases.ts <walks.gz or URL>
 //     --at <sequence>:<start>-<end> [--haplotypes <sample#hap>,...]
 //     --bases <bases.jsonl> --out <rows.tsv> [--unread <unread.tsv>]
-//     [--needed <needed.jsonl>] [--min-bp 500] [--window 20000] [--expand]
+//     [--needed <needed.jsonl>] [--min-bp 500] [--window 20000]
+//     [--unabridged false|auto|true|<sample#hap>,...]
 //
 // The TSV has a row per departure and shift: name, hapStart, ownBp, whether
 // a step is reversed, shift, bases compared, bases equal and the verdict,
 // `same` or `differs`, or `no contig bases`. --unread lists the departures
-// whose bases the cut cannot state, with why; --expand reads every abridged
-// piece in full, so none is a placeholder. Exits 1 where a departure
+// whose bases the cut cannot state, with why; --unabridged chooses the
+// abridged walks read in full, none by default, and true reads every one, so
+// none is a placeholder. Exits 1 where a departure
 // differs at shift 0 or is the same at a planted shift, or a window's read
 // gives a departure other bases than another window's.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 
 import { LocalFile, RemoteFile } from 'generic-filehandle2'
 
-import { WalkFile, sameBases } from '../src/index.ts'
+import { WalkFile, readUnabridged, sameBases } from '../src/index.ts'
 import { UNREAD_BASES, departureBasesRead } from '../src/departureBases.ts'
 import { leavesOrRejoinsOn } from '../src/walkDeparture.ts'
 import { panSNHaplotypeOrSample } from '../src/util.ts'
@@ -46,7 +48,7 @@ const basesPath = flag('bases') ?? ''
 const outPath = flag('out') ?? ''
 const unreadPath = flag('unread')
 const neededPath = flag('needed')
-const expand = process.argv.includes('--expand') ? () => true : undefined
+const unabridged = readUnabridged(flag('unabridged') ?? 'false')
 
 const open = (url: string) =>
   /^https?:/.test(url) ? new RemoteFile(url) : new LocalFile(url)
@@ -116,7 +118,7 @@ for (let start = region.start; start < region.end; start += windowBp) {
       await reader.getGraphForRange(sequence, start, end, {
         haplotypes,
         sequences: true,
-        expand,
+        unabridged,
       })
     const d = tables.departures
     d.names.forEach((name, k) => {

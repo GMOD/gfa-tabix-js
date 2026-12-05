@@ -13,11 +13,13 @@ const runs = await walks.getRunsForRange('chr6', 32_510_000, 32_600_000, {
 ```
 
 - The runs are the walks of `getCutForRange` over the same range with the same
-  `context`, `contained` and `attachBp`, for a cut that expands nothing: the
-  reference's walk and those of the `haplotypes` asked for, every one by default
+  `context`, `contained`, `attachBp` and `unabridged`: the reference's walk and
+  those of the `haplotypes` asked for, every one by default. Runs read a walk in
+  full from its detail units, and else from its `blocks` rows, and return
+  `abridged` as a cut does
 - The options are `haplotypes`, `context`, `contained`, `attachBp`,
-  `byteBudget`, `departureByteBudget`, `referenceSample`, `signal` and
-  `budgetNames`
+  `stepBudget`, `byteBudget`, `departureByteBudget`, `unabridged`, `missed`,
+  `referenceSample`, `signal` and `budgetNames`
 - `getRunsForRange` has no step budget, node limit or placeholder limit. It
   throws past `byteBudget` or `departureByteBudget` as a cut does
 - A file whose header does not state `revisited:i:0` throws a
@@ -114,7 +116,7 @@ walk's own, in the columns of the cut's departure table: `names`, `hapStarts`,
 
 `fragmentRuns(tables, refName, holes)` converts a cut's tables to runs. `holes`
 are the walk file header's, which the tables lack. It returns what
-`getRunsForRange` returns for a cut that expands nothing, and it copies the
+`getRunsForRange` returns for the same cut, but `abridged`, and it copies the
 tables' `revisited`, which the caller checks is 0.
 
 `scripts/runs-equality.ts` checks that `getRunsForRange` equals `fragmentRuns`
