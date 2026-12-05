@@ -16,8 +16,8 @@ const { fragments, departures, gaps, tables } = await walks.getCutForRange(
   with `keep` in place of `haplotypes`. `keep` is a filter on
   `sample#haplotype#contig` that also decides whether the reference walk is
   kept, and `walksKept(haplotypes, refName)` builds the filter `haplotypes` uses
-- The cut also has `graph`, `kept`, `placeholders` and the `refName` it cut.
-  `tables()` writes the tables `getGraphForRange` returns
+- The cut also has `graph`, `kept`, `placeholders`, `unabridged` and the
+  `refName` it cut. `tables()` writes the tables `getGraphForRange` returns
 
 ## Fragments
 

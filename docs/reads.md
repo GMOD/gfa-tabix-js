@@ -62,6 +62,18 @@ usual case.
   keeps to its budgets, and to the browser's where its own are larger, and cuts
   again with none where it does not, so a caller need not try twice. `true`,
   `false` and a list of PanSN prefixes say the same as a spec does
+- Before `auto` reads a detail unit it adds the steps the abridged rows state to
+  the steps the cut surely keeps. Past the step budget it reads no detail unit
+  and cuts with none in full. A row states its whole piece, which can be more
+  than a cut keeps of it, so `auto` can leave abridged a walk that
+  `unabridged: true` or `expand` reads within the same budget
+- A cut that is too large before it reads a detail unit throws without a second
+  cut, unless its own budgets are larger than the browser's. `auto`'s second cut
+  reads its tiles and departure blocks again, which costs no request where the
+  `walksFilehandle` caches byte ranges
+- The result's `unabridged` is `true` where `unabridged` had the cut read every
+  abridged walk in full. Counts of that cut take
+  `expand: unabridged ? () => true : expand`
 - `loadInFullText(label)` words the action that reads one:
   `Load HG002#1 in full`
 - `abridgedWalks(tables)` lists each walk with a run off the reference that the

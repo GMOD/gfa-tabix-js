@@ -53,6 +53,8 @@ const { tables, refName, sample } = await walks.getGraphForRange(
   list is empty
 - `sequences: true` adds `sequences`, each node's bases by id, from a file
   written with `--sequences`
+- `unabridged` in the result is `true` where the `unabridged` option had the cut
+  read every abridged walk in full, which says what `'auto'` came to
 
 ### Naming the range
 

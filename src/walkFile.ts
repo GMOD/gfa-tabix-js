@@ -275,16 +275,19 @@ export interface WalkCutOptions {
   // accepts by `sample#haplotype#contig`, or those under any of a list's
   // PanSN prefixes (`HG00097`, `HG00097#1`); none by default. Of such a walk
   // the cut reads the records of the pieces whose steps it keeps or attaches
-  expand?: string[] | ((name: string) => boolean)
+  expand?: readonly string[] | ((name: string) => boolean)
   // the abridged walks to read in full, as a spec states them: `true` every
   // one, `false` none, or those under any of a list's PanSN prefixes, each
   // beside those `expand` names. `"auto"` reads every one where the cut then
   // keeps to its budgets, and to WALK_BUDGETS where its own are larger, and
-  // where it does not cuts again with those `expand` names alone
+  // where it does not cuts again with those `expand` names alone. It reads no
+  // detail record where the steps the abridged rows state, with those the cut
+  // surely keeps, pass the step budget, and a cut that is too large whatever
+  // it reads in full throws without cutting again
   unabridged?: Unabridged
 }
 
-export type Unabridged = 'auto' | boolean | string[]
+export type Unabridged = 'auto' | boolean | readonly string[]
 
 export type WalkCountOptions = Pick<
   WalkCutOptions,
@@ -623,9 +626,14 @@ const everyWalk = () => true
 // The abridged walks a cut reads from their detail records: those a
 // function accepts, or those under any of a list's PanSN prefixes
 const expandFilter = (expand: WalkCutOptions['expand']) =>
-  Array.isArray(expand)
+  typeof expand === 'object'
     ? (name: string) => expand.some(prefix => panSNMatchesPrefix(name, prefix))
     : expand
+
+// An auto cut's first try is too large for reading every abridged walk in
+// full: by the steps its abridged rows state, before it reads a detail
+// record, or by a budget or limit once it has read one
+class TooLargeInFull extends Error {}
 
 /**
  * A `gfa-to-tabix --walks` file of walk format 8, `<prefix>.<sample>.walks.gz`
@@ -851,44 +859,51 @@ export class WalkFile {
     { unabridged = false, ...opts }: WalkCutOptions,
   ) {
     const stated = expandFilter(opts.expand)
-    const listed = Array.isArray(unabridged)
-      ? expandFilter(unabridged)
-      : undefined
-    const cutWith = (over: WalkCutOptions) =>
-      this.cutOnce(refName, region, { ...opts, ...over })
+    const listed =
+      typeof unabridged === 'object' ? expandFilter(unabridged) : undefined
+    const named = listed
+      ? (name: string) => listed(name) || stated?.(name) === true
+      : stated
+    const {
+      stepBudget = WALK_BUDGETS.stepBudget,
+      byteBudget = WALK_BUDGETS.byteBudget,
+    } = opts
+    const browser = {
+      stepBudget: Math.min(stepBudget, WALK_BUDGETS.stepBudget),
+      byteBudget: Math.min(byteBudget, WALK_BUDGETS.byteBudget),
+    }
+    const narrowed =
+      browser.stepBudget < stepBudget || browser.byteBudget < byteBudget
+    const cutWith = async (expand: typeof stated, firstTry?: typeof browser) =>
+      Object.assign(
+        await this.cutOnce(
+          refName,
+          region,
+          { ...opts, ...firstTry, expand },
+          firstTry !== undefined,
+        ),
+        { unabridged: expand === everyWalk },
+      )
     if (unabridged === 'auto') {
       try {
-        return await cutWith({
-          expand: everyWalk,
-          stepBudget: Math.min(
-            opts.stepBudget ?? Infinity,
-            WALK_BUDGETS.stepBudget,
-          ),
-          byteBudget: Math.min(
-            opts.byteBudget ?? Infinity,
-            WALK_BUDGETS.byteBudget,
-          ),
-        })
+        return await cutWith(everyWalk, browser)
       } catch (error) {
-        if (!(error instanceof RegionTooLargeError)) {
+        const cutsAgain =
+          error instanceof TooLargeInFull ||
+          (narrowed && error instanceof RegionTooLargeError)
+        if (!cutsAgain) {
           throw error
         }
       }
     }
-    return cutWith({
-      expand:
-        unabridged === true
-          ? everyWalk
-          : listed
-            ? name => listed(name) || stated?.(name) === true
-            : stated,
-    })
+    return cutWith(unabridged === true ? everyWalk : named)
   }
 
   private async cutOnce(
     refName: string,
     region: { start: number; end: number },
     opts: WalkCutOptions,
+    firstTry: boolean,
   ) {
     const {
       signal,
@@ -1101,11 +1116,16 @@ export class WalkFile {
       }
       place(tileCut, unit.end)
     }
-    const readDetails = (run: Detail[]) =>
-      this.container.read(
+    let readsInFull = false
+    const readDetails = (run: Detail[]) => {
+      readsInFull = true
+      return this.container.read(
         run.map(detail => detail.unit),
         reads.signal,
       )
+    }
+    const tooLarge = (error: RegionTooLargeError) =>
+      firstTry && readsInFull ? new TooLargeInFull() : error
     const decodeDetail = (
       { unit, ref, piece, into, pieces }: Detail,
       held: string[][],
@@ -1184,6 +1204,11 @@ export class WalkFile {
       return cores
     }
     const expanding = (item: Met) => expand?.(item.piece.name) === true
+    let statedInFull = 0
+    const tooLargeInFull = (stated: number) => {
+      statedInFull += stated
+      return statedInFull > stepBudget ? new TooLargeInFull() : undefined
+    }
     const ownRunsOf = (piece: AbridgedPiece) =>
       (ownRecords.get(piece.name) ?? []).flatMap(d => {
         const stretch = ownStretch(piece, d)
@@ -1311,8 +1336,18 @@ export class WalkFile {
           (reached.has(item) && runs.some(run => run.trailing))
         )
       })
+      const inFull = built.filter(expanding)
+      const overStated =
+        firstTry && attaching
+          ? tooLargeInFull(
+              inFull.reduce((sum, item) => sum + item.piece.abridged.steps, 0),
+            )
+          : undefined
+      if (overStated) {
+        throw overStated
+      }
       const details = new Map<string, Detail>()
-      for (const item of built.filter(expanding)) {
+      for (const item of inFull) {
         const { name } = item.piece.abridged.detail
         const detail = details.get(name) ?? detailOf(item)
         details.set(name, detail)
@@ -1496,7 +1531,10 @@ export class WalkFile {
     // stretch; where that fits and the steps the tiles' abridged rows state
     // could take it over, the cut reads the blocks units it would read
     // anyway and adds what it builds of each abridged piece on the drawn
-    // stretch (blocksSteps), in any tile of the window
+    // stretch (blocksSteps), in any tile of the window. Where no notice comes
+    // on an auto cut's first try, the steps every abridged row of the
+    // window's tiles states are added to that count instead, and past the
+    // budget the try gives up reading them in full
     const earlyRefusal = async (
       read: string[][],
       records: WalkDeparture[],
@@ -1581,19 +1619,23 @@ export class WalkFile {
             )
           : undefined
       }
-      return kept > stepBudget
-        ? noEarlierRefusal(read, all(), records, ownTiles)
-          ? refusal(rowSteps)
-          : undefined
-        : kept +
-              tiles.reduce(
-                (sum, _, k) =>
-                  sum + statedAbridgedSteps(read[k]!, keep, expand),
-                0,
-              ) >
-            stepBudget
-          ? fromBlocks()
-          : undefined
+      const statedSteps = (expanded: typeof expand) =>
+        tiles.reduce(
+          (sum, _, k) => sum + statedAbridgedSteps(read[k]!, keep, expanded),
+          0,
+        )
+      const surelyOver =
+        kept > stepBudget
+          ? noEarlierRefusal(read, all(), records, ownTiles)
+            ? refusal(rowSteps)
+            : undefined
+          : kept + statedSteps(expand) > stepBudget
+            ? await fromBlocks()
+            : undefined
+      return (
+        surelyOver ??
+        (firstTry ? tooLargeInFull(kept + statedSteps(undefined)) : undefined)
+      )
     }
     let cut: ReturnType<typeof walkCut>
     try {
@@ -1714,7 +1756,7 @@ export class WalkFile {
       })
     } catch (error) {
       reads.abort()
-      throw error
+      throw error instanceof RegionTooLargeError ? tooLarge(error) : error
     } finally {
       signal?.removeEventListener('abort', stop)
     }
@@ -1731,7 +1773,7 @@ export class WalkFile {
       keptNodesError(nodes, nodeLimit, region, filtered) ??
       keptNodesError(placeholders, placeholderLimit, region, filtered)
     if (tooMany) {
-      throw tooMany
+      throw tooLarge(tooMany)
     }
     addLinks(cut.links)
     addLinks(piecesJoined(pieceEnds))
@@ -2178,6 +2220,7 @@ export class WalkFile {
       refName: sequence.refName,
       sample: sequence.sample,
       sequences: opts.sequences === true ? cut.graph.sequences : undefined,
+      unabridged: cut.unabridged,
     }
   }
 

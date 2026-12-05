@@ -42,6 +42,9 @@ counts.haplotypes.window // haplotypes over the window
 - `getCountsForRange` takes a cut's `context`, `contained`, `attachBp`, budgets
   and `expand`, and has no `keep`. Every node and link of a cut of the same
   region with the same options has a count
+- Counts have no `unabridged`. For a cut made with it, pass `expand: () => true`
+  where the cut's `unabridged` is `true`, and the cut's own `expand` where it is
+  `false`
 - `haplotypes.file` can be fewer than the graph's haplotypes, since a haplotype
   that steps no reference node has no row in the file
 
