@@ -284,10 +284,13 @@ export interface WalkCutOptions {
   // one, `false` none, or those under any of a list's PanSN prefixes, each
   // beside those `expand` names. `"auto"` reads every one where the cut then
   // keeps to its budgets, and to WALK_BUDGETS where its own are larger, and
-  // where it does not cuts again with those `expand` names alone. It reads no
-  // detail record where the steps the abridged rows state, with those the cut
-  // surely keeps, pass the step budget, and a cut that is too large whatever
-  // it reads in full throws without cutting again
+  // where it does not, or a detail record cannot be read, cuts again with
+  // those `expand` names alone. It reads no detail record where the steps it
+  // is likely to keep pass the step budget, an abridged row's steps counted
+  // by the share of its tile the cut draws, or where the records it would
+  // read are over the byte budget or hold over READ_STEPS_PER_KEPT times the
+  // step budget. A cut that is too large whatever it reads in full throws
+  // without cutting again
   unabridged?: Unabridged
 }
 
@@ -369,6 +372,16 @@ const overlaps = (unit: WalkUnit, span: { start: number; end: number }) =>
 const bytesOf = (units: WalkUnit[]) =>
   units.reduce((sum, unit) => sum + unit.length, 0)
 
+const drawnPart = (unit: WalkUnit, drawn: { start: number; end: number }) => {
+  const start = Math.max(unit.start, drawn.start)
+  const end = Math.min(unit.end, drawn.end)
+  return {
+    start,
+    end,
+    share: unit.end > unit.start ? (end - start) / (unit.end - unit.start) : 1,
+  }
+}
+
 // The stretch a cut draws: the window and its context
 const drawnSpan = (
   region: { start: number; end: number },
@@ -441,6 +454,9 @@ interface Met extends Needed {
   tileRows: string[][]
   into: WalkRow[]
 }
+
+const stepsStatedBy = (items: Met[]) =>
+  items.reduce((sum, item) => sum + item.piece.abridged.steps, 0)
 
 // An abridged row with its blocks row
 interface Read extends Met {
@@ -637,7 +653,7 @@ const expandFilter = (expand: WalkCutOptions['expand']) =>
     : expand
 
 // An auto cut's first try is too large for reading every abridged walk in
-// full: by the steps its abridged rows state, before it reads a detail
+// full: by what it is likely to keep or would read, before it reads a detail
 // record, or by a budget or limit once it has read one
 class TooLargeInFull extends Error {}
 
@@ -899,10 +915,9 @@ export class WalkFile {
       try {
         return await cutWith(everyWalk, browser)
       } catch (error) {
-        const cutsAgain =
-          error instanceof TooLargeInFull ||
-          (narrowed && error instanceof RegionTooLargeError)
-        if (!cutsAgain) {
+        const tooLargeAsAsked =
+          !narrowed && error instanceof RegionTooLargeError
+        if (opts.signal?.aborted === true || tooLargeAsAsked) {
           throw error
         }
       }
@@ -1215,10 +1230,16 @@ export class WalkFile {
       return cores
     }
     const expanding = (item: Met) => expand?.(item.piece.name) === true
-    let statedInFull = 0
-    const tooLargeInFull = (stated: number) => {
-      statedInFull += stated
-      return statedInFull > stepBudget ? new TooLargeInFull() : undefined
+    const inFullSoFar = { likely: 0, read: 0, bytes: 0 }
+    const tooLargeInFull = (more: typeof inFullSoFar) => {
+      inFullSoFar.likely += more.likely
+      inFullSoFar.read += more.read
+      inFullSoFar.bytes += more.bytes
+      return inFullSoFar.likely > stepBudget ||
+        inFullSoFar.read > stepBudget * READ_STEPS_PER_KEPT ||
+        inFullSoFar.bytes > byteBudget
+        ? new TooLargeInFull()
+        : undefined
     }
     const ownRunsOf = (piece: AbridgedPiece) =>
       (ownRecords.get(piece.name) ?? []).flatMap(d => {
@@ -1348,21 +1369,26 @@ export class WalkFile {
         )
       })
       const inFull = built.filter(expanding)
-      const overStated =
-        firstTry && attaching
-          ? tooLargeInFull(
-              inFull.reduce((sum, item) => sum + item.piece.abridged.steps, 0),
-            )
-          : undefined
-      if (overStated) {
-        throw overStated
-      }
       const details = new Map<string, Detail>()
       for (const item of inFull) {
         const { name } = item.piece.abridged.detail
         const detail = details.get(name) ?? detailOf(item)
         details.set(name, detail)
         detail.pieces.set(keyOf(item.piece), item.piece.hapBp)
+      }
+      const overStated = firstTry
+        ? tooLargeInFull({
+            likely: attaching ? stepsStatedBy(inFull) : 0,
+            read: stepsStatedBy(
+              batch.filter(item =>
+                details.has(item.piece.abridged.detail.name),
+              ),
+            ),
+            bytes: bytesOf([...details.values()].map(detail => detail.unit)),
+          })
+        : undefined
+      if (overStated) {
+        throw overStated
       }
       const blocks = await blocksOf(
         attaching ? [] : batch.filter(item => !expanding(item)),
@@ -1543,9 +1569,9 @@ export class WalkFile {
     // could take it over, the cut reads the blocks units it would read
     // anyway and adds what it builds of each abridged piece on the drawn
     // stretch (blocksSteps), in any tile of the window. Where no notice comes
-    // on an auto cut's first try, the steps every abridged row of the
-    // window's tiles states are added to that count instead, and past the
-    // budget the try gives up reading them in full
+    // on an auto cut's first try, it gives up reading in full where the steps
+    // it is likely to keep pass the budget: each tile's rows' and those its
+    // abridged rows state, an edge tile's by the share of it the cut draws
     const earlyRefusal = async (
       read: string[][],
       records: WalkDeparture[],
@@ -1573,12 +1599,7 @@ export class WalkFile {
       ) =>
         surelyKeptError(
           tiles.map((unit, k) => {
-            const start = Math.max(unit.start, drawn.start)
-            const end = Math.min(unit.end, drawn.end)
-            const drawnShare =
-              unit.end > unit.start
-                ? (end - start) / (unit.end - unit.start)
-                : 1
+            const { start, end, share } = drawnPart(unit, drawn)
             const count = steps[k]
             return count === undefined
               ? unit
@@ -1587,7 +1608,7 @@ export class WalkFile {
                     start,
                     end,
                     steps: count,
-                    likely: count + (whole[k] ?? 0) * drawnShare,
+                    likely: count + (whole[k] ?? 0) * share,
                   }
                 : { ...unit, steps: count }
           }),
@@ -1643,9 +1664,22 @@ export class WalkFile {
           : kept + statedSteps(expand) > stepBudget
             ? await fromBlocks()
             : undefined
+      const likelyInFull = () => {
+        const tallies = all()
+        return tiles.reduce(
+          (sum, unit, k) =>
+            sum +
+            ((tallies[k]?.kept ?? 0) +
+              statedAbridgedSteps(read[k]!, keep, undefined)) *
+              (counted[k] === 'edge' ? drawnPart(unit, drawn).share : 1),
+          0,
+        )
+      }
       return (
         surelyOver ??
-        (firstTry ? tooLargeInFull(kept + statedSteps(undefined)) : undefined)
+        (firstTry
+          ? tooLargeInFull({ likely: likelyInFull(), read: 0, bytes: 0 })
+          : undefined)
       )
     }
     let cut: ReturnType<typeof walkCut>

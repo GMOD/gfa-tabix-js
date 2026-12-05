@@ -55,7 +55,7 @@ interface Directory {
   tables: Map<string, { offset: number; length: number }>
 }
 
-export const DEFAULT_MAX_CACHE_BYTES = 256 * 1024 * 1024
+export const DEFAULT_MAX_CACHE_BYTES = 64 * 1024 * 1024
 
 export const DEFAULT_CACHE_IDLE_TIMEOUT_MS = 3 * 60 * 1000
 
@@ -357,7 +357,7 @@ export class WalkContainer {
       cacheKey: unit => `${unit.offset}:${unit.length}`,
       sizeOf: bytes => bytes.byteLength,
       maxSize: maxCacheBytes,
-      idleTimeoutMs: cacheIdleTimeoutMs,
+      idleTimeoutMs: typeof setInterval === 'function' ? cacheIdleTimeoutMs : 0,
       budget: cacheBudget,
     })
   }
@@ -526,9 +526,14 @@ export class WalkContainer {
           const at = unit.offset - first.offset
           return new Uint8Array(fetched.subarray(at, at + unit.length))
         })
-        const [head, ...rest] = await unitLines(bytes, unitName(unit))
-        checkUnit(unit, head, rest)
-        held.set(unit.offset, rest)
+        try {
+          const [head, ...rest] = await unitLines(bytes, unitName(unit))
+          checkUnit(unit, head, rest)
+          held.set(unit.offset, rest)
+        } catch (error) {
+          this.unitBytes.delete(unit)
+          throw error
+        }
       }),
     )
     return units.map(unit => held.get(unit.offset) ?? [])

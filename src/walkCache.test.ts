@@ -2,7 +2,7 @@ import { SharedBudget } from '@gmod/shared-read-cache'
 import { LocalFile } from 'generic-filehandle2'
 
 import { bytesRead, rangesRead, readsOf, unitsRead } from './testing.ts'
-import { WalkContainer } from './walkContainer.ts'
+import { WalkContainer, WalkFormatError } from './walkContainer.ts'
 import { WalkFile } from './walkFile.ts'
 
 import type { WalkCacheOptions } from './walkContainer.ts'
@@ -231,5 +231,92 @@ test('a unit no cut reads for cacheIdleTimeoutMs is read again', async () => {
     expect(fetched()).toHaveLength(2 * cold)
   } finally {
     vi.useRealTimers()
+  }
+})
+
+const container = (cache: WalkCacheOptions = {}) => {
+  const data = new LocalFile(PATH)
+  return {
+    data,
+    units: new WalkContainer(data, new LocalFile(`${PATH}.idx`), cache),
+  }
+}
+
+test('cuts running at once whose units overlap fetch each unit once', async () => {
+  const { data, units } = container()
+  const five = (await units.units(REF)).slice(0, 5)
+  const [a, b, c, d, e] = five
+  const reads = readsOf(data)
+  const [low, middle, all] = await Promise.all([
+    units.read([a!, b!, c!]),
+    units.read([b!, c!, d!]),
+    units.read([e!, d!, c!, b!, a!]),
+  ])
+  expect(
+    unitsRead(five, reads)
+      .map(unit => unit.offset)
+      .sort((x, y) => x - y),
+  ).toEqual(five.map(unit => unit.offset))
+  const apart = await container().units.read(five)
+  expect(low).toEqual(apart.slice(0, 3))
+  expect(middle).toEqual(apart.slice(1, 4))
+  expect(all).toEqual(apart.toReversed())
+})
+
+test('a read that fails is not kept: the next read of its unit requests it again', async () => {
+  const { data, units } = container()
+  const [unit] = await units.units(REF)
+  const read = data.read.bind(data)
+  let requests = 0
+  data.read = (length, position, opts) =>
+    requests++ === 0
+      ? Promise.reject(new Error('network down'))
+      : read(length, position, opts)
+  await expect(units.read([unit!])).rejects.toThrow('network down')
+  expect(await units.read([unit!])).toEqual(
+    await container().units.read([unit!]),
+  )
+  expect(requests).toBe(2)
+})
+
+test('a unit whose bytes fail its checks is not kept: the next read of it requests it again', async () => {
+  const { data, units } = container()
+  const [unit, other] = await units.units(REF)
+  const read = data.read.bind(data)
+  const expected = await container().units.read([unit!])
+  const corrupt = [
+    async () => (await read(unit!.length, unit!.offset)).subarray(0, -5),
+    () => read(other!.length, other!.offset),
+  ]
+  let requests = 0
+  data.read = (length, position, opts) => {
+    const bad = corrupt[requests++]
+    return bad ? bad() : read(length, position, opts)
+  }
+  await expect(units.read([unit!])).rejects.toBeInstanceOf(WalkFormatError)
+  await expect(units.read([unit!])).rejects.toBeInstanceOf(WalkFormatError)
+  expect(await units.read([unit!])).toEqual(expected)
+  expect(requests).toBe(3)
+  expect(await units.read([unit!])).toEqual(expected)
+  expect(requests).toBe(3)
+})
+
+test('where the runtime has no setInterval, as R’s V8 has none, the cache keeps to maxCacheBytes', async () => {
+  vi.stubGlobal('setInterval', undefined)
+  try {
+    const { data, units } = container({ maxCacheBytes: 1 })
+    const six = (await units.units(REF)).slice(0, 6)
+    const expected = await units.read(six)
+    await drained()
+    const reads = readsOf(data)
+    const again: string[][][] = []
+    for (const unit of six) {
+      again.push(await units.read([unit]))
+      await drained()
+    }
+    expect(again.flat()).toEqual(expected)
+    expect(reads.length).toBeGreaterThanOrEqual(5)
+  } finally {
+    vi.unstubAllGlobals()
   }
 })

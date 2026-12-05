@@ -27,10 +27,11 @@ const walks = new WalkFile({
 | `idxPath`         | The directory by local path; by default `walksPath` plus `.idx`                  |
 | `idxFilehandle`   | The directory already open, which a `walksFilehandle` needs                      |
 
-| `maxCacheBytes` | The most compressed bytes of units this file keeps once
-read; default 256 MiB | | `cacheIdleTimeoutMs` | How long a unit no cut reads is
-kept; default 3 minutes, `0` for until evicted | | `cacheBudget` | A
-`SharedBudget` of bytes this file's units share with other files' caches |
+| Cache option         | Effect                                                                     | Default |
+| -------------------- | -------------------------------------------------------------------------- | ------- |
+| `maxCacheBytes`      | The most compressed bytes of units this file keeps once read               | 64 MiB  |
+| `cacheIdleTimeoutMs` | How long a unit no cut reads is kept; `0` for until evicted                | 3 min   |
+| `cacheBudget`        | A `SharedBudget` of bytes this file's units share with other files' caches | none    |
 
 - A `WalkFile` takes exactly one of the three `walks` options and at most one of
   the three `idx` options, and throws a `TypeError` otherwise
@@ -38,6 +39,8 @@ kept; default 3 minutes, `0` for until evicted | | `cacheBudget` | A
   window it has read, or of one beside it, fetches the units it lacks.
   `clearCache()` drops them. [Caching](caching.md) has the measurements behind
   the defaults
+- A host that opens several walk files passes each the same `cacheBudget`, since
+  `maxCacheBytes` bounds one file and every open file can keep that much
 - `WalkFile` reads walk format 8, which gfa-to-tabix 5.0 and later write
 - jbrowse.org hosts the HPRC release 2.1 walk files, each with its `.idx`:
   `https://jbrowse.org/demos/hprc/hprc-v2.1-mc-grch38-f8.GRCh38.walks.gz` and

@@ -6,6 +6,7 @@ import { expect, test } from 'vitest'
 import { abridgedText, abridgedWalks, loadInFullText } from './abridgedWalks.ts'
 import { readsOf, unitsRead } from './testing.ts'
 import { RegionTooLargeError } from './util.ts'
+import { WalkFormatError } from './walkContainer.ts'
 import { WALK_BUDGETS, WalkFile } from './walkFile.ts'
 
 import type { CutForRange, WalkCutOptions } from './walkFile.ts'
@@ -225,12 +226,16 @@ test('unabridged auto reads every abridged walk in full where the cut fits, and 
   ).rejects.toBeInstanceOf(RegionTooLargeError)
 })
 
+type Bytes = ReturnType<LocalFile['read']>
+
 // What a cut of ownends.R's c with no context reads: how many units of each
 // kind and which detail units, with how many walks it leaves abridged, or
-// the error it throws
+// the error it throws. A read reaching a detail unit gives what `detailRead`
+// makes of it
 async function ownEndsReads(
   region: { start: number; end: number },
   opts: WalkCutOptions,
+  detailRead = (read: () => Bytes) => read(),
 ) {
   const path = `${DATA}ownends.R.walks.gz`
   const data = new LocalFile(path)
@@ -239,6 +244,15 @@ async function ownEndsReads(
     idxFilehandle: new LocalFile(`${path}.idx`),
   })
   const units = await walks.getUnits('R#0#c')
+  const whole = data.read.bind(data)
+  data.read = (length, position = 0, readOpts) => {
+    const read = () => whole(length, position, readOpts)
+    return unitsRead(units, [{ position, length }]).some(
+      unit => unit.kind === 'detail',
+    )
+      ? detailRead(read)
+      : read()
+  }
   const reads = readsOf(data)
   const outcome = await walks
     .getCutForRange('R#0#c', region.start, region.end, { context: 0, ...opts })
@@ -257,13 +271,13 @@ async function ownEndsReads(
   }
 }
 
-// ownends.R over 0-30: the abridged rows of its three tiles state 52 steps
-// and the cut surely keeps 2 more, 54 against the 62 it keeps in full and
-// the 51 it keeps with none read in full
-test('unabridged auto reads no detail unit where the steps its abridged rows state pass the step budget', async () => {
+// ownends.R over 0-30 draws the whole of its three tiles: their abridged rows
+// state 52 steps and their other rows surely keep 5, 57 against the 62 the
+// cut keeps in full and the 51 it keeps with none read in full
+test('unabridged auto reads no detail unit where the steps it is likely to keep in full pass the step budget', async () => {
   const { outcome, details, blocks } = await ownEndsReads(OWN_ENDS, {
     unabridged: 'auto',
-    stepBudget: 53,
+    stepBudget: 56,
   })
   expect({ outcome, details, blocks }).toEqual({
     outcome: 5,
@@ -272,10 +286,97 @@ test('unabridged auto reads no detail unit where the steps its abridged rows sta
   })
   const inFull = await ownEndsReads(OWN_ENDS, {
     unabridged: true,
-    stepBudget: 53,
+    stepBudget: 56,
   })
   expect(inFull.outcome).toBeInstanceOf(RegionTooLargeError)
   expect(inFull.details).toHaveLength(22)
+})
+
+// over 0-6 the cut draws half of the tile at 0, whose abridged rows state 27
+// steps and whose other rows keep 2: 14.5 likely, against the 13 it keeps in
+// full
+test('unabridged auto reads in full a window over part of a tile whose abridged rows state more steps than its budget', async () => {
+  const half = { start: 0, end: 6 }
+  const { outcome, details, blocks } = await ownEndsReads(half, {
+    unabridged: 'auto',
+    stepBudget: 15,
+  })
+  expect({ outcome, blocks }).toEqual({ outcome: 0, blocks: 0 })
+  expect(details).toEqual(Array.from({ length: 8 }, (_, k) => `0:${k}`))
+  expect(
+    (await ownEndsReads(half, { unabridged: 'auto', stepBudget: 14 })).details,
+  ).toEqual([])
+})
+
+// over 0-1 the cut draws a twelfth of the tile at 0, whose 8 detail units
+// hold the 27 steps its abridged rows state
+test('unabridged auto reads no detail unit where those it would read hold over 8 times its step budget', async () => {
+  const narrow = { start: 0, end: 1 }
+  const detailsRead = async (stepBudget: number) =>
+    (await ownEndsReads(narrow, { unabridged: 'auto', stepBudget })).details
+  expect(await detailsRead(3)).toEqual([])
+  expect(await detailsRead(4)).toHaveLength(8)
+})
+
+// the 22 detail units of ownends.R over 0-30 are 2052 bytes
+test('unabridged auto reads no detail unit where those it would read are over its byte budget, which a cut that reads every one does not count them against', async () => {
+  const read = async (opts: WalkCutOptions) => {
+    const { outcome, details } = await ownEndsReads(OWN_ENDS, opts)
+    return { outcome, details: details.length }
+  }
+  expect(await read({ unabridged: 'auto', byteBudget: 2051 })).toEqual({
+    outcome: 5,
+    details: 0,
+  })
+  expect(await read({ unabridged: 'auto', byteBudget: 2052 })).toEqual({
+    outcome: 0,
+    details: 22,
+  })
+  expect(await read({ unabridged: true, byteBudget: 2051 })).toEqual({
+    outcome: 0,
+    details: 22,
+  })
+})
+
+test('unabridged auto cuts with none in full where a detail unit cannot be read or is not sound, which fails a cut that reads every one', async () => {
+  const failures = [
+    {
+      detailRead: () => Promise.reject(new Error('network down')),
+      thrown: Error,
+    },
+    {
+      detailRead: async (read: () => Bytes) => (await read()).subarray(0, -5),
+      thrown: WalkFormatError,
+    },
+  ]
+  for (const { detailRead, thrown } of failures) {
+    const { outcome, blocks } = await ownEndsReads(
+      OWN_ENDS,
+      { unabridged: 'auto' },
+      detailRead,
+    )
+    expect({ outcome, blocks }).toEqual({ outcome: 5, blocks: 3 })
+    const inFull = await ownEndsReads(
+      OWN_ENDS,
+      { unabridged: true },
+      detailRead,
+    )
+    expect(inFull.outcome).toBeInstanceOf(thrown)
+  }
+})
+
+test('unabridged auto whose caller aborts while it reads a detail unit rejects with the abort and does not cut again', async () => {
+  const leaving = new AbortController()
+  const { outcome, blocks } = await ownEndsReads(
+    OWN_ENDS,
+    { unabridged: 'auto', signal: leaving.signal },
+    () => {
+      leaving.abort(new Error('panned away'))
+      return Promise.reject(new Error('request cancelled'))
+    },
+  )
+  expect(outcome).toMatchObject({ message: 'panned away' })
+  expect(blocks).toBe(0)
 })
 
 test('unabridged auto within its budgets reads each detail unit once and no blocks unit', async () => {
@@ -303,18 +404,19 @@ test('unabridged auto that is too large once it has read its detail units cuts a
   )
 })
 
-// over 24-30 the rows of the tile at 20 state 7 steps, and the pieces holding
-// the own steps of X#1 and Z#1 in the tiles at 0 and 10 state 8 more
+// over 24-30 the abridged rows of the tile at 20 state 7 steps and its other
+// rows keep 1, and the pieces holding the own steps of X#1 and Z#1 in the
+// tiles at 0 and 10 state 8 more
 test('unabridged auto reads no detail unit of a tile fetched to attach where its stated steps pass the step budget', async () => {
   const window = { start: 24, end: 30 }
   const ofWindow = Array.from({ length: 7 }, (_, k) => `20:${k}`)
   const { outcome, details } = await ownEndsReads(window, {
     unabridged: 'auto',
-    stepBudget: 14,
+    stepBudget: 15,
   })
   expect({ outcome, details }).toEqual({ outcome: 2, details: ofWindow })
   expect(
-    (await ownEndsReads(window, { unabridged: 'auto', stepBudget: 15 }))
+    (await ownEndsReads(window, { unabridged: 'auto', stepBudget: 16 }))
       .details,
   ).toEqual([...ofWindow, '0:1', '10:3'])
 })

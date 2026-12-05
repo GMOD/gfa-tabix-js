@@ -7,7 +7,7 @@ the file. A cut gunzips a unit from those bytes each time it reads it.
 
 | Option               | Default | Bounds                                             |
 | -------------------- | ------- | -------------------------------------------------- |
-| `maxCacheBytes`      | 256 MiB | The compressed bytes this file keeps               |
+| `maxCacheBytes`      | 64 MiB  | The compressed bytes this file keeps               |
 | `cacheIdleTimeoutMs` | 3 min   | How long a unit no cut reads is kept; `0` disables |
 | `cacheBudget`        | none    | The bytes every file on one `SharedBudget` keeps   |
 
@@ -23,7 +23,8 @@ the file. A cut gunzips a unit from those bytes each time it reads it.
 - Two cuts running at once fetch a unit once. A cut that aborts rejects with its
   own signal's reason, and the request continues for the other cut. The request
   is aborted once every cut waiting on any unit of it has aborted
-- A read that fails is not kept, so the next cut reads the unit again
+- A read that fails is not kept, nor a unit whose bytes fail the reader's
+  checks, so the next cut reads the unit again
 
 ## Measurements
 
@@ -51,8 +52,10 @@ an empty cache.
   0.34 s, 3.5 s after 3.8 s), so the cache saves requests and leaves a cut's own
   work as it was
 - The last row and the first HLA row threw a `RegionTooLargeError` after their
-  reads. The last row predates the check that refuses such a cut before it reads
-  a detail unit
+  reads. `unabridged: 'auto'` reads no detail unit on the satellite window of
+  the fifth row, where the tile's detail units are 123 MB against a byte budget
+  of 8 MB. On MC chr6:32,630,000-32,640,000 it reads 462 detail units, 3.4 MB,
+  and keeps 1.37 M steps
 - The 178 units of the last row are every detail unit of the costliest tile of
   the chrY file. The largest is 3.2 MB compressed and 28 MB inflated; the writer
   bounds a detail unit at 3 MB of compressed rows (`abridgebytes` in the header)
@@ -79,15 +82,21 @@ an empty cache.
 
 ## Sizing
 
-- The default `maxCacheBytes` is 256 MiB, twice the largest working set measured
-  above (123 MB) and about a hundred times the 2.8 MB of the satellite window. A
-  budget below one cut's units keeps the last units of the cut and evicts the
-  rest, so the next cut reads them again while the cache still holds memory
-- A cut with the default budgets fetches at most 8 MB of tiles and `blocks`
-  units and 2 MB of departure blocks, so 256 MiB holds at least 25 such cuts
-  that expand no walk
-- With the 3 minute idle timeout, 256 MiB is a peak reached while cutting and
-  the file returns the memory once no cut reads it
+- The default `maxCacheBytes` is 64 MiB. A cut with the default budgets fetches
+  at most 8 MB of tiles and `blocks` units and 2 MB of departure blocks, and
+  `unabridged: 'auto'` at most 8 MB of detail units beside them, so 64 MiB holds
+  at least 3 cuts at every limit and 18 of the largest measured above (3.6 MB)
+- `unabridged: true` and `expand` can read more than that: the satellite tile
+  above is 123 MB. A budget below one cut's units keeps the last units of the
+  cut and evicts the rest, so the next cut reads them again. A host that reads
+  such tiles in full passes a larger `maxCacheBytes`
+- A host that opens several walk files passes each the same `cacheBudget`
+  ([below](#sharing-a-budget-across-files)). `maxCacheBytes` bounds one file, so
+  ten open files on the default can keep 640 MiB between them
+- With the 3 minute idle timeout, 64 MiB is a peak reached while cutting and the
+  file returns the memory once no cut reads it. A runtime with no `setInterval`,
+  as R's V8 has none, runs no idle timeout, and a unit is kept until
+  `maxCacheBytes` or `cacheBudget` evicts it
 - The cache bounds the compressed bytes it keeps. A cut in progress also holds
   the inflated rows of its units and the graph it builds, which no option here
   bounds
