@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs'
 import { LocalFile } from 'generic-filehandle2'
 import { expect, test } from 'vitest'
 
-import { abridgedText, abridgedWalks } from './abridgedWalks.ts'
+import { abridgedText, abridgedWalks, loadInFullText } from './abridgedWalks.ts'
+import { RegionTooLargeError } from './util.ts'
 import { WalkFile } from './walkFile.ts'
 
 import type { CutForRange, WalkCutOptions } from './walkFile.ts'
@@ -153,21 +154,17 @@ test('ownends.R lists the walks with a stretch off the reference not loaded on t
   expect(abridgedWalks(twin.tables)).toEqual([])
 })
 
-test('abridgedText says the bp off the reference not loaded in plain words', () => {
+test('abridgedText says the bp a walk has not read yet in plain words', () => {
   expect(abridgedText({ name: 'HG00097#1#chr6', bp: 1 })).toBe(
-    'HG00097#1#chr6: 1 bp off the reference not loaded',
+    'HG00097#1#chr6: 1 bp not read yet',
   )
   expect(abridgedText({ name: 'HG00097#1#chr6', bp: 999 }, 'HG00097#1')).toBe(
-    'HG00097#1: 999 bp off the reference not loaded',
+    'HG00097#1: 999 bp not read yet',
   )
-  expect(abridgedText({ name: 'a', bp: 1000 })).toBe(
-    'a: 1.0 kb off the reference not loaded',
-  )
-  expect(abridgedText({ name: 'a', bp: 9_949 })).toBe(
-    'a: 9.9 kb off the reference not loaded',
-  )
+  expect(abridgedText({ name: 'a', bp: 1000 })).toBe('a: 1.0 kb not read yet')
+  expect(abridgedText({ name: 'a', bp: 9_949 })).toBe('a: 9.9 kb not read yet')
   expect(abridgedText({ name: 'a', bp: 2_100_000 })).toBe(
-    'a: 2100 kb off the reference not loaded',
+    'a: 2100 kb not read yet',
   )
 })
 
@@ -187,4 +184,46 @@ test('the docs/reads.md example is what ownends.R gives', async () => {
   const said = abridgedWalks(tables).map(walk => abridgedText(walk))
   expect(lines).toHaveLength(2)
   expect(said).toEqual(expect.arrayContaining(lines))
+})
+
+const OWN_ENDS = { start: 0, end: 30 }
+
+const leftAbridged = async (opts: WalkCutOptions) =>
+  abridgedWalks(
+    (await cutOf('ownends.R', 'R#0#c', OWN_ENDS, { context: 0, ...opts }))
+      .tables,
+  ).map(walk => walk.name)
+
+test('unabridged reads in full every abridged walk, none, or those a list names by sample, haplotype or full name, beside those expand names', async () => {
+  expect(await leftAbridged({ unabridged: true })).toEqual([])
+  expect(await leftAbridged({ unabridged: false })).toHaveLength(5)
+  expect(await leftAbridged({ unabridged: ['S', 'V#1', 'X#1#c'] })).toEqual([
+    'Y#1#c',
+    'Z#1#c',
+  ])
+  expect(await leftAbridged({ unabridged: ['S'], expand: ['Y'] })).toEqual([
+    'V#1#c',
+    'X#1#c',
+    'Z#1#c',
+  ])
+})
+
+test('unabridged auto reads every abridged walk in full where the cut fits, and where it is too large cuts with none', async () => {
+  const { tables } = await cutOf('ownends.R', 'R#0#c', OWN_ENDS, {
+    context: 0,
+    unabridged: true,
+  })
+  const nodeLimit = tables.nodes.lengths.length - 1
+  expect(await leftAbridged({ unabridged: 'auto' })).toEqual([])
+  expect(await leftAbridged({ unabridged: 'auto', nodeLimit })).toHaveLength(5)
+  expect(
+    await leftAbridged({ unabridged: 'auto', nodeLimit, expand: ['Z'] }),
+  ).toHaveLength(4)
+  await expect(
+    leftAbridged({ unabridged: true, nodeLimit }),
+  ).rejects.toBeInstanceOf(RegionTooLargeError)
+})
+
+test('loadInFullText names the walk a click reads in full', () => {
+  expect(loadInFullText('HG00097#1')).toBe('Load HG00097#1 in full')
 })

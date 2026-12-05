@@ -96,7 +96,7 @@ export type {
   SiteState,
   StructuralForms,
 } from './structuralForms.ts'
-export { abridgedText, abridgedWalks } from './abridgedWalks.ts'
+export { abridgedText, abridgedWalks, loadInFullText } from './abridgedWalks.ts'
 export type { AbridgedWalk } from './abridgedWalks.ts'
 export { checkRange } from './tabixSource.ts'
 export type { TabixSource } from './tabixSource.ts'

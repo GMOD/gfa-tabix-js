@@ -58,6 +58,12 @@ usual case.
 - A fragment's `abridged`, and a departure's, list the pieces the cut did not
   load, each with its `steps` and the `detail` unit that holds it. The tables
   have the step counts as `walks.abridgedSteps` and `departures.abridgedSteps`
+- `unabridged: 'auto'` reads every abridged walk in full where the cut then
+  keeps to its budgets, and to the browser's where its own are larger, and cuts
+  again with none where it does not, so a caller need not try twice. `true`,
+  `false` and a list of PanSN prefixes say the same as a spec does
+- `loadInFullText(label)` words the action that reads one:
+  `Load HG002#1 in full`
 - `abridgedWalks(tables)` lists each walk with a run off the reference that the
   cut did not load, as `{ name, bp }`, and `abridgedText(walk, label)` writes it
   as a sentence:
@@ -65,8 +71,8 @@ usual case.
 ```ts
 abridgedWalks(tables).map(walk => abridgedText(walk))
 // ownends.R over R#0#c:0-30 with no context, among others:
-// 'S#1#c: 70 kb off the reference not loaded'
-// 'V#1#c: 20 bp off the reference not loaded'
+// 'S#1#c: 70 kb not read yet'
+// 'V#1#c: 20 bp not read yet'
 ```
 
 `pnpm blocks-equality <walks.gz or URL>` checks a walk file: over random windows

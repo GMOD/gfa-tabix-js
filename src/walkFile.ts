@@ -6,7 +6,11 @@ import {
   resolveRefName,
 } from './refNames.ts'
 import { checkRange } from './tabixSource.ts'
-import { panSNHaplotypeOrSample, panSNMatchesPrefix } from './util.ts'
+import {
+  RegionTooLargeError,
+  panSNHaplotypeOrSample,
+  panSNMatchesPrefix,
+} from './util.ts'
 import {
   blockLinks,
   blocksOver,
@@ -272,7 +276,15 @@ export interface WalkCutOptions {
   // PanSN prefixes (`HG00097`, `HG00097#1`); none by default. Of such a walk
   // the cut reads the records of the pieces whose steps it keeps or attaches
   expand?: string[] | ((name: string) => boolean)
+  // the abridged walks to read in full, as a spec states them: `true` every
+  // one, `false` none, or those under any of a list's PanSN prefixes, each
+  // beside those `expand` names. `"auto"` reads every one where the cut then
+  // keeps to its budgets, and to WALK_BUDGETS where its own are larger, and
+  // where it does not cuts again with those `expand` names alone
+  unabridged?: Unabridged
 }
+
+export type Unabridged = 'auto' | boolean | string[]
 
 export type WalkCountOptions = Pick<
   WalkCutOptions,
@@ -606,6 +618,8 @@ function openWalkFile(opts: WalkFileOptions) {
   return new WalkContainer(walks, idx)
 }
 
+const everyWalk = () => true
+
 // The abridged walks a cut reads from their detail records: those a
 // function accepts, or those under any of a list's PanSN prefixes
 const expandFilter = (expand: WalkCutOptions['expand']) =>
@@ -832,6 +846,46 @@ export class WalkFile {
   }
 
   private async cut(
+    refName: string,
+    region: { start: number; end: number },
+    { unabridged = false, ...opts }: WalkCutOptions,
+  ) {
+    const stated = expandFilter(opts.expand)
+    const listed = Array.isArray(unabridged)
+      ? expandFilter(unabridged)
+      : undefined
+    const cutWith = (over: WalkCutOptions) =>
+      this.cutOnce(refName, region, { ...opts, ...over })
+    if (unabridged === 'auto') {
+      try {
+        return await cutWith({
+          expand: everyWalk,
+          stepBudget: Math.min(
+            opts.stepBudget ?? Infinity,
+            WALK_BUDGETS.stepBudget,
+          ),
+          byteBudget: Math.min(
+            opts.byteBudget ?? Infinity,
+            WALK_BUDGETS.byteBudget,
+          ),
+        })
+      } catch (error) {
+        if (!(error instanceof RegionTooLargeError)) {
+          throw error
+        }
+      }
+    }
+    return cutWith({
+      expand:
+        unabridged === true
+          ? everyWalk
+          : listed
+            ? name => listed(name) || stated?.(name) === true
+            : stated,
+    })
+  }
+
+  private async cutOnce(
     refName: string,
     region: { start: number; end: number },
     opts: WalkCutOptions,

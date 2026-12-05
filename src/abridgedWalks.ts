@@ -45,5 +45,7 @@ const readoutBp = (bp: number) =>
   bp < 1000 ? `${bp} bp` : `${(bp / 1000).toFixed(bp < 10_000 ? 1 : 0)} kb`
 
 export function abridgedText({ name, bp }: AbridgedWalk, label = name) {
-  return `${label}: ${readoutBp(bp)} off the reference not loaded`
+  return `${label}: ${readoutBp(bp)} not read yet`
 }
+
+export const loadInFullText = (label: string) => `Load ${label} in full`
