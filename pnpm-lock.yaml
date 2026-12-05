@@ -11,6 +11,9 @@ importers:
       '@gmod/bgzf-filehandle':
         specifier: ^6.8.5
         version: 6.8.5
+      '@gmod/shared-read-cache':
+        specifier: ^2.1.0
+        version: 2.1.0
       generic-filehandle2:
         specifier: ^2.5.1
         version: 2.5.1

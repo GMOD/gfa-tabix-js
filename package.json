@@ -69,6 +69,7 @@
   },
   "dependencies": {
     "@gmod/bgzf-filehandle": "^6.8.5",
+    "@gmod/shared-read-cache": "^2.1.0",
     "generic-filehandle2": "^2.5.1"
   }
 }

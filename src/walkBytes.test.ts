@@ -66,6 +66,7 @@ async function eachCut(
           { context },
         )
         reads.length = 0
+        reader.clearCache()
         await reader.getCutForRange(refName, window.start, window.end, {
           context,
           ...options(header.haplotypes, refName),
@@ -161,6 +162,7 @@ test('bytesFor counts the tiles a cut fetches for own steps within attachBp, and
       tiles.reduce((sum, name) => sum + bytes('tile', name), windowBytes),
     )
     reads.length = 0
+    reader.clearCache()
     await reader.getCutForRange(refName, window.start, window.end, {
       context: 0,
       attachBp,
@@ -204,6 +206,7 @@ test.each([
         ),
     )
     reads.length = 0
+    reader.clearCache()
     await reader.getCutForRange(refName, window.start, window.end, {
       context: 0,
     })
@@ -226,6 +229,7 @@ test('bytesFor reads the departure blocks a cut would, and none past the departu
   })
   expect(unitsRead(units, reads).map(u => u.kind)).toEqual(['departures'])
   reads.length = 0
+  reader.clearCache()
   await expect(
     reader.getBytesForRange(refName, window.start, window.end, {
       context: 0,

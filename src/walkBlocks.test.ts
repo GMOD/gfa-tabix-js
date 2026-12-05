@@ -657,6 +657,7 @@ test.each([
       windowBlocks,
     )
     fetched.length = 0
+    walks.clearCache()
     const loaded = await walks.getCutForRange(
       refName,
       window.start,
@@ -1091,9 +1092,11 @@ test('the bytes of a tile fetched for own steps are checked with the blocks unit
   expect((await cut(whole)).departures).toHaveLength(1)
   expect(read()).toEqual(['blocks 20', 'tile 0', 'tile 20'])
   fetched.length = 0
+  walks.clearCache()
   await expect(cut(whole - 1)).rejects.toBeInstanceOf(RegionTooLargeError)
   expect(read()).toEqual(['blocks 20', 'tile 20'])
   fetched.length = 0
+  walks.clearCache()
   await expect(cut(window - 1)).rejects.toBeInstanceOf(RegionTooLargeError)
   expect(read()).toEqual(['tile 20'])
 })

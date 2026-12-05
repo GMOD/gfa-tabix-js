@@ -81,7 +81,11 @@ import type {
   PieceEnds,
   RefPath,
 } from './walkChunk.ts'
-import type { WalkFilehandle, WalkUnit } from './walkContainer.ts'
+import type {
+  WalkCacheOptions,
+  WalkFilehandle,
+  WalkUnit,
+} from './walkContainer.ts'
 import type { CountUnit, CountWalk } from './walkCounts.ts'
 import type { WalkDeparture } from './walkDeparture.ts'
 import type { BudgetNames, WalkHeader, WalkRow } from './walkRows.ts'
@@ -583,10 +587,12 @@ type NoIdx = Partial<Record<keyof IdxSource, never>>
  * directory is then `<walks>.idx`, before any query string or fragment of
  * a URL
  */
-export type WalkFileOptions =
-  | (Exclude<WalksSource, { walksFilehandle: WalkFilehandle }> &
-      (IdxSource | NoIdx))
-  | (Extract<WalksSource, { walksFilehandle: WalkFilehandle }> & IdxSource)
+export type WalkFileOptions = WalkCacheOptions &
+  (
+    | (Exclude<WalksSource, { walksFilehandle: WalkFilehandle }> &
+        (IdxSource | NoIdx))
+    | (Extract<WalksSource, { walksFilehandle: WalkFilehandle }> & IdxSource)
+  )
 
 const directoryOf = (url: string) => url.replace(/(?=$|[?#])/, '.idx')
 
@@ -618,7 +624,7 @@ function openWalkFile(opts: WalkFileOptions) {
         : opts.walksPath !== undefined
           ? new LocalFile(`${opts.walksPath}.idx`)
           : new RemoteFile(directoryOf(opts.walksUrl)))
-  return new WalkContainer(walks, idx)
+  return new WalkContainer(walks, idx, opts)
 }
 
 const everyWalk = () => true
@@ -665,6 +671,11 @@ export class WalkFile {
 
   constructor(opts: WalkFileOptions) {
     this.container = openWalkFile(opts)
+  }
+
+  // Drops every unit the file holds, which the next cut of each reads again
+  clearCache() {
+    this.container.clearCache()
   }
 
   private readonly readHeader = once(async () => {

@@ -50,6 +50,7 @@ and needs `@gmod/tabix`. Its use is in the
 ## Docs
 
 - [API reference](docs/api.md)
+- [Caching](docs/caching.md)
 
 ## See also
 

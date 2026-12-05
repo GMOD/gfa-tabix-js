@@ -320,6 +320,7 @@ test('counts that expand every walk read the bytes an expanded cut of every walk
   const opts = { context: 0, expand: () => true }
   await reader.getCountsForRange('R#0#c', region.start, region.end, opts)
   const counted = reads.splice(0)
+  reader.clearCache()
   await reader.getCutForRange('R#0#c', region.start, region.end, opts)
   expect(rangesRead(counted)).toEqual(rangesRead(reads))
 })

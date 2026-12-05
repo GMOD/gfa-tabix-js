@@ -25,8 +25,17 @@ export type {
   GfaTabixFileOptions,
   GfaTabixRangeOptions,
 } from './gfaTabixFile.ts'
-export { WALK_FORMAT, WalkFormatError } from './walkContainer.ts'
-export type { WalkFilehandle, WalkUnit } from './walkContainer.ts'
+export {
+  DEFAULT_CACHE_IDLE_TIMEOUT_MS,
+  DEFAULT_MAX_CACHE_BYTES,
+  WALK_FORMAT,
+  WalkFormatError,
+} from './walkContainer.ts'
+export type {
+  WalkCacheOptions,
+  WalkFilehandle,
+  WalkUnit,
+} from './walkContainer.ts'
 export { WalkRowError } from './walkChunk.ts'
 export {
   AmbiguousSequenceError,

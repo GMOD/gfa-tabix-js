@@ -381,6 +381,7 @@ async function sweep(): Promise<Sweep> {
               }),
             )
             reads.length = 0
+            reader.clearCache()
             const runs = await settle(
               reader.getRunsForRange(refName, region.start, region.end, opts),
             )

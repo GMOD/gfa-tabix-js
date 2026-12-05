@@ -107,12 +107,14 @@ for (const { sequence, start, end } of windows) {
       departureByteBudget: Infinity,
     }
     reads.length = 0
+    reader.clearCache()
     const t0 = now()
     const runs = await reader.getRunsForRange(sequence, start, end, opts)
     const runsS = now() - t0
     const runsBytes = bytesRead(reads)
     const details = unitsRead(units, reads).filter(u => u.kind === 'detail')
     reads.length = 0
+    reader.clearCache()
     const t1 = now()
     const cut = await reader.getCutForRange(sequence, start, end, {
       ...opts,

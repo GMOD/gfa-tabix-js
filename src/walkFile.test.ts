@@ -2481,7 +2481,9 @@ test('aborting an expanding cut stops its detail reads', async () => {
           reject(signal!.reason as Error)
         })
         if (signals.length === 3) {
-          controller.abort(new Error('panned away'))
+          queueMicrotask(() => {
+            controller.abort(new Error('panned away'))
+          })
         }
       }),
   )

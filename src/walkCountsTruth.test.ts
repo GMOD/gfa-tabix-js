@@ -404,6 +404,7 @@ test.each(FIXTURES)(
               }
               try {
                 reads.splice(0)
+                reader.clearCache()
                 const counts = await reader.getCountsForRange(
                   refName,
                   region.start,
@@ -411,6 +412,7 @@ test.each(FIXTURES)(
                   opts,
                 )
                 const counted = reads.splice(0)
+                reader.clearCache()
                 const found = problemsOf(
                   counts,
                   truth,

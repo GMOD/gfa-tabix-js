@@ -27,8 +27,17 @@ const walks = new WalkFile({
 | `idxPath`         | The directory by local path; by default `walksPath` plus `.idx`                  |
 | `idxFilehandle`   | The directory already open, which a `walksFilehandle` needs                      |
 
+| `maxCacheBytes` | The most compressed bytes of units this file keeps once
+read; default 256 MiB | | `cacheIdleTimeoutMs` | How long a unit no cut reads is
+kept; default 3 minutes, `0` for until evicted | | `cacheBudget` | A
+`SharedBudget` of bytes this file's units share with other files' caches |
+
 - A `WalkFile` takes exactly one of the three `walks` options and at most one of
   the three `idx` options, and throws a `TypeError` otherwise
+- A `WalkFile` keeps the compressed bytes of each unit it reads, so a cut of a
+  window it has read, or of one beside it, fetches the units it lacks.
+  `clearCache()` drops them. [Caching](caching.md) has the measurements behind
+  the defaults
 - `WalkFile` reads walk format 8, which gfa-to-tabix 5.0 and later write
 - jbrowse.org hosts the HPRC release 2.1 walk files, each with its `.idx`:
   `https://jbrowse.org/demos/hprc/hprc-v2.1-mc-grch38-f8.GRCh38.walks.gz` and

@@ -1543,8 +1543,9 @@ async function main() {
             window,
             where,
             mode,
-            (expanding, fresh = false) =>
-              (fresh ? walkFile() : reader).getCutForRange(
+            (expanding, fresh = false) => {
+              reader.clearCache()
+              return (fresh ? walkFile() : reader).getCutForRange(
                 window.refName,
                 window.start,
                 window.end,
@@ -1560,7 +1561,8 @@ async function main() {
                   departureByteBudget: Infinity,
                   ...(expanding ? { expand } : {}),
                 },
-              ),
+              )
+            },
             revisited > 0,
             {
               reads,

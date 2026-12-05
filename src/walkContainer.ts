@@ -1,7 +1,9 @@
 import { unzip } from '@gmod/bgzf-filehandle'
+import { SharedReadCache } from '@gmod/shared-read-cache'
 
 import { WalkRowError } from './walkChunk.ts'
 
+import type { Budget } from '@gmod/shared-read-cache'
 import type { GenericFilehandle } from 'generic-filehandle2'
 
 /**
@@ -51,6 +53,22 @@ interface Directory {
   bytes: number | undefined
   header: { offset: number; length: number }
   tables: Map<string, { offset: number; length: number }>
+}
+
+export const DEFAULT_MAX_CACHE_BYTES = 256 * 1024 * 1024
+
+export const DEFAULT_CACHE_IDLE_TIMEOUT_MS = 3 * 60 * 1000
+
+/**
+ * The bounds on the units a walk file keeps once read, each as its compressed
+ * bytes: `maxCacheBytes` for this file, `cacheIdleTimeoutMs` for how long a
+ * unit nothing reads is kept, 0 for until evicted, and `cacheBudget`, a
+ * `SharedBudget` of bytes this file's units share with other files' caches
+ */
+export interface WalkCacheOptions {
+  maxCacheBytes?: number
+  cacheIdleTimeoutMs?: number
+  cacheBudget?: Budget
 }
 
 const decoder = new TextDecoder()
@@ -298,19 +316,54 @@ export function raceAbort<T>(promise: Promise<T>, signal?: AbortSignal) {
     : promise
 }
 
+function touchingUnits(units: WalkUnit[]) {
+  const runs: WalkUnit[][] = []
+  for (const unit of [...units].sort((a, b) => a.offset - b.offset)) {
+    const run = runs.at(-1)
+    const last = run?.at(-1)
+    if (run && last && last.offset + last.length === unit.offset) {
+      run.push(unit)
+    } else {
+      runs.push([unit])
+    }
+  }
+  return runs
+}
+
 /**
  * A format 8 walk file read by byte ranges: the directory and the header
  * once, each sequence's table once, and units as asked, the ranges of units
- * that touch merged into one single-range read
+ * that touch merged into one single-range read. A unit's compressed bytes
+ * are kept once read, within the cache options' bounds
  */
 export class WalkContainer {
   private readonly data: WalkFilehandle
   private readonly directory: WalkFilehandle
   private readonly tableReads = new Map<string, () => Promise<WalkUnit[]>>()
+  private readonly unitBytes: SharedReadCache<WalkUnit, Uint8Array>
 
-  constructor(data: WalkFilehandle, directory: WalkFilehandle) {
+  constructor(
+    data: WalkFilehandle,
+    directory: WalkFilehandle,
+    {
+      maxCacheBytes = DEFAULT_MAX_CACHE_BYTES,
+      cacheIdleTimeoutMs = DEFAULT_CACHE_IDLE_TIMEOUT_MS,
+      cacheBudget,
+    }: WalkCacheOptions = {},
+  ) {
     this.data = data
     this.directory = directory
+    this.unitBytes = new SharedReadCache<WalkUnit, Uint8Array>({
+      cacheKey: unit => `${unit.offset}:${unit.length}`,
+      sizeOf: bytes => bytes.byteLength,
+      maxSize: maxCacheBytes,
+      idleTimeoutMs: cacheIdleTimeoutMs,
+      budget: cacheBudget,
+    })
+  }
+
+  clearCache() {
+    this.unitBytes.clear()
   }
 
   private readonly readDirectory = once(async () =>
@@ -437,39 +490,45 @@ export class WalkContainer {
 
   /**
    * The lines of each unit, without its `#unit` line, in the order given.
-   * Units whose byte ranges touch are fetched by one read, and each is
-   * gunzipped on its own.
+   * Units not held whose byte ranges touch are fetched by one read, which
+   * stops once every caller of every unit of it has aborted, and each unit
+   * is gunzipped on its own.
    */
   async read(units: WalkUnit[], signal?: AbortSignal) {
-    const byOffset = [...new Map(units.map(u => [u.offset, u])).values()]
-      .filter(u => u.length > 0)
-      .sort((a, b) => a.offset - b.offset)
-    const runs: WalkUnit[][] = []
-    for (const unit of byOffset) {
-      const run = runs.at(-1)
-      const last = run?.at(-1)
-      if (run && last && last.offset + last.length === unit.offset) {
-        run.push(unit)
-      } else {
-        runs.push([unit])
+    const wanted = [...new Map(units.map(u => [u.offset, u])).values()].filter(
+      u => u.length > 0,
+    )
+    const runOf = new Map<WalkUnit, WalkUnit[]>()
+    for (const run of touchingUnits(
+      wanted.filter(unit => !this.unitBytes.has(unit)),
+    )) {
+      for (const unit of run) {
+        runOf.set(unit, run)
       }
     }
+    const fetches = new SharedReadCache<WalkUnit[], Uint8Array>({
+      cacheKey: run => String(run[0]?.offset),
+    })
     const held = new Map<number, string[]>()
     await Promise.all(
-      runs.map(async run => {
-        const first = run[0]!
-        const last = run.at(-1)!
-        const length = last.offset + last.length - first.offset
-        const bytes = await this.data.read(length, first.offset, { signal })
-        for (const unit of run) {
-          const at = unit.offset - first.offset
-          const [head, ...rest] = await unitLines(
-            bytes.subarray(at, at + unit.length),
-            unitName(unit),
+      wanted.map(async unit => {
+        const run = runOf.get(unit) ?? [unit]
+        const first = run[0] ?? unit
+        const last = run.at(-1) ?? unit
+        const bytes = await this.unitBytes.get(unit, signal, async wantedBy => {
+          const fetched = await fetches.get(run, wantedBy, reading =>
+            this.data.read(
+              last.offset + last.length - first.offset,
+              first.offset,
+              { signal: reading },
+            ),
           )
-          checkUnit(unit, head, rest)
-          held.set(unit.offset, rest)
-        }
+          const at = unit.offset - first.offset
+          return new Uint8Array(fetched.subarray(at, at + unit.length))
+        })
+        const [head, ...rest] = await unitLines(bytes, unitName(unit))
+        checkUnit(unit, head, rest)
+        held.set(unit.offset, rest)
       }),
     )
     return units.map(unit => held.get(unit.offset) ?? [])
