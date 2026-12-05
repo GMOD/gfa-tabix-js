@@ -118,6 +118,7 @@ export {
   abridgedWalks,
   askedForText,
   bpReadout,
+  displacedSince,
   docsFirstMentionText,
   hollowCountText,
   hollowDetailsTitleText,
@@ -139,12 +140,17 @@ export {
   offReferenceKeyText,
   readUnabridged,
   removeAskedText,
+  sequenceUnreadText,
   tooLargeHereText,
+  unreadErrorText,
 } from './abridgedWalks.ts'
+export { MIN_REGION_BP } from './inFull.ts'
 export type {
   AbridgedCut,
   AbridgedWalk,
+  HollowReason,
   HollowWalk,
+  MissedName,
   MissedWalks,
   Unabridged,
   WalkApp,

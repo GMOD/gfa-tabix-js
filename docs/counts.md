@@ -43,8 +43,10 @@ counts.haplotypes.window // haplotypes over the window
   and `unabridged`, and has no `keep`. Every node and link of a cut of the same
   region with the same options has a count
 - Counts choose the walks they read in full as a cut does before it reads a
-  detail unit. A cut that proves too large once it has read them, which counts
-  cannot tell, can read fewer
+  detail unit, at the window's tiles and again at the tiles fetched to attach. A
+  cut that proves too large once it has read them, which counts cannot tell, can
+  read fewer. `inFull: cut.abridged.inFull` reads exactly the walks that cut
+  read in full, so the counts agree with it
 - `haplotypes.file` can be fewer than the graph's haplotypes, since a haplotype
   that steps no reference node has no row in the file
 

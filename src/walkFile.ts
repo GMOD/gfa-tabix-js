@@ -1,18 +1,14 @@
 import { LocalFile, RemoteFile } from 'generic-filehandle2'
 
 import { abridgedRuns, missedErrorText } from './abridgedWalks.ts'
-import { InFullChoice } from './inFull.ts'
+import { FillTookRoom, InFullChoice, InFullTries, askedOf } from './inFull.ts'
 import {
   MissingSequenceError,
   refNameLookup,
   resolveRefName,
 } from './refNames.ts'
 import { checkRange } from './tabixSource.ts'
-import {
-  RegionTooLargeError,
-  panSNHaplotypeOrSample,
-  panSNMatchesPrefix,
-} from './util.ts'
+import { RegionTooLargeError, panSNHaplotypeOrSample } from './util.ts'
 import {
   blockLinks,
   blocksOver,
@@ -75,7 +71,7 @@ import {
 } from './walkRuns.ts'
 
 import type { AbridgedCut, MissedWalks, Unabridged } from './abridgedWalks.ts'
-import type { InFullPiece } from './inFull.ts'
+import type { InFullPiece, Overflow } from './inFull.ts'
 import type {
   AbridgedPiece,
   ChunkRef,
@@ -137,7 +133,7 @@ export const CUT_PRESETS = Object.freeze({
     stepBudget: WALK_BUDGETS.stepBudget,
     byteBudget: WALK_BUDGETS.byteBudget,
     departureByteBudget: WALK_BUDGETS.departureByteBudget,
-    missed: 'report',
+    onMissed: 'report',
   }),
   figure: Object.freeze({
     context: WALK_CONTEXT,
@@ -146,7 +142,7 @@ export const CUT_PRESETS = Object.freeze({
     stepBudget: Infinity,
     byteBudget: Infinity,
     departureByteBudget: Infinity,
-    missed: 'throw',
+    onMissed: 'throw',
   }),
 }) satisfies Record<string, WalkCutOptions>
 
@@ -289,22 +285,29 @@ export interface WalkCutOptions {
   // walk where it steps onto the reference off them
   contained?: boolean
   // the abridged walks to read in full, as a spec states them, "auto" by
-  // default and for null. `false` reads none. "auto" reads as many as fit,
-  // chosen per walk before any detail unit is read: fewest stated steps
-  // first, ties in file order, within the cut's step and byte budgets where
-  // they are finite and WALK_BUDGETS' where not, and within `nodeLimit`. A
-  // list reads the walks under its PanSN prefixes (`HG00097`, `HG00097#1`,
-  // `HG00097#1#chr6`) first, in its order, within the cut's own budgets, then
-  // fills as "auto" does. `true` reads every walk within the cut's own
-  // budgets. A walk asked for by a list or by `true` that does not fit stays
-  // hollow and is listed in the result's `abridged.missed`, or throws under
-  // `missed: 'throw'`. A cut too large with no walk in full throws
-  // RegionTooLargeError whatever this says
+  // default and for null and an empty list. `false` reads none. "auto" reads
+  // as many as fit, chosen per walk before any detail unit is read: fewest
+  // stated steps first, ties in file order, within the cut's step and byte
+  // budgets where they are finite and WALK_BUDGETS' where not, and within
+  // `nodeLimit`. A list reads the walks under its PanSN prefixes (`HG00097`,
+  // `HG00097#1`, `HG00097#1#chr6`) first, in its order, within the cut's own
+  // budgets, then fills as "auto" does. `true` reads every walk within the
+  // cut's own budgets. A walk asked for by a list or by `true` that does not
+  // fit stays hollow and is listed in the result's `abridged.missed`, or
+  // throws under `onMissed: 'throw'`. A cut too large with no walk in full
+  // throws RegionTooLargeError whatever this says
   unabridged?: Unabridged | null
   // what a walk asked for in full that does not fit does: 'report', the
   // default, leaves it hollow and names it in `abridged.missed`; 'throw'
   // throws an UnabridgedMissedError
-  missed?: 'report' | 'throw'
+  onMissed?: 'report' | 'throw'
+}
+
+interface Replay {
+  // the walks a cut read in full, its `abridged.inFull`: these are read in
+  // full and no others, whatever `unabridged` and the budgets say, so counts
+  // and runs agree with the cut
+  inFull?: readonly string[]
 }
 
 export type WalkCountOptions = Pick<
@@ -335,7 +338,8 @@ export interface GraphForRangeOptions
   haplotypes?: string[]
 }
 
-export interface CountsForRangeOptions extends WalkCountOptions, OnReference {}
+export interface CountsForRangeOptions
+  extends WalkCountOptions, OnReference, Replay {}
 
 type WalkRunsOptions = Pick<
   WalkCutOptions,
@@ -349,8 +353,9 @@ type WalkRunsOptions = Pick<
   | 'departureByteBudget'
   | 'budgetNames'
   | 'unabridged'
-  | 'missed'
->
+  | 'onMissed'
+> &
+  Replay
 
 export interface RunsForRangeOptions
   extends Omit<WalkRunsOptions, 'keep'>, OnReference {
@@ -682,23 +687,13 @@ function openWalkFile(opts: WalkFileOptions) {
   return new WalkContainer(walks, idx, opts)
 }
 
-// A cut too large once it had read walks in full: `refusal` is what it would
-// have thrown, `cap` what its next try may read, and `sole` the walk it read
-// in full where it read one alone
-class TooLargeInFull extends Error {
-  readonly refusal: RegionTooLargeError
-  readonly cap: number
-  readonly sole: string | undefined
+type Kept = Omit<Overflow, 'decoded'>
 
-  constructor(
-    refusal: RegionTooLargeError,
-    cap: number,
-    sole: string | undefined,
-  ) {
-    super(refusal.message)
-    this.refusal = refusal
-    this.cap = cap
-    this.sole = sole
+// A cut too large once it had read walks in full, which has set what its
+// next try reads
+class TooLargeInFull extends Error {
+  constructor(refusal: RegionTooLargeError) {
+    super(refusal.message, { cause: refusal })
   }
 }
 
@@ -715,12 +710,13 @@ class DetailUnread extends Error {
 
 /**
  * A walk asked for in full, by name or by `unabridged: true`, that the cut
- * left hollow under `missed: 'throw'`; `abridged` is what the cut's result
+ * left hollow under `onMissed: 'throw'`; `abridged` is what the cut's result
  * would have stated, and `cause` the error of a detail unit that could not
- * be read, where one left it hollow.
+ * be read, where one left a walk asked for hollow.
  */
 export class UnabridgedMissedError extends RegionTooLargeError {
   readonly abridged: AbridgedCut
+  override readonly zoomHelps: boolean
 
   constructor(
     abridged: AbridgedCut & { missed: MissedWalks },
@@ -729,17 +725,25 @@ export class UnabridgedMissedError extends RegionTooLargeError {
   ) {
     super(missedErrorText(abridged), limit, windowBp, abridged.missed.fitsBp)
     this.abridged = abridged
-    this.cause = abridged.unread[0]?.error
+    this.zoomHelps = abridged.missed.zoomHelps
+    const unread = new Set(
+      abridged.missed.names
+        .filter(name => name.reason === 'unread')
+        .flatMap(name => name.haplotypes),
+    )
+    this.cause = abridged.unread.find(walk =>
+      unread.has(panSNHaplotypeOrSample(walk.name)),
+    )?.error
   }
 }
 
 function checkMissed(
   abridged: AbridgedCut,
-  missed: WalkCutOptions['missed'],
+  onMissed: WalkCutOptions['onMissed'],
   limit: number,
   region: { start: number; end: number },
 ) {
-  if (abridged.missed && missed === 'throw') {
+  if (abridged.missed && onMissed === 'throw') {
     throw new UnabridgedMissedError(
       { ...abridged, missed: abridged.missed },
       limit,
@@ -783,24 +787,30 @@ async function readDetailUnits(
 }
 
 // Tries `attempt` again with each walk whose detail it could not read left
-// hollow; a caller's abort rejects
-async function withUnread<T>(
+// hollow, and as the choice of walks in full set after a try too large or
+// one whose fill took a walk's room; a caller's abort rejects
+async function withTries<T>(
   signal: AbortSignal | undefined,
-  attempt: (unread: Map<string, unknown>) => Promise<T>,
+  attempt: (tries: InFullTries) => Promise<T>,
 ) {
-  const unread = new Map<string, unknown>()
+  const tries = new InFullTries()
   for (;;) {
     try {
-      return await attempt(unread)
+      return await attempt(tries)
     } catch (error) {
       const names =
         error instanceof DetailUnread && signal?.aborted !== true
-          ? error.names.filter(name => !unread.has(name))
+          ? error.names.filter(name => !tries.unread.has(name))
           : []
       if (error instanceof DetailUnread && names.length > 0) {
         for (const name of names) {
-          unread.set(name, error.cause)
+          tries.unread.set(name, error.cause)
         }
+      } else if (
+        error instanceof TooLargeInFull ||
+        error instanceof FillTookRoom
+      ) {
+        tries.count++
       } else {
         throw error instanceof DetailUnread ? error.cause : error
       }
@@ -1069,101 +1079,25 @@ export class WalkFile {
     region: { start: number; end: number },
     opts: WalkCutOptions,
   ) {
-    let cap: number | undefined
-    let overflow: RegionTooLargeError | undefined
-    let tries = 0
-    const tooLarge = new Set<string>()
-    const cut = await withUnread(opts.signal, async unread => {
-      for (;;) {
-        try {
-          return await this.cutOnce(refName, region, opts, {
-            cap,
-            overflow,
-            unread,
-            tooLarge,
-            tries,
-          })
-        } catch (error) {
-          if (error instanceof TooLargeInFull) {
-            if (error.sole === undefined) {
-              cap = error.cap
-            } else {
-              tooLarge.add(error.sole)
-              cap = undefined
-            }
-            overflow = error.refusal
-            tries++
-          } else {
-            throw error
-          }
-        }
-      }
-    })
-    const asked = opts.unabridged
-    const others =
-      typeof asked === 'object' && asked !== null
-        ? cut.abridged.hollow.filter(
-            walk =>
-              !asked.some(prefix => panSNMatchesPrefix(walk.name, prefix)),
-          )
-        : []
-    if (others.length > 0) {
-      const auto = await this.cut(refName, region, {
-        ...opts,
-        unabridged: 'auto',
-        missed: 'report',
-      }).catch((error: unknown) => {
-        if (
-          error instanceof RegionTooLargeError &&
-          opts.signal?.aborted !== true
-        ) {
-          return undefined
-        }
-        throw error
-      })
-      const hollowInAuto = new Set(auto?.abridged.hollow.map(walk => walk.name))
-      cut.abridged = {
-        ...cut.abridged,
-        displaced: [
-          ...new Set(
-            others
-              .filter(
-                walk => auto !== undefined && !hollowInAuto.has(walk.name),
-              )
-              .map(walk => walk.haplotype),
-          ),
-        ],
-      }
-    }
+    const cut = await withTries(opts.signal, tries =>
+      this.cutOnce(refName, region, opts, tries),
+    )
     checkMissed(
       cut.abridged,
-      opts.missed,
+      opts.onMissed,
       opts.stepBudget ?? WALK_BUDGETS.stepBudget,
       region,
     )
     return cut
   }
 
-  // One try at the cut, reading in full the walks its choice takes under
-  // `cap`, but those `unread` and `tooLarge` hold; `overflow` is the refusal
-  // of the last of the `tries` before it, each too large once it had read more
+  // One try at the cut, reading in full the walks its choice takes as
+  // `tries` sets
   private async cutOnce(
     refName: string,
     region: { start: number; end: number },
     opts: WalkCutOptions,
-    {
-      cap,
-      overflow,
-      unread: unreadWalks,
-      tooLarge: readAloneTooLarge,
-      tries,
-    }: {
-      cap: number | undefined
-      overflow: RegionTooLargeError | undefined
-      unread: ReadonlyMap<string, unknown>
-      tooLarge: ReadonlySet<string>
-      tries: number
-    },
+    tries: InFullTries,
   ) {
     const {
       signal,
@@ -1195,16 +1129,14 @@ export class WalkFile {
       tallied.set(k, tally)
       return tally
     }
-    const asked = opts.unabridged ?? 'auto'
+    const asked = askedOf(opts.unabridged)
     const choice = new InFullChoice({
       asked,
       budgets: { stepBudget, byteBudget, readPerKept: READ_STEPS_PER_KEPT },
       fallback: WALK_BUDGETS,
       drawn,
       baseOf: () => inFullBase(tiles, tileLines, keep, tallyOf),
-      cap,
-      unread: unreadWalks,
-      tooLarge: readAloneTooLarge,
+      tries,
     })
     const tileBytesTo = (end: number) =>
       bytesOf(tiles.filter(u => u.start < end + context))
@@ -1404,20 +1336,17 @@ export class WalkFile {
         run.map(detail => ({ unit: detail.unit, names: [detail.piece.name] })),
         reads.signal,
       )
-    const tooLarge = (error: RegionTooLargeError, overBy?: number) =>
-      inFullSteps.chosen > 0
-        ? new TooLargeInFull(
-            error,
-            choice.fewer({
-              over: overBy,
-              decoded: inFullSteps.decoding
-                ? inFullSteps.decoded / inFullSteps.chosen
-                : undefined,
-              tries,
-            }),
-            choice.sole,
-          )
-        : error
+    const tooLarge = (error: RegionTooLargeError, kept?: Kept) => {
+      if (inFullSteps.chosen > 0) {
+        choice.overflowed({
+          ...kept,
+          decoded: inFullSteps.decoding
+            ? inFullSteps.decoded / inFullSteps.chosen
+            : undefined,
+        })
+      }
+      return inFullSteps.chosen > 0 ? new TooLargeInFull(error) : error
+    }
     const decodeDetail = (
       { unit, ref, piece, into, pieces, steps }: Detail,
       held: string[][],
@@ -2078,18 +2007,28 @@ export class WalkFile {
       keptNodesError(nodes, nodeLimit, region, filtered) ??
       keptNodesError(placeholders, placeholderLimit, region, filtered)
     if (tooMany) {
-      throw tooLarge(
-        tooMany,
-        Math.max(
-          (cut.fragments.reduce((sum, f) => sum + f.ids.length, 0) +
-            cut.departures.reduce(
-              (sum, d) => sum + (d.steps?.ids.length ?? 0),
-              0,
-            )) /
-            stepBudget,
-          nodes / nodeLimit,
-        ),
-      )
+      const read = choice.reading
+      const stepsOf = (walks: { name: string; ids?: Int32Array }[]) =>
+        walks.reduce(
+          (sum, walk) => ({
+            all: sum.all + (walk.ids?.length ?? 0),
+            inFull:
+              sum.inFull + (read.has(walk.name) ? (walk.ids?.length ?? 0) : 0),
+          }),
+          { all: 0, inFull: 0 },
+        )
+      const steps = stepsOf([
+        ...cut.fragments,
+        ...cut.departures.map(d => ({ name: d.name, ids: d.steps?.ids })),
+      ])
+      const ratio = Math.max(steps.all / stepBudget, nodes / nodeLimit)
+      throw tooLarge(tooMany, {
+        over: ratio,
+        kept: steps.all,
+        ...(steps.all / stepBudget >= ratio
+          ? { inFull: steps.inFull, limit: stepBudget }
+          : {}),
+      })
     }
     addLinks(cut.links)
     addLinks(piecesJoined(pieceEnds))
@@ -2101,7 +2040,6 @@ export class WalkFile {
         .filter(name => name !== refName),
       region,
       context,
-      overflow,
     )
     return {
       refName,
@@ -2136,16 +2074,16 @@ export class WalkFile {
     opts: CountsForRangeOptions = {},
   ) {
     const sequence = await this.resolve(refName, opts)
-    return withUnread(opts.signal, unread =>
-      this.counts(sequence.refName, { start, end }, opts, unread),
+    return withTries(opts.signal, tries =>
+      this.counts(sequence.refName, { start, end }, opts, tries),
     )
   }
 
   private async counts(
     refName: string,
     region: { start: number; end: number },
-    opts: WalkCountOptions,
-    unread: ReadonlyMap<string, unknown>,
+    opts: WalkCountOptions & Replay,
+    tries: InFullTries,
   ) {
     const {
       signal,
@@ -2156,7 +2094,7 @@ export class WalkFile {
       departureByteBudget = WALK_BUDGETS.departureByteBudget,
       attachBp = ATTACH_BP,
     } = opts
-    const asked = opts.unabridged ?? 'auto'
+    const asked = opts.inFull ? 'auto' : askedOf(opts.unabridged)
     checkRange(refName, region.start, region.end)
     const [header, units, sequences] = await Promise.all([
       this.getHeader({ signal }),
@@ -2308,7 +2246,8 @@ export class WalkFile {
       fallback: WALK_BUDGETS,
       drawn,
       baseOf: () => inFullBase(tiles, read.slice(0, tiles.length), undefined),
-      unread,
+      exactly: opts.inFull,
+      tries,
     })
     // the detail units of the pieces the choice reads in full, each with the
     // pieces it gives; the rest stay unloaded
@@ -2602,12 +2541,12 @@ export class WalkFile {
   ) {
     const { haplotypes, ...rest } = opts
     const sequence = await this.resolve(refName, opts)
-    return withUnread(opts.signal, unread =>
+    return withTries(opts.signal, tries =>
       this.runs(
         sequence.refName,
         { start, end },
         { ...rest, keep: walksKept(haplotypes, sequence.refName) },
-        unread,
+        tries,
       ),
     )
   }
@@ -2616,7 +2555,7 @@ export class WalkFile {
     refName: string,
     region: { start: number; end: number },
     opts: WalkRunsOptions,
-    unread: ReadonlyMap<string, unknown>,
+    tries: InFullTries,
   ) {
     const {
       signal,
@@ -2738,7 +2677,7 @@ export class WalkFile {
       units.filter(u => u.kind === 'detail').map(u => [u.name, u]),
     )
     const choice = new InFullChoice({
-      asked: opts.unabridged ?? 'auto',
+      asked: opts.unabridged,
       budgets: {
         stepBudget,
         byteBudget,
@@ -2747,7 +2686,8 @@ export class WalkFile {
       fallback: WALK_BUDGETS,
       drawn,
       baseOf: () => inFullBase(tiles, read.slice(0, tiles.length), keep),
-      unread,
+      exactly: opts.inFull,
+      tries,
     })
     const builtPieces = abridged.filter(({ piece }) => built(piece))
     const reading = choice.choose(
@@ -2878,7 +2818,7 @@ export class WalkFile {
       region,
       context,
     )
-    checkMissed(abridgedCut, opts.missed, stepBudget, region)
+    checkMissed(abridgedCut, opts.onMissed, stepBudget, region)
     return { ...runs, abridged: abridgedCut }
   }
 

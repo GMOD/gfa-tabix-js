@@ -1,3 +1,5 @@
+import { panSNHaplotypeOrSample } from './util.ts'
+
 import type { GraphTables } from './util.ts'
 import type { WalkRuns } from './walkRuns.ts'
 
@@ -8,24 +10,39 @@ export interface AbridgedWalk {
   bp: number
 }
 
+// Why a walk is hollow: 'size', to keep the cut within its budgets, or
+// 'unread', its sequence could not be read
+export type HollowReason = 'size' | 'unread'
+
 /**
  * A walk a cut left hollow: `bp` of it drawn as length only, the `haplotype`
- * a host labels it by, and whether asking for that haplotype by name would
- * read it in full in this region.
+ * a host labels it by, whether asking for that haplotype by name would read
+ * it in full in this region, and why it is hollow.
  */
 export interface HollowWalk extends AbridgedWalk {
   haplotype: string
   loadable: boolean
+  reason: HollowReason
 }
 
 /**
- * The walks asked for in full, by a list's names or by `true`, that stay
- * hollow: `names` as the list gave them, or the haplotypes under `true`,
- * where `all` is true. `fitsBp` is about how wide a region reads them, and
- * `zoomHelps` is false where no narrower one does.
+ * A name asked for in full that stays hollow: `name` as the list gave it, or
+ * a haplotype under `true`, the hollow `haplotypes` it covers, and why.
+ */
+export interface MissedName {
+  name: string
+  haplotypes: string[]
+  reason: HollowReason
+}
+
+/**
+ * The walks asked for in full, by a list's names or by `true`, where `all`
+ * is true, that stay hollow. `fitsBp` is about how wide a region reads those
+ * missed for their size, and `zoomHelps` is false where no narrower region
+ * of a useful size does.
  */
 export interface MissedWalks {
-  names: string[]
+  names: MissedName[]
   all: boolean
   fitsBp: number
   zoomHelps: boolean
@@ -33,16 +50,16 @@ export interface MissedWalks {
 
 /**
  * What a cut left hollow. `hollowHaplotypes` of the `haplotypes` in the cut,
- * the reference aside, have a hollow stretch. `displaced` are the haplotypes
- * left hollow that "auto" alone would have read in full, where the walks a
- * list names took their room. `unread` are the walks whose detail could not
- * be read or failed its checks, each with the error.
+ * the reference aside, have a hollow stretch. `inFull` are the walks it read
+ * in full, which counts and runs take to read exactly those. `unread` are
+ * the walks whose detail could not be read or failed its checks, each with
+ * the error.
  */
 export interface AbridgedCut {
   hollow: HollowWalk[]
   hollowHaplotypes: number
   haplotypes: number
-  displaced: string[]
+  inFull: string[]
   unread: { name: string; error: unknown }[]
   missed?: MissedWalks
 }
@@ -109,15 +126,40 @@ export function abridgedRuns({ walks, stretches }: WalkRuns) {
 export function hollowHaplotypes({ hollow }: Pick<AbridgedCut, 'hollow'>) {
   const byHaplotype = new Map<
     string,
-    { haplotype: string; bp: number; loadable: boolean }
+    { haplotype: string; bp: number; loadable: boolean; reason: HollowReason }
   >()
-  for (const { haplotype, bp, loadable } of hollow) {
-    const held = byHaplotype.get(haplotype) ?? { haplotype, bp: 0, loadable }
+  for (const { haplotype, bp, loadable, reason } of hollow) {
+    const held = byHaplotype.get(haplotype) ?? {
+      haplotype,
+      bp: 0,
+      loadable,
+      reason,
+    }
     byHaplotype.set(haplotype, held)
     held.bp += bp
     held.loadable &&= loadable
+    held.reason =
+      held.reason === 'unread' && reason === 'unread' ? 'unread' : 'size'
   }
   return [...byHaplotype.values()]
+}
+
+/**
+ * The haplotypes `previous` read in full that `next` leaves hollow, such as
+ * those a load pushed out to make room
+ */
+export function displacedSince(
+  previous: Pick<AbridgedCut, 'inFull'>,
+  next: Pick<AbridgedCut, 'hollow'>,
+) {
+  const before = new Set(previous.inFull)
+  return [
+    ...new Set(
+      next.hollow
+        .filter(walk => before.has(walk.name))
+        .map(walk => walk.haplotype),
+    ),
+  ]
 }
 
 const LONE_TOKENS = new Map<string, Unabridged>([
@@ -130,15 +172,18 @@ const namesOf = (names: readonly string[]) => [
   ...new Set(names.map(name => name.trim()).filter(name => name !== '')),
 ]
 
+const listOf = (names: readonly string[]) => {
+  const list = namesOf(names)
+  return list.length > 0 ? list : 'auto'
+}
+
 const readFlat = (text: string) =>
-  text === ''
-    ? 'auto'
-    : (LONE_TOKENS.get(text.toLowerCase()) ?? namesOf(text.split(',')))
+  LONE_TOKENS.get(text.toLowerCase()) ?? listOf(text.split(','))
 
 /**
  * `unabridged` as a flag, a URL key or a config value states it: a lone
  * `auto`, `true` or `false` in any case is that, a string of names split on
- * commas and a list are the names alone, and nothing is "auto".
+ * commas and a list are the names alone, and nothing, or no name, is "auto".
  */
 export function readUnabridged(
   value: string | boolean | readonly string[] | null | undefined,
@@ -149,7 +194,7 @@ export function readUnabridged(
       ? value
       : typeof value === 'string'
         ? readFlat(value.trim())
-        : namesOf(value)
+        : listOf(value)
 }
 
 export function bpReadout(bp: number) {
@@ -180,12 +225,21 @@ export const ONE_WIDTH_NOTE_TEXT =
 export const HOLLOW_DETAILS_BODY_TEXT =
   'Only the length of this stretch was read, to keep the region quick to open.'
 
-export const hollowKeyText = (medium: 'app' | 'print', loadable = true) =>
+const cannotReadText = (reason: HollowReason, where: string) =>
+  reason === 'unread'
+    ? 'sequence could not be read'
+    : `too large to read ${where}`
+
+export const hollowKeyText = (
+  medium: 'app' | 'print',
+  loadable: boolean,
+  reason: HollowReason,
+) =>
   medium === 'print'
     ? `${LENGTH_ONLY_TEXT}: sequence not read`
     : loadable
       ? `${LENGTH_ONLY_TEXT}: sequence not read yet`
-      : `${LENGTH_ONLY_TEXT}: too large to read here`
+      : `${LENGTH_ONLY_TEXT}: ${cannotReadText(reason, 'here')}`
 
 export const hollowCountText = ({
   hollowHaplotypes: n,
@@ -199,8 +253,13 @@ export const hollowMarkText = (bp: number) =>
 export const offReferenceKeyText = (ref: string) =>
   `sequence not on ${ref}'s path`
 
-export const hollowHoverText = (label: string, bp: number, loadable = true) =>
-  `${label}: ${bpReadout(bp)} here, ${loadable ? 'not read yet' : 'too large to read in this region'}`
+export const hollowHoverText = (
+  label: string,
+  bp: number,
+  loadable: boolean,
+  reason: HollowReason,
+) =>
+  `${label}: ${bpReadout(bp)} here, ${loadable ? 'not read yet' : cannotReadText(reason, 'in this region')}`
 
 export const hollowHoverActionText = (
   label: string,
@@ -213,9 +272,10 @@ export const hollowHoverActionText = (
 export const hollowDetailsTitleText = (
   label: string,
   bp: number,
-  loadable = true,
+  loadable: boolean,
+  reason: HollowReason,
 ) =>
-  `${label}: ${bpReadout(bp)} ${loadable ? 'not read yet' : 'too large to read in this region'}`
+  `${label}: ${bpReadout(bp)} ${loadable ? 'not read yet' : reason === 'unread' ? 'could not be read' : 'too large to read in this region'}`
 
 export const loadInFullText = (label: string) => `Load ${label} in full`
 
@@ -226,6 +286,17 @@ export const loadingText = (label: string) => `Loading ${label}…`
 export const tooLargeHereText = (label: string) =>
   `${label} is too large to read here`
 
+export const sequenceUnreadText = (label: string) =>
+  `${label}'s sequence could not be read`
+
+// The message of the error that left a walk unread, for a sub-line
+export const unreadErrorText = (error: unknown) =>
+  error instanceof Error
+    ? error.message
+    : typeof error === 'string'
+      ? error
+      : ''
+
 export const loadedInFullText = (label: string, displaced = 0) =>
   displaced > 0
     ? `Loaded ${label} in full. To make room, ${displaced} other ${plural(displaced, 'haplotype is', 'haplotypes are')} length only now`
@@ -233,61 +304,108 @@ export const loadedInFullText = (label: string, displaced = 0) =>
 
 export const notReadYetText = (bp: number) => `${bpReadout(bp)} not read yet`
 
-export const askedForText = (label: string, missed = false) =>
-  missed ? `${label} (too large here)` : label
+export const askedForText = (label: string, missed?: HollowReason) =>
+  missed === 'unread'
+    ? `${label} (could not be read)`
+    : missed === 'size'
+      ? `${label} (too large here)`
+      : label
 
 export const removeAskedText = (label: string) =>
   `Show ${label} as length only again`
 
-type Counted = Pick<AbridgedCut, 'hollowHaplotypes' | 'haplotypes'>
+const others = (k: number) => `${k} ${plural(k, 'other', 'others')}`
 
-type Missing = Counted & Pick<AbridgedCut, 'missed'>
+type Missing = Pick<AbridgedCut, 'haplotypes' | 'missed' | 'unread'>
 
-type Missed = Counted & { missed: MissedWalks }
+type Missed = Missing & { missed: MissedWalks }
 
-const missedCount = ({ missed, hollowHaplotypes: n }: Missed) =>
-  missed.all ? n : missed.names.length
+const listed = (names: string[]) =>
+  names.length <= 1
+    ? (names[0] ?? '')
+    : names.length <= 3
+      ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+      : `${names[0]} and ${others(names.length - 1)}`
 
-function missedSentence(
-  { missed, hollowHaplotypes: n, haplotypes }: Missed,
-  label: Label,
-) {
-  const names = missed.names.map(label)
-  const stay = (who: string, together: boolean) =>
-    `${who} ${together ? 'are' : 'is'} too large to read in full here${together ? ' together' : ''}, so ${together ? 'they stay' : 'it stays'} ${LENGTH_ONLY_TEXT}.`
-  return missed.all
-    ? `Not every haplotype can be read in full here: ${n} of ${haplotypes} stay ${LENGTH_ONLY_TEXT}.`
-    : names.length === 1
-      ? stay(names[0]!, false)
-      : names.length <= 3
-        ? stay(`${names.slice(0, -1).join(', ')} and ${names.at(-1)}`, true)
-        : stay(`${names[0]} and ${names.length - 1} others`, true)
+const tooLargeOf = ({ missed }: Missed) =>
+  missed.names.filter(name => name.reason === 'size')
+
+const unreadOf = ({ missed }: Missed) =>
+  missed.names.filter(name => name.reason === 'unread')
+
+const tooLargeCount = (abridged: Missed) => {
+  const names = tooLargeOf(abridged)
+  return abridged.missed.all
+    ? new Set(names.flatMap(name => name.haplotypes)).size
+    : names.length
 }
+
+function tooLargeSentence(abridged: Missed, label: Label) {
+  const names = tooLargeOf(abridged).map(name => label(name.name))
+  const together = names.length > 1
+  return names.length === 0
+    ? ''
+    : abridged.missed.all
+      ? `Not every haplotype can be read in full here: ${tooLargeCount(abridged)} of ${abridged.haplotypes} stay ${LENGTH_ONLY_TEXT}.`
+      : `${listed(names)} ${together ? 'are' : 'is'} too large to read in full here${together ? ' together' : ''}, so ${together ? 'they stay' : 'it stays'} ${LENGTH_ONLY_TEXT}.`
+}
+
+function unreadSentence(abridged: Missed, label: Label) {
+  const names = unreadOf(abridged)
+  const covered = new Set(names.flatMap(name => name.haplotypes))
+  const error = abridged.unread.find(walk =>
+    covered.has(panSNHaplotypeOrSample(walk.name)),
+  )?.error
+  const message = unreadErrorText(error)
+  const why = message === '' ? '' : ` (${message})`
+  const who = names.map(name => label(name.name))
+  return who.length === 0
+    ? ''
+    : who.length === 1
+      ? `${sequenceUnreadText(who[0] ?? '')}${why}, so it stays ${LENGTH_ONLY_TEXT}.`
+      : `The sequence of ${listed(who)} could not be read${why}, so they stay ${LENGTH_ONLY_TEXT}.`
+}
+
+const sentences = (...parts: string[]) =>
+  parts.filter(part => part !== '').join(' ')
 
 export function missedAdviceText(abridged: Missed, app: WalkApp) {
   const { missed } = abridged
-  const read = `to read ${plural(missedCount(abridged), 'it', 'them')}.`
-  return missed.zoomHelps
-    ? app === 'plugin'
-      ? `Zoom in to about ${sizeReadout(missed.fitsBp)} ${read}`
-      : `Open a region of about ${sizeReadout(missed.fitsBp)} or smaller ${read}`
-    : app === 'pantubemap'
-      ? 'No smaller region would fit.'
-      : `Show fewer haplotypes ${read}`
+  const count = tooLargeCount(abridged)
+  const read = `to read ${plural(count, 'it', 'them')}.`
+  return count === 0
+    ? ''
+    : missed.zoomHelps
+      ? app === 'plugin'
+        ? `Zoom in to about ${sizeReadout(missed.fitsBp)} ${read}`
+        : `Open a region of about ${sizeReadout(missed.fitsBp)} or smaller ${read}`
+      : app === 'pantubemap'
+        ? 'No smaller region would fit.'
+        : `Show fewer haplotypes ${read}`
 }
 
 export function missedText(abridged: Missing, app: WalkApp, label = asNamed) {
   const { missed } = abridged
   const asked = missed ? { ...abridged, missed } : undefined
   return asked
-    ? `${missedSentence(asked, label)} ${missedAdviceText(asked, app)}`
+    ? sentences(
+        tooLargeSentence(asked, label),
+        missedAdviceText(asked, app),
+        unreadSentence(asked, label),
+      )
     : undefined
 }
 
 export const missedErrorText = (abridged: Missed, label = asNamed) =>
-  `${missedSentence(abridged, label)} Use a smaller region.`
-
-const others = (k: number) => `${k} ${plural(k, 'other', 'others')}`
+  sentences(
+    tooLargeSentence(abridged, label),
+    tooLargeCount(abridged) === 0
+      ? ''
+      : abridged.missed.zoomHelps
+        ? 'Use a smaller region.'
+        : 'Show fewer haplotypes.',
+    unreadSentence(abridged, label),
+  )
 
 export function hollowMessageText(
   abridged: Pick<AbridgedCut, 'hollow' | 'hollowHaplotypes' | 'haplotypes'>,

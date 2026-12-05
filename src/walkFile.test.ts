@@ -4360,7 +4360,7 @@ const everyKindCut = (lines: string[], unabridged = false) =>
   inline(lines).getCutForRange('R#0#chr', 0, 20, {
     context: 0,
     unabridged,
-    missed: 'throw',
+    onMissed: 'throw',
   })
 const refusalOf = (error: unknown) =>
   error instanceof UnabridgedMissedError ? error.cause : error

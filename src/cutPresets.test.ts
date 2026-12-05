@@ -53,7 +53,7 @@ const BROWSER = {
   stepBudget: 4_000_000,
   byteBudget: 8_000_000,
   departureByteBudget: 2_000_000,
-  missed: 'report',
+  onMissed: 'report',
 }
 
 const FIGURE = {
@@ -61,7 +61,7 @@ const FIGURE = {
   stepBudget: Infinity,
   byteBudget: Infinity,
   departureByteBudget: Infinity,
-  missed: 'throw',
+  onMissed: 'throw',
 }
 
 const CUTS = [

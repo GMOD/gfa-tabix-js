@@ -61,7 +61,7 @@ usual case.
 
 ### Which walks a cut reads in full
 
-`unabridged` takes what a spec states, and `null` is `"auto"`:
+`unabridged` takes what a spec states, and `null` and `[]` are `"auto"`:
 
 | `unabridged`             | Reads in full                                                    | A walk that does not fit |
 | ------------------------ | ---------------------------------------------------------------- | ------------------------ |
@@ -74,6 +74,9 @@ usual case.
   detail unit before it reads a detail unit. It chooses again for the pieces of
   tiles it fetches to attach, which it meets only after the window's detail
   reads, and a walk left hollow at the first stage stays hollow
+- Walks named, and every walk under `true`, come before the others at both
+  stages. Where the second stage would leave a named walk hollow for room the
+  others took at the first, the cut cuts again with fewer of the others
 - A walk counts the steps its pieces state, a piece of a tile the cut draws part
   of by the share it draws, against the step budget, the read budget of 8 times
   the step budget, and the byte budget for its detail units. Ties take file
@@ -85,9 +88,12 @@ usual case.
   in full than the browser preset, which cuts again where its reads prove too
   large
 - A cut that proves too large once it has read its walks, over a budget or
-  `nodeLimit`, cuts again reading fewer. A named walk that is too large read
-  alone is left hollow and the next is tried. These cuts read their units from
-  the file's [cache](caching.md)
+  `nodeLimit`, cuts again reading fewer. The walks not named give way first;
+  then the named walks after the first, in the list's order; and the first named
+  walk is left hollow only once it was read with no other. A named walk left
+  hollow leaves the others as they would be without it. After 12 tries that
+  prove too large, the cut cuts once more reading no walk in full. These cuts
+  read their units from the file's [cache](caching.md)
 - A walk whose detail unit cannot be read or fails its checks stays hollow.
   Under `auto` that never fails a cut; a named walk is then missed. A caller's
   abort still rejects the cut
@@ -98,25 +104,44 @@ usual case.
 
 The cut's result has `abridged`, an `AbridgedCut`:
 
-| Field              | What it holds                                                                                                                           |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `hollow`           | Each walk with a hollow stretch: `name`, its `bp` here, its `haplotype` and `loadable`, whether naming the haplotype would read it here |
-| `hollowHaplotypes` | How many haplotypes have a hollow stretch                                                                                               |
-| `haplotypes`       | How many haplotypes the cut holds, the reference aside                                                                                  |
-| `displaced`        | The haplotypes `auto` alone reads in full that a list's names left hollow to make room                                                  |
-| `unread`           | Each walk whose detail unit could not be read, with the `error`                                                                         |
-| `missed`           | Where a named walk, or one under `true`, stays hollow: `names`, `all` for `true`, and `fitsBp` and `zoomHelps` as a refusal has them    |
+| Field              | What it holds                                                                                                                                                              |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hollow`           | Each walk with a hollow stretch: `name`, its `bp` here, its `haplotype`, `loadable`, whether naming the haplotype would read it here, and `reason`, `'size'` or `'unread'` |
+| `hollowHaplotypes` | How many haplotypes have a hollow stretch                                                                                                                                  |
+| `haplotypes`       | How many haplotypes the cut holds, the reference aside                                                                                                                     |
+| `inFull`           | The walks the cut read in full                                                                                                                                             |
+| `unread`           | Each walk whose detail unit could not be read, with the `error`                                                                                                            |
+| `missed`           | Where a named walk, or one under `true`, stays hollow: `names`, `all` for `true`, and `fitsBp` and `zoomHelps`                                                             |
 
-- `missed: 'report'`, the default and the browser preset's, returns the cut with
-  `abridged.missed` set. `missed: 'throw'`, the figure preset's, throws an
-  `UnabridgedMissedError`, a `RegionTooLargeError` with `abridged`, and with
-  `cause` where an unread detail unit left the walk hollow
-- `loadable` is an estimate made before the reads. A walk that was named and
-  still did not fit, or whose detail unit could not be read, is not loadable
-- `displaced` costs a second cut with `"auto"` where a list leaves a walk it
-  does not name hollow, read from the cache
+- A walk's `reason` is `'unread'` where its detail unit could not be read or
+  failed its checks, and `'size'` where it was left hollow to keep the cut
+  within its budgets
+- Each of `missed.names` has the `name` as the list gave it, or a haplotype
+  under `true`, the hollow `haplotypes` it covers, and a `reason`, `'unread'`
+  where every walk it covers could not be read
+- `fitsBp` is about how wide a region reads the names missed for their size,
+  each read with what every cut keeps, from what their pieces state. A list and
+  `true` give the same advice for the same walk. `zoomHelps` is false where the
+  window already fits that estimate, or where the region that would fit is
+  narrower than `MIN_REGION_BP`, 1 kb: there the advice is to show fewer
+  haplotypes
+- `onMissed: 'report'`, the default and the browser preset's, returns the cut
+  with `abridged.missed` set. `onMissed: 'throw'`, the figure preset's, throws
+  an `UnabridgedMissedError`, a `RegionTooLargeError` with `abridged` and its
+  `zoomHelps`, and with `cause` where an unread detail unit left a named walk
+  hollow. The cut checks for a miss before it does anything more
+- `loadable` is false for a walk that was named, or under `true`, and missed,
+  for a walk whose detail unit could not be read, and for a named walk the cut
+  read and then left hollow. For any other walk it estimates, before the reads,
+  whether the named walks the cut read with that walk fit the budgets, each
+  likely step counted as many times over as a try that proved too large kept
+- `displacedSince(previous, next)` gives the haplotypes the `previous` cut read
+  in full that `next` leaves hollow, such as those a load pushed out. An app
+  keeps the cut it drew and passes it here; the reader makes no second cut
 - `getCountsForRange` and `getRunsForRange` take `unabridged` the same way, and
-  runs return `abridged` too
+  runs return `abridged` too. Both take `inFull`, a cut's `abridged.inFull`, to
+  read exactly the walks that cut read in full: [counts](counts.md) and
+  [runs](runs.md) say where their own choice can differ from a cut's
 - `readUnabridged(value)` reads a flag, URL key or config value: a lone `auto`,
   `true` or `false` in any case is that, and anything else is a comma-separated
   list of names, so a sample called `auto` inside a list is a name
@@ -127,37 +152,47 @@ Every string a viewer shows for a hollow walk is built by an exported function,
 so the apps and the R packages say the same thing. A label is a haplotype, such
 as `IAI39#1`, and a bp readout is `bpReadout(bp)`, such as `11 bp` or `106 kb`.
 
-| Function                                      | Text                                                                          |
-| --------------------------------------------- | ----------------------------------------------------------------------------- |
-| `hollowKeyText('app')`                        | `length only: sequence not read yet`                                          |
-| `hollowKeyText('app', false)`                 | `length only: too large to read here`                                         |
-| `hollowKeyText('print')`                      | `length only: sequence not read`                                              |
-| `hollowCountText(abridged)`                   | `3 of 90 haplotypes`                                                          |
-| `hollowMarkText(bp)`                          | `106 kb · length only`                                                        |
-| `offReferenceKeyText(ref)`                    | `sequence not on GRCh38 chr6's path`                                          |
-| `ONE_WIDTH_NOTE_TEXT`                         | `one width: some haplotypes are length only here`                             |
-| `hollowHoverText(label, bp, loadable)`        | `IAI39#1: 11 bp here, not read yet`                                           |
-| `hollowHoverActionText(label, app)`           | `Click for details and Load IAI39#1 in full`                                  |
-| `hollowDetailsTitleText(label, bp, loadable)` | `IAI39#1: 11 bp not read yet`                                                 |
-| `HOLLOW_DETAILS_BODY_TEXT`                    | `Only the length of this stretch was read, to keep the region quick to open.` |
-| `loadInFullText(label)`                       | `Load IAI39#1 in full`                                                        |
-| `loadAllInFullText(n)`                        | `Load all 4 in full`                                                          |
-| `loadingText(label)`                          | `Loading IAI39#1…`                                                            |
-| `tooLargeHereText(label)`                     | `IAI39#1 is too large to read here`                                           |
-| `loadedInFullText(label, displaced)`          | `Loaded IAI39#1 in full. To make room, 1 other haplotype is length only now`  |
-| `LENGTH_ONLY_HEADER_TEXT`, `notReadYetText`   | `Length only`, `11 bp not read yet`                                           |
-| `ALWAYS_IN_FULL_TEXT`, `askedForText`         | `Always read in full:`, `IAI39#1 (too large here)`                            |
-| `removeAskedText(label)`                      | `Show IAI39#1 as length only again`                                           |
-| `missedText(abridged, app, label)`            | `IAI39#1 is too large to read in full here, so it stays length only. …`       |
-| `missedErrorText(abridged, label)`            | The missed sentence, then `Use a smaller region.`                             |
-| `hollowMessageText(abridged, region, label)`  | The R message, with no "yet"                                                  |
-| `hollowNoteText(abridged, label)`             | The CLI note, with no "yet"                                                   |
-| `docsFirstMentionText(label)`                 | The first mention in an app's docs                                            |
+| Function                                     | Text                                                                          |
+| -------------------------------------------- | ----------------------------------------------------------------------------- |
+| `hollowKeyText('app', true, 'size')`         | `length only: sequence not read yet`                                          |
+| `hollowKeyText('app', false, 'size')`        | `length only: too large to read here`                                         |
+| `hollowKeyText('app', false, 'unread')`      | `length only: sequence could not be read`                                     |
+| `hollowKeyText('print', false, 'size')`      | `length only: sequence not read`                                              |
+| `hollowCountText(abridged)`                  | `3 of 90 haplotypes`                                                          |
+| `hollowMarkText(bp)`                         | `106 kb · length only`                                                        |
+| `offReferenceKeyText(ref)`                   | `sequence not on GRCh38 chr6's path`                                          |
+| `ONE_WIDTH_NOTE_TEXT`                        | `one width: some haplotypes are length only here`                             |
+| `hollowHoverText(label, bp, loadable, why)`  | `IAI39#1: 11 bp here, not read yet`                                           |
+| `hollowHoverActionText(label, app)`          | `Click for details and Load IAI39#1 in full`                                  |
+| `hollowDetailsTitleText(label, bp, ok, why)` | `IAI39#1: 11 bp not read yet`                                                 |
+| `HOLLOW_DETAILS_BODY_TEXT`                   | `Only the length of this stretch was read, to keep the region quick to open.` |
+| `loadInFullText(label)`                      | `Load IAI39#1 in full`                                                        |
+| `loadAllInFullText(n)`                       | `Load all 4 in full`                                                          |
+| `loadingText(label)`                         | `Loading IAI39#1…`                                                            |
+| `tooLargeHereText(label)`                    | `IAI39#1 is too large to read here`                                           |
+| `sequenceUnreadText(label)`                  | `IAI39#1's sequence could not be read`                                        |
+| `unreadErrorText(error)`                     | The error's message, for the line under it                                    |
+| `loadedInFullText(label, displaced)`         | `Loaded IAI39#1 in full. To make room, 1 other haplotype is length only now`  |
+| `LENGTH_ONLY_HEADER_TEXT`, `notReadYetText`  | `Length only`, `11 bp not read yet`                                           |
+| `ALWAYS_IN_FULL_TEXT`, `askedForText`        | `Always read in full:`, `IAI39#1 (too large here)`, `(could not be read)`     |
+| `removeAskedText(label)`                     | `Show IAI39#1 as length only again`                                           |
+| `missedText(abridged, app, label)`           | `IAI39#1 is too large to read in full here, so it stays length only. …`       |
+| `missedErrorText(abridged, label)`           | The missed sentence, then `Use a smaller region.` or `Show fewer haplotypes.` |
+| `hollowMessageText(abridged, region, label)` | The R message, with no "yet"                                                  |
+| `hollowNoteText(abridged, label)`            | The CLI note, with no "yet"                                                   |
+| `docsFirstMentionText(label)`                | The first mention in an app's docs                                            |
 
 - `missedText` advises by app: panbandage and pantubemap to open a smaller
   region, the plugin to zoom in, and where no smaller region would read the
   walks, to show fewer haplotypes, or in pantubemap that no smaller region would
   fit
+- Where a named walk's detail unit could not be read, the notice says
+  `IAI39#1's sequence could not be read (network down), so it stays length only.`,
+  with no advice, and `missedErrorText` says the same in place of telling a
+  figure to use a smaller region
+- The hover, the details title, the key row and the asked-for list say
+  `sequence could not be read` in place of `too large` where `reason` is
+  `'unread'`; a key row says so where every hollow walk in it is unread
 - `hollowHaplotypes(abridged)` sums the hollow walks by haplotype, for a list
   with one row a haplotype
 
@@ -167,7 +202,7 @@ const cut = await walks.getCutForRange('R#0#c', 0, 30, {
   unabridged: false,
 })
 cut.abridged.hollow.map(walk =>
-  hollowHoverText(walk.haplotype, walk.bp, walk.loadable),
+  hollowHoverText(walk.haplotype, walk.bp, walk.loadable, walk.reason),
 )
 // ownends.R over R#0#c:0-30 with no context, among others:
 // 'S#1: 70 kb here, not read yet'

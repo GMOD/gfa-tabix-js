@@ -18,8 +18,8 @@ the file. A cut gunzips a unit from those bytes each time it reads it.
 - A cut of a window the file has cut before makes no request. A cut of an
   overlapping window fetches the units it lacks, and lacking units whose bytes
   touch in the file still come in one range request
-- `unabridged: 'auto'` that cuts a second time reads its tiles and departure
-  blocks once
+- A cut that tries again, reading fewer walks in full once its reads prove too
+  large, reads its tiles and departure blocks once
 - Two cuts running at once fetch a unit once. A cut that aborts rejects with its
   own signal's reason, and the request continues for the other cut. The request
   is aborted once every cut waiting on any unit of it has aborted
@@ -86,10 +86,10 @@ an empty cache.
   at most 8 MB of tiles and `blocks` units and 2 MB of departure blocks, and
   `unabridged: 'auto'` at most 8 MB of detail units beside them, so 64 MiB holds
   at least 3 cuts at every limit and 18 of the largest measured above (3.6 MB)
-- `unabridged: true` and `expand` can read more than that: the satellite tile
-  above is 123 MB. A budget below one cut's units keeps the last units of the
-  cut and evicts the rest, so the next cut reads them again. A host that reads
-  such tiles in full passes a larger `maxCacheBytes`
+- `unabridged: true` can read more than that: the satellite tile above is 123
+  MB. A budget below one cut's units keeps the last units of the cut and evicts
+  the rest, so the next cut reads them again. A host that reads such tiles in
+  full passes a larger `maxCacheBytes`
 - A host that opens several walk files passes each the same `cacheBudget`
   ([below](#sharing-a-budget-across-files)). `maxCacheBytes` bounds one file, so
   ten open files on the default can keep 640 MiB between them

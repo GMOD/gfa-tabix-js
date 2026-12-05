@@ -1430,7 +1430,7 @@ describe('a file whose abridged rows, blocks rows, detail rows and records disag
   ]
   const cut = (
     edit: (line: string) => string,
-    opts: Pick<WalkCutOptions, 'unabridged' | 'missed'> = {},
+    opts: Pick<WalkCutOptions, 'unabridged' | 'onMissed'> = {},
   ) =>
     walkFileFrom(walkFileOf(lines.map(edit))).getCutForRange(R, 0, 10, {
       context: 0,
@@ -1471,10 +1471,12 @@ describe('a file whose abridged rows, blocks rows, detail rows and records disag
     ])
     const asked = await cut(nodes31, { unabridged: ['W#1'] })
     expect(asked.placeholders).toBe(1)
-    expect(asked.abridged.missed?.names).toEqual(['W#1'])
+    expect(asked.abridged.missed?.names).toEqual([
+      { name: 'W#1', haplotypes: ['W#1'], reason: 'unread' },
+    ])
     const error: unknown = await cut(nodes31, {
       unabridged: true,
-      missed: 'throw',
+      onMissed: 'throw',
     }).catch((e: unknown) => e)
     expect(error).toBeInstanceOf(UnabridgedMissedError)
     expect(error).toHaveProperty('cause', new WalkFormatError(refusal))

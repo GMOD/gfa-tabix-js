@@ -103,7 +103,7 @@ const { tables, refName, sample } = await walks.getGraphForRange(
 | `links`               | `'walked'`, `'between'` or `'none'`; see [Links](#links)                                                                                                                                                                                           | `'walked'`     |
 | `sequences`           | `true` returns each node's bases, from a file written with `--sequences`                                                                                                                                                                           | false          |
 | `unabridged`          | Which abridged walks to read in full: `"auto"` as many as fit, `true` every one, `false` none, or a list of PanSN prefixes read first, then as many others as fit; see [Which walks a cut reads in full](reads.md#which-walks-a-cut-reads-in-full) | `"auto"`       |
-| `missed`              | What a walk named in `unabridged`, or one under `true`, that stays hollow does: `'report'` lists it in `abridged.missed`, `'throw'` throws an `UnabridgedMissedError`                                                                              | `'report'`     |
+| `onMissed`            | What a walk named in `unabridged`, or one under `true`, that stays hollow does: `'report'` lists it in `abridged.missed`, `'throw'` throws an `UnabridgedMissedError`                                                                              | `'report'`     |
 | `signal`              | An `AbortSignal` that stops the reads                                                                                                                                                                                                              |                |
 | `budgetNames`         | The words a `RegionTooLargeError` message uses for the step and byte budgets                                                                                                                                                                       |                |
 
@@ -130,7 +130,7 @@ const { tables } = await walks.getGraphForRange('chr6', start, end, {
 | `stepBudget`          | 4,000,000 | Infinity |
 | `byteBudget`          | 8,000,000 | Infinity |
 | `departureByteBudget` | 2,000,000 | Infinity |
-| `missed`              | 'report'  | 'throw'  |
+| `onMissed`            | 'report'  | 'throw'  |
 
 - `CUT_PRESETS.browser` is what a cut does with no options, for a track that
   follows a browser window

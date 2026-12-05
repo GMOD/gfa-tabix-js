@@ -17,9 +17,13 @@ const runs = await walks.getRunsForRange('chr6', 32_510_000, 32_600_000, {
   those of the `haplotypes` asked for, every one by default. Runs read a walk in
   full from its detail units, and else from its `blocks` rows, and return
   `abridged` as a cut does
+- Runs fetch no tile to attach, so they choose the walks they read in full from
+  the window's pieces alone, before any detail read, and cannot see a cut that
+  cuts again once its reads prove too large. `inFull: cut.abridged.inFull` reads
+  exactly the walks that cut read in full, so the runs agree with it
 - The options are `haplotypes`, `context`, `contained`, `attachBp`,
-  `stepBudget`, `byteBudget`, `departureByteBudget`, `unabridged`, `missed`,
-  `referenceSample`, `signal` and `budgetNames`
+  `stepBudget`, `byteBudget`, `departureByteBudget`, `unabridged`, `inFull`,
+  `onMissed`, `referenceSample`, `signal` and `budgetNames`
 - `getRunsForRange` has no step budget, node limit or placeholder limit. It
   throws past `byteBudget` or `departureByteBudget` as a cut does
 - A file whose header does not state `revisited:i:0` throws a
