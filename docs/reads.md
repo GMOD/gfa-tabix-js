@@ -1,10 +1,16 @@
 # Large genomic regions and abridged walks
 
-A cut reads every selected haplotype's walk through the region, so the bytes to
-download and the nodes to draw grow with the region's width and the number of
-haplotypes. A cut over one of its limits throws. Where a stretch of the graph is
-too large for any window, the file stores its costliest paths as abridged walks,
-which a cut reads in full where `unabridged` asks and they fit.
+A cut reads every selected haplotype's walk through the region, so the bytes it
+downloads and the nodes it returns grow with the region's width and the number
+of haplotypes. A region can be too large in two ways:
+
+- **The cut is over one of its limits.** The cut throws an error that says how
+  wide a region would fit. [Large genomic regions](#large-genomic-regions) lists
+  the limits
+- **The file abridges some walks in the region.** The cut succeeds, and returns
+  some walks with their length and without their nodes.
+  [Abridged walks](#abridged-walks) covers the `unabridged` option, which
+  chooses the walks to read in full
 
 ## Large genomic regions
 
@@ -38,16 +44,44 @@ which a cut reads in full where `unabridged` asks and they fit.
 
 ## Abridged walks
 
-In a tile over its budget, gfa-to-tabix moves the rows of the costliest paths
-out of the tile into detail records. A satellite array in a pggb graph is the
-usual case.
+gfa-to-tabix stores a walk file in tiles. Where a tile is over its size budget,
+it moves the rows of the costliest paths out of the tile into detail records. A
+satellite array in a pggb graph is the usual case. The paths it moves are the
+file's abridged walks.
 
-- By default a cut returns an abridged piece with its steps on the reference and
-  one placeholder step for each run off the reference. The placeholder has the
-  run's bp and no node
-- `unabridged` names the walks a cut reads from their detail records. A cut that
-  reads every walk it keeps in full returns what a file written without
-  abridging returns, within its budgets
+A cut does one of two things with each abridged walk:
+
+- **The cut reads the walk in full.** It fetches the walk's detail records and
+  returns its steps as it does any other walk's
+- **The cut leaves the walk hollow.** It returns the walk's steps on the
+  reference, and one placeholder step for each run off the reference. A
+  placeholder has the run's length in bp and no node, so a viewer can draw how
+  long the run is and nothing of its sequence. The apps label a hollow walk
+  `length only`
+
+The `unabridged` option chooses the walks to read in full, and `abridged` in the
+result lists the walks left hollow.
+
+```ts
+const cut = await walks.getCutForRange('chr6', start, end, {
+  unabridged: ['HG002'],
+})
+cut.abridged.hollow // the walks left hollow, each with its bp
+cut.abridged.missed // set where HG002 did not fit
+```
+
+| Term          | Meaning                                                                    |
+| ------------- | -------------------------------------------------------------------------- |
+| Abridged walk | A walk the file stores partly in detail records                            |
+| Detail unit   | The part of the file that holds a walk's detail records                    |
+| Read in full  | The cut read the walk's detail records, so it has every step               |
+| Hollow        | The cut did not, so each run off the reference is a placeholder            |
+| Placeholder   | A step that stands for a run off the reference, with its bp and no node    |
+| Missed        | A walk asked for by name or by `true` that the cut left hollow             |
+| Stated steps  | The step count the file gives for an abridged piece, known before any read |
+
+### Placeholders
+
 - `isPlaceholder(id)` identifies a placeholder step. Its node, in `graph.nodes`
   and in the tables' `nodes` with `placeholders` set, has the run's bp as its
   length and the name `walk:start-end`. The name is the same in every cut, and
@@ -55,50 +89,71 @@ usual case.
 - Two placeholders of equal bp may stand for different sequence, and a
   placeholder can stand for nodes of the reference where the reference passes a
   node more than once. Reading the walk in full is the way to tell
+- A cut that reads every walk it keeps in full returns what a file written
+  without abridging returns, within its budgets
 - A fragment's `abridged`, and a departure's, list the pieces the cut did not
   load, each with its `steps` and the `detail` unit that holds it. The tables
   have the step counts as `walks.abridgedSteps` and `departures.abridgedSteps`
 
 ### Which walks a cut reads in full
 
-`unabridged` takes what a spec states, and `null` and `[]` are `"auto"`:
+| `unabridged`             | Reads in full                                     | A walk that does not fit    |
+| ------------------------ | ------------------------------------------------- | --------------------------- |
+| `"auto"` (the default)   | As many walks as fit the budgets                  | Stays hollow                |
+| `["HG002", "HG00097#1"]` | The named walks first, then as many others as fit | Stays hollow, and is missed |
+| `true`                   | Every walk                                        | Stays hollow, and is missed |
+| `false`                  | None                                              |                             |
 
-| `unabridged`             | Reads in full                                                    | A walk that does not fit |
-| ------------------------ | ---------------------------------------------------------------- | ------------------------ |
-| `"auto"` (the default)   | As many walks as fit, fewest stated steps first                  | Stays hollow             |
-| `["HG002", "HG00097#1"]` | The walks under each PanSN prefix, in list order, then as `auto` | Missed, if it is named   |
-| `true`                   | Every walk, fewest stated steps first                            | Missed                   |
-| `false`                  | None                                                             |                          |
+- **`"auto"`** takes the walks with the fewest stated steps first. A hollow walk
+  is never an error under `"auto"`
+- **A list** names walks by PanSN prefix: `HG002` is every walk of the sample,
+  `HG002#1` one haplotype and `HG002#1#chr6` one contig. The cut takes them in
+  the list's order, then fills the room left as `"auto"` does
+- **`true`** reads every walk that fits the cut's own budgets, which can be slow
+  where the budgets are raised
+- **`false`** reads no detail record
+- Leaving the option out, `null` and an empty list all mean `"auto"`
+- A named walk, or one under `true`, that does not fit is missed: the cut
+  reports it in `abridged.missed`, or throws with `onMissed: 'throw'`.
+  [What a cut left hollow](#what-a-cut-left-hollow) has the fields
+- A cut that is over a limit with no walk read in full throws
+  `RegionTooLargeError` whatever `unabridged` is, before it reads a detail unit
 
-- The cut chooses per walk from each abridged piece's walk, stated steps and
-  detail unit before it reads a detail unit. It chooses again for the pieces of
-  tiles it fetches to attach, which it meets only after the window's detail
-  reads, and a walk left hollow at the first stage stays hollow
-- Walks named, and every walk under `true`, come before the others at both
-  stages. Where the second stage would leave a named walk hollow for room the
-  others took at the first, the cut cuts again with fewer of the others
-- A walk counts the steps its pieces state, a piece of a tile the cut draws part
-  of by the share it draws, against the step budget, the read budget of 8 times
-  the step budget, and the byte budget for its detail units. Ties take file
-  order, so the choice is the same every time
-- Walks named, and every walk under `true`, are chosen against the cut's own
-  budgets. The rest are chosen against the cut's budgets where they are finite
-  and against `WALK_BUDGETS` where they are not. A figure's cut, with no budget
-  to pass once it has read them, keeps every walk so chosen, so it can read more
-  in full than the browser preset, which cuts again where its reads prove too
-  large
-- A cut that proves too large once it has read its walks, over a budget or
-  `nodeLimit`, cuts again reading fewer. The walks not named give way first;
-  then the named walks after the first, in the list's order; and the first named
-  walk is left hollow only once it was read with no other. A named walk left
-  hollow leaves the others as they would be without it. After 12 tries that
-  prove too large, the cut cuts once more reading no walk in full. These cuts
-  read their units from the file's [cache](caching.md)
-- A walk whose detail unit cannot be read or fails its checks stays hollow.
-  Under `auto` that never fails a cut; a named walk is then missed. A caller's
-  abort still rejects the cut
-- A cut too large with no walk in full throws `RegionTooLargeError`, before it
-  reads a detail unit, whatever `unabridged` says
+### How a cut chooses
+
+These rules explain why a cut left a walk hollow, and most callers can skip
+them.
+
+- **Budgets.** A walk counts the steps its pieces state against the step budget,
+  the read budget of 8 times the step budget, and the byte budget for its detail
+  units. A piece of a tile the cut draws part of counts by the share drawn. Ties
+  take file order, so the choice is the same every time
+- **Whose budgets.** Walks named, and every walk under `true`, are chosen
+  against the cut's own budgets. The rest are chosen against the cut's budgets
+  where they are finite and against `WALK_BUDGETS` where they are not. A
+  figure's cut has no budget to pass once it has read its walks, so it keeps
+  every walk chosen and can read more in full than the browser preset
+- **Two stages.** The cut chooses before it reads a detail unit, from each
+  abridged piece's walk, stated steps and detail unit. It chooses again for the
+  pieces of tiles it fetches to attach, which it meets after the window's detail
+  reads. A walk left hollow at the first stage stays hollow
+- **Named walks first.** Walks named, and every walk under `true`, come before
+  the others at both stages. Where the second stage would leave a named walk
+  hollow for room the others took at the first, the cut retries with fewer of
+  the others
+- **Retries.** Stated steps can understate what a cut keeps. A cut that is over
+  a budget or `nodeLimit` once it has read its walks retries, reading fewer.
+  These retries read their units from the file's [cache](caching.md)
+  - The walks not named give way first
+  - The named walks after the first give way next, and the cut keeps those
+    earlier in the list first
+  - The first named walk is left hollow once the cut has read it with no other
+    walk and was still too large
+  - A named walk left hollow leaves the others as they would be without it
+  - After 12 retries the cut reads no walk in full
+- **Unreadable detail.** A walk whose detail unit cannot be read or fails its
+  checks stays hollow. Under `"auto"` that never fails a cut, and a named walk
+  is then missed. A caller's abort still rejects the cut
 
 ### What a cut left hollow
 

@@ -1,22 +1,117 @@
 ## [11.0.0](https://github.com/GMOD/gfa-tabix-js/compare/v10.3.0...v11.0.0) (2026-12-05)
 
-### Features
+A walk file stores the longest stretches of some haplotypes apart from the rest,
+as abridged walks. This release changes how a read chooses which abridged walks
+to read in full. A walk it does not read in full is hollow: the result has its
+length and none of its nodes, and a viewer draws it as length only.
+[Abridged walks](docs/reads.md#abridged-walks) has the details.
 
-- **BREAKING** Unabridged chooses per walk which abridged walks a cut reads in full, where auto read every one or none: "auto", the default now and for null, reads as many as fit, fewest stated steps first and ties in file order; a list reads the walks it names first, in its order, then fills as auto does; true reads every walk; false none. The cut chooses from each piece's stated steps and detail unit before it reads one, again for tiles fetched to attach, and cuts again reading fewer where its reads prove too large, leaving hollow a named walk too large on its own and trying the next. A walk whose detail unit cannot be read, read alone after its run fails, stays hollow, which never fails an auto cut. The result's abridged states each hollow walk with its bp, haplotype and whether naming it would read it, the counts of hollow haplotypes and of haplotypes, the walks a list displaced from what auto alone reads, the unread walks with their errors, and missed, the named walks or those under true that stayed hollow, with fitsBp and zoomHelps; missed: 'throw', the figure preset's, throws an UnabridgedMissedError in its place. Counts and runs take unabridged the same way, and runs read walks in full from their detail units and return abridged. The expand option is removed, and abridgedText with it; every string a viewer shows for a hollow walk is an exported function, and readUnabridged reads a flag or URL value. The 10.3.0 changelog gives the cache default as 64 MiB, as the code has it ([b11b0aa](https://github.com/GMOD/gfa-tabix-js/commit/b11b0aa01d965843dd447ab29f86e4ef183a1b32))
-- **BREAKING** A named walk that does not fit leaves every other walk as it would be without it, where its retry cut the fill for every walk: a cut too large once it has read its walks lets the fill give way first, then the named walks after the first, and marks the first too large only once it was read with no other, after which the fill comes back; a lone walk of the fill beside named walks that fit is set aside with the fill's cap kept, so the next of its size takes its place, and after 12 tries the cut cuts once more reading no walk in full. The room a retry leaves is the lesser of what the steps of the walks read in full measure and the old scaled estimate, so a named load of the KIV-2 window costs what auto does, two tries and about 3.5-5 s where it was 6.5-14 s. Named walks, and every walk under true, win over the fill at the tiles fetched to attach as at the window: where the later stage would leave one hollow for room the fill took earlier, the cut tries again with the fill lowered by the shortfall. The second auto cut behind displaced is gone, and with it the doubled cut of an empty list, which is now auto everywhere, readUnabridged included; displacedSince(previous, next) gives the haplotypes an earlier cut read in full that a later one leaves hollow, from the result's new inFull, the walks the cut read in full, which counts and runs take as inFull to read exactly those walks. Each hollow walk and each missed name carries a reason, size or unread, and each missed name the hollow haplotypes it covers; loadable is false for every walk missed or dropped after a read and tests a walk with the walks already named, each likely step counted as many times over as a try too large kept. Advice comes from the missed walks alone, so a name and true advise alike, and says to show fewer haplotypes, never to use a smaller region, where the region that would fit is under MIN_REGION_BP, 1 kb. The option missed is now onMissed; hollowKeyText, hollowHoverText and hollowDetailsTitleText take loadable and the reason; askedForText takes the reason; a walk whose detail could not be read has its own sentence everywhere a too-large one appears, from sequenceUnreadText and unreadErrorText, and the figure preset's UnabridgedMissedError says so, with that error as its cause and the advice's zoomHelps ([8f0f287](https://github.com/GMOD/gfa-tabix-js/commit/8f0f2879750d1a74fee00f9ced196e62969507df))
+### Breaking changes
+
+- `unabridged` defaults to `"auto"`. It was `false`, which reads no abridged
+  walk in full
+- `"auto"` chooses walk by walk and reads as many as fit the budgets, smallest
+  first. In 10.3.0 it read either every abridged walk or none
+- A list of names, such as `unabridged: ['HG002']`, reads those walks first and
+  then as many others as fit. In 10.3.0 a list read those walks alone
+- The `expand` option is removed. Pass the names to `unabridged`
+- The result's `unabridged` boolean is removed. `abridged.hollow` lists the
+  hollow walks, and is empty where every walk was read in full
+- `abridgedText` is removed. `hollowHoverText` and the other functions under
+  [Words for hollow walks](docs/reads.md#words-for-hollow-walks) replace it
+
+### The values of `unabridged`
+
+| Value                  | Reads in full                                     |
+| ---------------------- | ------------------------------------------------- |
+| `"auto"` (the default) | As many abridged walks as fit, smallest first     |
+| `['HG002', 'HG003#1']` | The named walks first, then as many others as fit |
+| `true`                 | Every abridged walk                               |
+| `false`                | None                                              |
+
+- `undefined`, `null` and an empty list mean `"auto"`
+- `getCountsForRange` and `getRunsForRange` take `unabridged` too
+
+### Added
+
+- **`abridged` in the result.** It lists the hollow walks (`hollow`), the
+  walks read in full (`inFull`), the walks whose stored detail
+  could not be read (`unread`), and the walks asked for by name or by `true`
+  that did not fit (`missed`)
+- **`onMissed`.** With `'report'`, the default, a walk that was asked for and
+  did not fit stays hollow and is listed in `abridged.missed`. With
+  `'throw'`, which `CUT_PRESETS.figure` uses, the read throws an
+  `UnabridgedMissedError`
+- **A reason on each hollow walk.** `reason` is `'size'` for a walk that did not
+  fit and `'unread'` for a walk whose detail could not be read. `loadable` says
+  whether asking for the walk by name would read it in full in this region
+- **Advice for a missed walk.** `missed.fitsBp` is about how wide a region would
+  read the walk in full, and `missed.zoomHelps` is false where that region is narrower
+  than `MIN_REGION_BP`, 1 kb. There the advice is to show fewer haplotypes
+- **`inFull` for counts and runs.** Passing a cut's `abridged.inFull` to
+  `getCountsForRange` or `getRunsForRange` reads in full exactly the walks that cut
+  did, so the three results agree. `getRunsForRange` also returns `abridged`
+- **`displacedSince(previous, next)`** returns the haplotypes an earlier cut
+  read in full that a later cut left hollow
+- **`readUnabridged(value)`** turns a command-line flag, URL parameter or config
+  value into a value of `unabridged`
+- **Text functions.** Every string a viewer shows for a hollow walk comes from
+  an exported function, so each app words it the same way
+
+### Changed
+
+- A named walk that does not fit no longer changes which other walks are read in full.
+  The walks that were not named are left hollow first, then the named walks after
+  the first
+- A walk whose detail cannot be read stays hollow. Under `"auto"` this
+  never fails the read
+
+Commits: [b11b0aa](https://github.com/GMOD/gfa-tabix-js/commit/b11b0aa01d965843dd447ab29f86e4ef183a1b32),
+[8f0f287](https://github.com/GMOD/gfa-tabix-js/commit/8f0f2879750d1a74fee00f9ced196e62969507df)
 
 ## [10.3.0](https://github.com/GMOD/gfa-tabix-js/compare/v10.2.0...v10.3.0) (2026-12-05)
 
-### Other Changes
+### Added
 
-- Format with the oxfmt config the GMOD graph repos share: oxfmt 0.81.0, prose wrapped at 80, imports sorted with scripts left as written ([ef3900b](https://github.com/GMOD/gfa-tabix-js/commit/ef3900b0277d13fd4c74fc9edd365af10bb76dab))
-- Release notes from git-cliff, as bandage-core writes them: pnpm version prepends the version's CHANGELOG.md section, which the GitHub release carries in place of GitHub's generated notes. CHANGELOG.md is filled in for every earlier tag, and commits that touch only agent-docs are left out ([735afd0](https://github.com/GMOD/gfa-tabix-js/commit/735afd00d57a8fac86b55388379076e7d9cd1d19))
-- Drop the Unreleased section from CHANGELOG.md, which pnpm version would leave under each new release's section ([4edd977](https://github.com/GMOD/gfa-tabix-js/commit/4edd9774de1d2fdc3f63eb2c5345248205e92b80))
-- A cut takes unabridged, the abridged walks to read in full as a spec states them: true, false, a list of PanSN prefixes, or "auto", which reads every one where the cut keeps to its budgets and cuts again with none where it does not, so no reader tries twice on its own. abridgedText says a walk's bp are not read yet, and loadInFullText words the action that reads one ([3ab9f3e](https://github.com/GMOD/gfa-tabix-js/commit/3ab9f3e87269ae7d931d82c09e9e423d74e5f5e2))
-- Export the Unabridged type ([68b4130](https://github.com/GMOD/gfa-tabix-js/commit/68b4130d7cc9e4caf2cb11039ecec38154c19b23))
-- Unabridged auto reads no detail record where the steps its abridged rows state, with those the cut surely keeps, pass the step budget, in the window's tiles or a tile fetched to attach, and a cut too large before it reads one throws without cutting again unless its own budgets are larger than the browser's. A cut's result says whether unabridged had it read every abridged walk in full, which counts mirror by expand, and unabridged and expand take a readonly list ([3626ea5](https://github.com/GMOD/gfa-tabix-js/commit/3626ea5c352dce668bebc8c0159ed8f79ead28f7))
-- A walk file keeps the compressed bytes of each unit it reads, in a @gmod/shared-read-cache on its WalkContainer, so a second cut of a window, a cut of one beside it and the second cut of unabridged auto fetch the units they lack alone, those that touch still by one range request. Cuts running at once share a unit's read, a cut that aborts rejects alone, and the request stops once every cut waiting on it has aborted. maxCacheBytes (64 MiB), cacheIdleTimeoutMs (3 minutes) and cacheBudget, a SharedBudget, bound what is kept, as @gmod/bam names them, and clearCache drops it. docs/caching.md has the measurements on HPRC files behind the defaults and why the cache holds compressed bytes and not decoded lines or byte ranges. The tests and harness scripts that count a reused reader's reads clear its cache first ([5d28201](https://github.com/GMOD/gfa-tabix-js/commit/5d28201722ab12f525848c693dd45811455c6183))
-- Unabridged auto reads in full the windows its stated steps overstated, and no more than its byte budget of detail units before it gives up. Its first try counts a tile the cut draws part of by the share drawn, the tile's own rows with its abridged rows' stated steps, where it counted every abridged row whole: on the HPRC v2.1 MC graph chr6:32,630,000-32,640,000 stated 5.59 M steps against a budget of 4 M and keeps 1.37 M in full, which auto now reads. It reads no detail unit where those it would read are over the byte budget or hold over 8 times the step budget, so a 5 kb window on a pggb chrY satellite, which is likely to keep 2.8 M steps and needs 14.6 MB of detail units, stays abridged. A detail unit that cannot be read or fails its checks has auto cut with none in full, and the caller's abort still rejects ([28c5659](https://github.com/GMOD/gfa-tabix-js/commit/28c565930fcb7f30b2cf5232d698dca0a8bbaac5))
+- **A read cache.** A `WalkFile` keeps the compressed bytes of each unit it
+  reads, so a second read of a region, or a read of the region beside it,
+  fetches the units it lacks.
+  ([5d28201](https://github.com/GMOD/gfa-tabix-js/commit/5d28201722ab12f525848c693dd45811455c6183))
+  - `maxCacheBytes` (64 MiB), `cacheIdleTimeoutMs` (3 minutes) and
+    `cacheBudget` bound the cache, and `clearCache()` empties it
+  - Reads running at once share a unit's request, and the request stops once
+    every read waiting on it has aborted
+  - [docs/caching.md](docs/caching.md) has the measurements behind the defaults
+- **The `unabridged` option,** which chooses the abridged walks to read in full: `true`, `false`, a list of PanSN prefixes, or `"auto"`.
+  ([3ab9f3e](https://github.com/GMOD/gfa-tabix-js/commit/3ab9f3e87269ae7d931d82c09e9e423d74e5f5e2),
+  [68b4130](https://github.com/GMOD/gfa-tabix-js/commit/68b4130d7cc9e4caf2cb11039ecec38154c19b23))
+  - `"auto"` reads every abridged walk where the read stays within its budgets,
+    and none where it does not
+  - The result's `unabridged` says whether every abridged walk was read in full
+  - The `Unabridged` type is exported
+- `abridgedText` and `loadInFullText` word a walk that is not read in full and
+  the action that reads it
+
+### Changed
+
+- `"auto"` skips the detail read where the file's stated step counts already
+  show the region is over budget.
+  ([3626ea5](https://github.com/GMOD/gfa-tabix-js/commit/3626ea5c352dce668bebc8c0159ed8f79ead28f7))
+- `"auto"` counts a tile the read draws part of by the share drawn, so it reads in full
+  regions it used to leave abridged, such as chr6:32,630,000-32,640,000 of the HPRC
+  v2.1 MC graph.
+  ([28c5659](https://github.com/GMOD/gfa-tabix-js/commit/28c565930fcb7f30b2cf5232d698dca0a8bbaac5))
+- `"auto"` reads at most its byte budget of detail units, and a detail unit
+  that cannot be read leaves every walk abridged
+- `unabridged` and `expand` take a readonly list
+
+### Chores
+
+- The code is formatted with the oxfmt config the GMOD graph repos share.
+  ([ef3900b](https://github.com/GMOD/gfa-tabix-js/commit/ef3900b0277d13fd4c74fc9edd365af10bb76dab))
+- git-cliff writes the release notes into CHANGELOG.md during `pnpm version`.
+  ([735afd0](https://github.com/GMOD/gfa-tabix-js/commit/735afd00d57a8fac86b55388379076e7d9cd1d19),
+  [4edd977](https://github.com/GMOD/gfa-tabix-js/commit/4edd9774de1d2fdc3f63eb2c5345248205e92b80))
 
 ## [10.2.0](https://github.com/GMOD/gfa-tabix-js/compare/v10.1.0...v10.2.0) (2026-11-30)
 

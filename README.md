@@ -39,11 +39,28 @@ const { tables } = await walks.getGraphForRange(
   `chr6:160,614,798-160,647,758` is `160_614_797, 160_647_758`
 - `gfa-to-tabix --walks` writes the walk file, `<prefix>.<sample>.walks.gz`, and
   its directory
-- Where haplotypes carry long extra sequence, such as the KIV-2 repeat array in
-  this range, the file stores those stretches apart. A read takes as many
-  haplotypes in full as fit its budgets, `unabridged` names the ones to read
-  first, and `abridged` in the result says which stayed hollow, with only their
-  length; see [Large genomic regions](docs/reads.md)
+
+## Large regions
+
+A read throws a `RegionTooLargeError` where the range is over its budgets, and
+the error's `fitsBp` is about how wide a range would fit.
+
+Some haplotypes have long extra sequence, such as the KIV-2 repeat array in the
+range above, and the file stores those stretches apart from the rest. By default
+a read returns as many of those haplotypes in full as fit its budgets, and
+returns the others with the length of each stretch and without its nodes.
+
+```ts
+const { tables, abridged } = await walks.getGraphForRange('chr6', start, end, {
+  unabridged: ['HG00097'],
+})
+```
+
+- `unabridged` lists the haplotypes to read in full first
+- `abridged.hollow` in the result lists the haplotypes returned with lengths
+  alone
+- [Large genomic regions and abridged walks](docs/reads.md) has the limits and
+  the other values of `unabridged`
 
 ## The GFA tabix file
 
