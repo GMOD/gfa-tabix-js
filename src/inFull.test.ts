@@ -121,14 +121,45 @@ test('a value that is no unabridged is refused: only with no list, an object wit
   }
 })
 
-test('loadable tests a hollow walk with the walks already named, not alone', () => {
+test('a walk is crowded only where another was read in full beside it', () => {
+  const pieces = [piece('X#1#c', 4), piece('S#1#c', 4)]
+  const hollow = [{ name: 'X#1#c', bp: 5, fragmentBp: 5 }]
+  const names = ['X#1#c', 'S#1#c']
+  const statusAfter = (asked: InFullOptions['asked']) => {
+    const tries = new InFullTries()
+    tries.fill = 5
+    const first = choiceOf(asked, 100, tries)
+    first.choose(pieces)
+    first.overflowed({ over: 1.1 })
+    const next = choiceOf(asked, 100, tries)
+    next.choose(pieces)
+    return hollowWalks(next.result(hollow, names, region))[0]?.status
+  }
+  expect(statusAfter('auto')).toBe('tooLarge')
+  expect(statusAfter(['S'])).toBe('crowded')
+  const spent = new InFullTries()
+  spent.count = 12
+  const none = choiceOf('all', 100, spent)
+  expect([...none.choose(pieces)]).toEqual([])
+  expect(
+    hollowWalks(
+      none.result(
+        [...hollow, { name: 'S#1#c', bp: 5, fragmentBp: 5 }],
+        names,
+        region,
+      ),
+    ).map(walk => walk.status),
+  ).toEqual(['tooLarge', 'tooLarge'])
+})
+
+test('loadable tests a hollow walk with the walks already named, and crowded with none', () => {
   const pieces = [piece('A#1#c', 6), piece('B#1#c', 6)]
   const hollow = [{ name: 'B#1#c', bp: 10, fragmentBp: 10 }]
   const names = ['A#1#c', 'B#1#c']
   const named = choiceOf(['A'], 10)
   expect([...named.choose(pieces)]).toEqual(['A#1#c'])
   expect(hollowWalks(named.result(hollow, names, region))[0]?.status).toBe(
-    'tooLarge',
+    'crowded',
   )
   const auto = choiceOf('auto', 10)
   expect([...auto.choose(pieces)]).toEqual(['A#1#c'])
@@ -286,7 +317,7 @@ test('unmatched lists the names that match no walk of the read, not one that mat
   expect(unmatchedOf(sameAs(['A#1#c']))).toEqual([])
 })
 
-test('a cap on the steps read in full leaves the fill the walk that does not fit, and is a named walk too large where the list names it', () => {
+test('a cap on the steps read in full leaves the fill the walk that does not fit, and crowds out a named walk where the list names it', () => {
   const pieces = [piece('A#1#c', 6), piece('B#1#c', 6)]
   expect([...choiceOf('auto', 1000, undefined, 10).choose(pieces)]).toEqual([
     'A#1#c',
@@ -306,7 +337,7 @@ test('a cap on the steps read in full leaves the fill the walk that does not fit
       name: 'B#1#c',
       haplotype: 'B#1',
       bp: 5,
-      status: 'tooLarge',
+      status: 'crowded',
       requestedAs: 'B',
     },
   ])
@@ -351,6 +382,34 @@ const adviceAfter = (overflow: Overflow, inFullSteps?: number) => {
     region,
   ).advice
 }
+
+test('a walk a try placed in full is crowded only where those placed steps fit the window alone', () => {
+  const statusPlaced = (stepsPerBin: number) => {
+    const tries = new InFullTries()
+    const pieces = [piece('A#1#c', 6), piece('B#1#c', 6)]
+    const first = choiceOf(['A', 'B'], 12, tries)
+    expect([...first.choose(pieces)]).toEqual(['A#1#c', 'B#1#c'])
+    first.overflowed({
+      over: 2,
+      kept: 24,
+      placed: new Map([
+        ['A#1#c', { outside: 0, bins: new Uint32Array(512) }],
+        ['B#1#c', { outside: 0, bins: new Uint32Array(512).fill(stepsPerBin) }],
+      ]),
+    })
+    const next = choiceOf(['A', 'B'], 12, tries)
+    expect([...next.choose(pieces)]).toEqual(['A#1#c'])
+    return hollowWalks(
+      next.result(
+        [{ name: 'B#1#c', bp: 5, fragmentBp: 5 }],
+        ['A#1#c', 'B#1#c'],
+        region,
+      ),
+    )[0]?.status
+  }
+  expect(statusPlaced(0)).toBe('crowded')
+  expect(statusPlaced(1)).toBe('tooLarge')
+})
 
 test('the nodes and node limit of a try over its node limit narrow the advice for a walk it then misses', () => {
   const without = adviceAfter({ over: 2, kept: 12 })

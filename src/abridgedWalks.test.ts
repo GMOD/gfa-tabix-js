@@ -15,19 +15,22 @@ import { InFullChoice } from './inFull.ts'
 import { HollowWalkFile, readsOf, unitsRead } from './testing.ts'
 import {
   ALWAYS_IN_FULL_TEXT,
-  HOLLOW_DETAILS_BODY_TEXT,
   LENGTH_ONLY_HEADER_TEXT,
   LENGTH_ONLY_TEXT,
   ONE_WIDTH_NOTE_TEXT,
+  CROWDED_ADVICE_TEXT,
   askedForText,
+  crowdedHereText,
   bpReadout,
   docsFirstMentionText,
   hollowCountText,
+  hollowDetailsBodyText,
   hollowDetailsTitleText,
   hollowHoverActionText,
   hollowHoverText,
   hollowKeyText,
   hollowMarkText,
+  hollowTotalText,
   hollowMessageText,
   hollowNoteText,
   loadAllInFullText,
@@ -93,7 +96,9 @@ const missedNames = (abridged: AbridgedCut) =>
       haplotypes: [...new Set(walks.map(walk => walk.haplotype))],
       status: walks.every(walk => walk.status === 'failed')
         ? 'failed'
-        : 'tooLarge',
+        : walks.every(walk => walk.status === 'crowded')
+          ? 'crowded'
+          : 'tooLarge',
     }),
   )
 
@@ -436,7 +441,7 @@ test('displacedSince names the haplotypes an earlier cut read in full that a lat
 // over 0-30 with a step budget of 56, S fits beside every walk but Y, and Y
 // fits with none: naming Y after S leaves Y hollow and every other walk as
 // naming S alone does
-test('a named walk that does not fit leaves every other walk as it would be without it', async () => {
+test('a named walk that does not fit beside the one named before it leaves every other walk as it would be without it, and is crowded out', async () => {
   const alone = await hollowOf({ unabridged: ['S'], stepBudget: 56 })
   const both = await hollowOf({ unabridged: ['S', 'Y'], stepBudget: 56 })
   expect(hollowWalks(alone).map(walk => walk.name)).toEqual(['Y#1#c'])
@@ -445,14 +450,21 @@ test('a named walk that does not fit leaves every other walk as it would be with
       name: 'Y#1#c',
       bp: 40,
       haplotype: 'Y#1',
-      status: 'tooLarge',
+      status: 'crowded',
       requestedAs: 'Y',
     },
   ])
   expect(fullOf(both)).toEqual(fullOf(alone))
   expect(missedNames(both)).toEqual([
-    { name: 'Y', haplotypes: ['Y#1'], status: 'tooLarge' },
+    { name: 'Y', haplotypes: ['Y#1'], status: 'crowded' },
   ])
+  expect(both.advice).toBeUndefined()
+  expect(missedText(both, 'plugin')).toBe(
+    'Y stays length only to make room for the haplotypes read in full. Read fewer haplotypes in full to read it.',
+  )
+  expect(missedErrorText(both)).toBe(
+    'Y stays length only to make room for the haplotypes read in full. Read fewer haplotypes in full.',
+  )
 })
 
 test('loadable is false for every walk missed', async () => {
@@ -505,22 +517,24 @@ test('a walk a list names that does not fit leaves room for the next it names', 
   expect(missedNames(abridged).map(name => name.name)).toEqual(['Y'])
 })
 
-test('unabridged true reads every walk for certain and reports each haplotype that does not fit', async () => {
+test('unabridged true reads every walk for certain and reports each haplotype that does not fit, crowded out where it would fit alone', async () => {
   const abridged = await hollowOf({ unabridged: 'all', stepBudget: 56 })
   expect(hollowWalks(abridged).map(walk => walk.name)).toEqual(['Y#1#c'])
   expect(missedNames(abridged)).toEqual([
-    { name: 'Y#1', haplotypes: ['Y#1'], status: 'tooLarge' },
+    { name: 'Y#1', haplotypes: ['Y#1'], status: 'crowded' },
   ])
   expect(abridged.requested).toBe('all')
-  expect(abridged.advice).toEqual({ fitsBp: 30, zoomHelps: false })
+  expect(abridged.advice).toBeUndefined()
   expect(missedText(abridged, 'pantubemap')).toBe(
-    'Not every haplotype can be read in full here: 1 of 8 stay length only. No smaller region would fit.',
+    'Not every haplotype can be read in full here: 1 of 8 stay length only. Read fewer haplotypes in full to read it.',
   )
   expect(
     missedWalks(await hollowOf({ unabridged: 'all', stepBudget: 62 })),
   ).toEqual([])
-  expect(missedWalks(abridged).map(walk => walk.status)).toEqual(['tooLarge'])
-  expect(missedErrorText(abridged)).toContain('Show fewer haplotypes.')
+  expect(missedErrorText(abridged)).toContain('Read fewer haplotypes in full.')
+  const limited = await hollowOf({ unabridged: 'all', nodeLimit: 7 })
+  expect(missedWalks(limited).map(walk => walk.status)).toContain('tooLarge')
+  expect(missedErrorText(limited)).toContain('Show fewer haplotypes.')
 })
 
 test('a cut says what unabridged asked for: all, the names of a list or only, and none under auto, none and a replay', async () => {
@@ -557,13 +571,16 @@ test('a cut lists as unmatched the names that match no walk of the read, not one
   }
 })
 
-test('unmatchedText says which names match no haplotype and how to name one, from a walk of the read', async () => {
+test('unmatchedText says which names match no haplotype and how to name one, from the first walk of the read by name', async () => {
   const two = await hollowOf({ unabridged: { only: ['Nope', 'Y#2', 'S'] } })
   expect(unmatchedText(two)).toBe(
-    'No haplotype here matches Nope or Y#2. Name a sample, such as Y, a haplotype, such as Y#1, or a sequence, such as Y#1#c.',
+    'No haplotype here matches Nope or Y#2. Name a sample, such as S, a haplotype, such as S#1, or a sequence, such as S#1#c.',
   )
   expect(unmatchedText(two, 'print', 'c:1-30')).toBe(
-    'No haplotype over c:1-30 matches "Nope" or "Y#2" in unabridged: name each by sample ("Y"), haplotype ("Y#1") or sequence ("Y#1#c")',
+    'No haplotype over c:1-30 matches "Nope" or "Y#2" in unabridged: name each by sample ("S"), haplotype ("S#1") or sequence ("S#1#c")',
+  )
+  expect(unmatchedText({ ...two, walks: two.walks.toReversed() })).toBe(
+    unmatchedText(two),
   )
   expect(unmatchedText(await hollowOf({ unabridged: ['S'] }))).toBeUndefined()
   expect(unmatchedText({ unmatched: ['A', 'B', 'C', 'D'], walks: [] })).toBe(
@@ -661,10 +678,14 @@ test('a walk a try read alone and found too large is advised a narrower window, 
   }
   const named = await missedOf(['X'])
   const all = await missedOf('all')
-  expect(missedNames(named).map(name => name.haplotypes)).toEqual([['X#1']])
-  expect(missedNames(all).map(name => name.haplotypes)).toEqual([['X#1']])
+  expect(missedNames(named)).toEqual([
+    { name: 'X', haplotypes: ['X#1'], status: 'tooLarge' },
+  ])
+  expect(missedNames(all)).toEqual([
+    { name: 'X#1', haplotypes: ['X#1'], status: 'crowded' },
+  ])
   expect(named.advice?.fitsBp).toBeLessThan(window.end - window.start)
-  expect(all.advice?.fitsBp).toBe(window.end - window.start)
+  expect(all.advice).toBeUndefined()
 })
 
 test('a window as wide as the advice, about the middle of the one that missed the walk, reads it', async () => {
@@ -1096,12 +1117,36 @@ test('readUnabridged takes a lone auto, all, none, true or false in any case, an
   expect(readUnabridged(['true', ' NA12878 ', ''])).toEqual(['true', 'NA12878'])
 })
 
+test('a list says which names it missed for their size and which only for room, each with its own advice', () => {
+  const walk = (name: string, status: 'tooLarge' | 'crowded') => ({
+    name: `${name}#1#c`,
+    haplotype: `${name}#1`,
+    bp: 10,
+    fragmentBp: 10,
+    status,
+    requestedAs: name,
+  })
+  const abridged = {
+    walks: [walk('A', 'tooLarge'), walk('B', 'crowded'), walk('C', 'crowded')],
+    haplotypes: 5,
+    requested: ['A', 'B', 'C'],
+    advice: { fitsBp: 12_345, zoomHelps: true },
+  }
+  expect(missedText(abridged, 'plugin')).toBe(
+    'A is too large to read in full here, so it stays length only. Zoom in to about 12 kb to read it. B and C stay length only to make room for the haplotypes read in full. Read fewer haplotypes in full to read them.',
+  )
+  expect(missedErrorText(abridged)).toBe(
+    'A is too large to read in full here, so it stays length only. Use a smaller region. B and C stay length only to make room for the haplotypes read in full. Read fewer haplotypes in full.',
+  )
+  expect(missedText({ ...abridged, requested: 'all' }, 'plugin')).toBe(
+    'Not every haplotype can be read in full here: 3 of 5 stay length only. Zoom in to about 12 kb to read the one too large here.',
+  )
+})
+
 test('advice keeps to a node limit that a try of the read was over', async () => {
-  const free = await hollowOf({ unabridged: 'all', stepBudget: 56 })
   const limited = await hollowOf({ unabridged: 'all', nodeLimit: 7 })
   expect(missedWalks(limited).length).toBeGreaterThan(0)
   expect(limited.advice?.fitsBp).toBeLessThan(OWN_ENDS.end - OWN_ENDS.start)
-  expect(free.advice?.fitsBp).toBe(OWN_ENDS.end - OWN_ENDS.start)
 })
 
 test('a name that matches the reference alone is not unmatched, and a cap that is not a number is no cap', async () => {
@@ -1117,7 +1162,7 @@ test('a name that matches the reference alone is not unmatched, and a cap that i
 })
 
 test('a hover in print says not read, with no action to offer', () => {
-  for (const status of ['loadable', 'tooLarge', 'failed'] as const) {
+  for (const status of ['loadable', 'crowded', 'tooLarge', 'failed'] as const) {
     expect(hollowHoverText('IAI39#1', 11, status, 'print')).toBe(
       'IAI39#1: 11 bp here, not read',
     )
@@ -1201,6 +1246,9 @@ test('the key, mark, hover and details strings', () => {
   expect(hollowHoverText('IAI39#1', 11, 'failed')).toBe(
     'IAI39#1: 11 bp here, sequence could not be read',
   )
+  expect(hollowHoverText('IAI39#1', 11, 'crowded')).toBe(
+    'IAI39#1: 11 bp here, not read, to make room for the others',
+  )
   expect(hollowHoverActionText('IAI39#1', 'panbandage')).toBe(
     'Click for details and Load IAI39#1 in full',
   )
@@ -1216,9 +1264,43 @@ test('the key, mark, hover and details strings', () => {
   expect(hollowDetailsTitleText('IAI39#1', 1500, 'failed')).toBe(
     'IAI39#1: 1.5 kb could not be read',
   )
-  expect(HOLLOW_DETAILS_BODY_TEXT).toBe(
+  expect(hollowDetailsTitleText('IAI39#1', 1500, 'crowded')).toBe(
+    'IAI39#1: 1.5 kb not read, to make room for the others',
+  )
+  expect(hollowDetailsBodyText('loadable')).toBe(
     'Only the length of this stretch was read, to keep the region quick to open.',
   )
+  expect(hollowDetailsBodyText('crowded')).toBe(
+    'Only the length of this stretch was read, to make room for the haplotypes read in full. Read alone, this haplotype would likely fit here.',
+  )
+  expect(hollowDetailsBodyText('tooLarge')).toBe(
+    'Only the length of this stretch was read: it is too large to read in this region.',
+  )
+  expect(hollowDetailsBodyText('failed')).toBe(
+    'Only the length of this stretch is drawn: its sequence could not be read.',
+  )
+})
+
+test("a haplotype's total says it is over the region, where a stretch's text gives one stretch", () => {
+  expect(hollowTotalText(105_814, 'loadable')).toBe(
+    '106 kb not read yet across the region',
+  )
+  expect(hollowTotalText(105_814, 'crowded')).toBe(
+    '106 kb not read across the region, to make room for the others',
+  )
+  expect(hollowTotalText(105_814, 'tooLarge')).toBe(
+    '106 kb not read across the region: too large to read here',
+  )
+  expect(hollowTotalText(105_814, 'failed')).toBe(
+    '106 kb not read across the region: its sequence could not be read',
+  )
+  expect(hollowTotalText(105_814, 'loadable', 'print')).toBe(
+    '106 kb not read across the region',
+  )
+  expect(crowdedHereText('IAI39#1')).toBe(
+    'IAI39#1 was not read here, to make room for the others',
+  )
+  expect(CROWDED_ADVICE_TEXT).toBe('Read fewer haplotypes in full to read it.')
 })
 
 test('bpReadout reads bp, kb and Mb', () => {
@@ -1253,6 +1335,9 @@ test('the action and asked-for list strings', () => {
   expect(askedForText('IAI39#1')).toBe('IAI39#1')
   expect(askedForText('IAI39#1', 'tooLarge')).toBe('IAI39#1 (too large here)')
   expect(askedForText('IAI39#1', 'failed')).toBe('IAI39#1 (could not be read)')
+  expect(askedForText('IAI39#1', 'crowded')).toBe(
+    'IAI39#1 (no room beside the others)',
+  )
   expect(removeAskedText('IAI39#1')).toBe('Show IAI39#1 as length only again')
 })
 

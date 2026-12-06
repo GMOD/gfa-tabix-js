@@ -75,7 +75,7 @@ const { tables, abridged } = await walks.getGraphForRange('chr6', start, end, {
 - `unabridged` lists the haplotypes to read in full first
 - `abridged.walks` in the result lists each abridged walk with a `status`
 - The status is `'full'` for a walk read in full. For a walk returned with
-  lengths alone it is `'loadable'`, `'tooLarge'` or `'failed'`
+  lengths alone it is `'loadable'`, `'crowded'`, `'tooLarge'` or `'failed'`
 - [Large genomic regions and abridged walks](docs/reads.md) has the limits and
   the other values of `unabridged`
 

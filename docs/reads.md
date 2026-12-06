@@ -211,6 +211,7 @@ that are hollow, `fragmentBp`, those of them on the walk's fragments, and a
 | ------------ | ------------------------------------------------------------------------------- |
 | `'full'`     | The read has every step, and `bp` is 0                                          |
 | `'loadable'` | Hollow, and naming its haplotype in `unabridged` is likely to read it here      |
+| `'crowded'`  | Hollow, to make room for the walks read in full; read alone, it likely fits     |
 | `'tooLarge'` | Hollow, to keep the read within its budgets                                     |
 | `'failed'`   | Hollow, because its detail unit could not be read; `error` has the read's error |
 
@@ -232,17 +233,28 @@ missedWalks(cut.abridged) // the walks of HG002 that stayed hollow
   of the fragments alone, such as a tube map, cannot place them, and counts the
   walks with `fragmentBp` above 0. A runs read has every hollow bp on its runs
 - A `'tooLarge'` walk has `advice` of its own, asked for or not: how wide a
-  region would read that walk alone, and whether a narrower region helps
+  region would read that walk alone, and whether a narrower region helps. A
+  `'crowded'` walk has none, since read alone it likely fits the region
 - `hollowWalks(abridged)` is the entries with hollow bp, and
   `missedWalks(abridged)` those of them that were asked for. A walk whose detail
   could not be read and that has no hollow bp in the read is in `walks` as
   `'failed'` with `bp` 0, for its error
 - `hollowByHaplotype(abridged)` sums the hollow walks by haplotype, for a list
   with one row a haplotype. A haplotype is `'failed'` where every hollow walk of
-  it is, `'loadable'` where every one is, and `'tooLarge'` otherwise
+  it is, `'loadable'` where every one is, `'crowded'` where one is and none is
+  `'tooLarge'`, and `'tooLarge'` otherwise
 - `'loadable'` is an estimate, made before the reads, that the walks of the
   haplotype fit the budgets beside the named walks the read took. A walk that
   was asked for and stayed hollow is never `'loadable'`
+- `'crowded'` is the same estimate with no other walk in full, made only where
+  the read took another walk in full. Under `"all"`, or for a list that names
+  more than fit, a walk that likely fits the region alone stays hollow for the
+  room the walks read before it took, and is `'crowded'`. So is a walk under
+  `"auto"` that likely fits alone but not beside the named walks
+- A walk that a try of the read took alone and found too large is `'tooLarge'`.
+  So is every hollow walk of a read that took none in full. Where a try placed
+  the walk in full, it is `'crowded'` only if the advice from where that try
+  kept its steps fits the region
 - `advice.fitsBp` is about how wide a region reads the walks asked for that are
   too large, with no other walk in full. The region is centred on the middle of
   the read's, as a viewer zooms
@@ -254,8 +266,8 @@ missedWalks(cut.abridged) // the walks of HG002 that stayed hollow
   limit, from the nodes that try kept for each step
 - `advice.zoomHelps` is false where the region already fits, or where the region
   that would fit is narrower than `MIN_REGION_BP`, 1 kb. There the advice is to
-  show fewer haplotypes. Under `"all"` a walk can fit the region alone and stay
-  hollow for the room the other walks took, which is the same advice
+  show fewer haplotypes. `abridged.advice` counts the `'tooLarge'` walks asked
+  for, not the `'crowded'` ones
 - `displacedSince(previous, next)` gives the haplotypes the `previous` read read
   in full that `next` leaves hollow, such as those a load pushed out. An app
   keeps the `abridged` of the cut it drew and passes it here
@@ -277,10 +289,12 @@ if (missed.length > 0) {
 
 - `missedWalks` is empty under `"auto"`, which asks for no walk by name
 - A missed walk with `'tooLarge'` comes with `abridged.advice`. One with
-  `'failed'` has the read's error as `error`, and a narrower region does not
-  help it
-- `missedErrorText(abridged)` is one sentence that names the walks and, where
-  one is too large, says to use a smaller region or to show fewer haplotypes
+  `'crowded'` likely fits alone, so reading fewer haplotypes in full is likely
+  to read it. One with `'failed'` has the read's error as `error`, and a
+  narrower region does not help it
+- `missedErrorText(abridged)` names the walks and, where one is too large, says
+  to use a smaller region or to show fewer haplotypes, and where one was crowded
+  out, to read fewer haplotypes in full
 
 ### Counts and runs of a cut's region
 
@@ -317,6 +331,7 @@ such as `11 bp` or `106 kb`.
 | Function                                      | Text                                                                          |
 | --------------------------------------------- | ----------------------------------------------------------------------------- |
 | `hollowKeyText('app', 'loadable')`            | `length only: sequence not read yet`                                          |
+| `hollowKeyText('app', 'crowded')`             | `length only: not read, to make room for the others`                          |
 | `hollowKeyText('app', 'tooLarge')`            | `length only: too large to read here`                                         |
 | `hollowKeyText('app', 'failed')`              | `length only: sequence could not be read`                                     |
 | `hollowKeyText('print', 'tooLarge')`          | `length only: sequence not read`                                              |
@@ -328,11 +343,14 @@ such as `11 bp` or `106 kb`.
 | `hollowHoverText(label, bp, status, 'print')` | `IAI39#1: 11 bp here, not read`                                               |
 | `hollowHoverActionText(label, app)`           | `Click for details and Load IAI39#1 in full`                                  |
 | `hollowDetailsTitleText(label, bp, status)`   | `IAI39#1: 11 bp not read yet`                                                 |
-| `HOLLOW_DETAILS_BODY_TEXT`                    | `Only the length of this stretch was read, to keep the region quick to open.` |
+| `hollowDetailsBodyText(status)`               | `Only the length of this stretch was read, to keep the region quick to open.` |
+| `hollowTotalText(bp, status)`                 | `106 kb not read yet across the region`, a haplotype's total                  |
 | `loadInFullText(label)`                       | `Load IAI39#1 in full`                                                        |
 | `loadAllInFullText(n)`                        | `Load all 4 in full`                                                          |
 | `loadingText(label)`                          | `Loading IAI39#1…`                                                            |
 | `tooLargeHereText(label)`                     | `IAI39#1 is too large to read here`                                           |
+| `crowdedHereText(label)`                      | `IAI39#1 was not read here, to make room for the others`                      |
+| `CROWDED_ADVICE_TEXT`                         | `Read fewer haplotypes in full to read it.`                                   |
 | `tooLargeAdviceText(advice, app)`             | `Zoom in to about 12 kb to read it.`                                          |
 | `regionTooLargeText(advice, app)`             | `Open a region of about 12 kb or smaller to see the graph.`                   |
 | `sequenceUnreadText(label)`                   | `IAI39#1's sequence could not be read`                                        |
@@ -340,6 +358,7 @@ such as `11 bp` or `106 kb`.
 | `loadedInFullText(label, displaced)`          | `Loaded IAI39#1 in full. To make room, 1 other haplotype is length only now`  |
 | `LENGTH_ONLY_HEADER_TEXT`, `notReadYetText`   | `Length only`, `11 bp not read yet`                                           |
 | `ALWAYS_IN_FULL_TEXT`, `askedForText`         | `Always read in full:`, `IAI39#1 (too large here)`, `(could not be read)`     |
+| `askedForText(label, 'crowded')`              | `IAI39#1 (no room beside the others)`                                         |
 | `removeAskedText(label)`                      | `Show IAI39#1 as length only again`                                           |
 | `ALL_ASKED_TEXT`, `REMOVE_ALL_ASKED_TEXT`     | `every haplotype`, `Read as many haplotypes in full as fit`                   |
 | `missedText(abridged, app, label)`            | `IAI39#1 is too large to read in full here, so it stays length only. …`       |
@@ -350,6 +369,12 @@ such as `11 bp` or `106 kb`.
 | `hollowNoteText(abridged, label)`             | The CLI note, with no "yet"                                                   |
 | `docsFirstMentionText(label)`                 | The first mention in an app's docs                                            |
 
+- A function that takes a `status` words each status its own way. Pass the
+  walk's or the haplotype's status, so a walk crowded out or too large is not
+  described as one left hollow to keep the region quick
+- A stretch's hover and title give that stretch's bp. `hollowTotalText` gives a
+  haplotype's bp summed over its stretches in the region, for a list or a menu,
+  and says so
 - `tooLargeAdviceText` takes a walk's `advice`, and `regionTooLargeText` the
   `fitsBp` and `zoomHelps` of a `RegionTooLargeError`. Both word the advice by
   app as `missedText` does

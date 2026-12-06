@@ -40,11 +40,12 @@ export interface HollowStretch {
 /**
  * What a read did with an abridged walk: 'full', it read every step;
  * 'loadable', it left the walk hollow and naming its haplotype in
- * `unabridged` is likely to read it here; 'tooLarge', it left the walk
- * hollow to keep within its budgets; 'failed', the walk's detail could not
- * be read.
+ * `unabridged` is likely to read it here; 'crowded', it left the walk
+ * hollow to make room for the walks it read in full, and read alone the walk
+ * likely fits the region; 'tooLarge', it left the walk hollow to keep within
+ * its budgets; 'failed', the walk's detail could not be read.
  */
-export type WalkStatus = 'full' | 'loadable' | 'tooLarge' | 'failed'
+export type WalkStatus = 'full' | 'loadable' | 'crowded' | 'tooLarge' | 'failed'
 
 export type HollowStatus = Exclude<WalkStatus, 'full'>
 
@@ -142,7 +143,9 @@ const statusOf = (statuses: HollowStatus[]): HollowStatus =>
     ? 'failed'
     : statuses.every(status => status === 'loadable')
       ? 'loadable'
-      : 'tooLarge'
+      : statuses.includes('crowded') && !statuses.includes('tooLarge')
+        ? 'crowded'
+        : 'tooLarge'
 
 // The hollow walks summed by haplotype, for a list with one row a haplotype
 export function hollowByHaplotype(abridged: Walks) {

@@ -783,23 +783,30 @@ export class InFullChoice {
         : panSNHaplotypeOrSample(name)
   }
 
-  private loadable(haplotype: string, missed: ReadonlySet<string>) {
+  private loadable(
+    haplotype: string,
+    missed: ReadonlySet<string>,
+    alone: boolean,
+  ) {
     const walks = [...this.walks.values()].filter(
       walk => panSNHaplotypeOrSample(walk.name) === haplotype,
     )
     const pieces = walks.flatMap(walk => walk.pieces)
-    const named = this.named
-      .filter(walk => this.readWhole(walk) && !walks.includes(walk))
-      .flatMap(walk => walk.pieces)
+    const named = alone
+      ? []
+      : this.named
+          .filter(walk => this.readWhole(walk) && !walks.includes(walk))
+          .flatMap(walk => walk.pieces)
     const together = [...named, ...pieces]
     const need = () => this.need(together, this.drawn)
+    const besideNamed = alone && this.named.some(other => this.readWhole(other))
     return (
       walks.every(
         walk =>
-          !missed.has(walk.name) &&
           !this.tries.unread.has(walk.name) &&
           !this.tries.tooLarge.has(walk.name) &&
-          !this.tries.crowded.has(walk.name),
+          (alone || !missed.has(walk.name)) &&
+          (besideNamed || !this.tries.crowded.has(walk.name)),
       ) &&
       pieces.length > 0 &&
       pieces.every(piece => piece.detail !== undefined) &&
@@ -940,22 +947,34 @@ export class InFullChoice {
         .map(walk => walk.name)
         .filter(name => this.requestedAs(name) !== undefined),
     )
-    const loadable = new Map(
-      haplotypesOf(hollowNames).map(haplotype => [
-        haplotype,
-        this.loadable(haplotype, missed),
-      ]),
-    )
+    const fits = (alone: boolean) =>
+      new Map(
+        haplotypesOf(hollowNames).map(haplotype => [
+          haplotype,
+          this.loadable(haplotype, missed, alone),
+        ]),
+      )
+    const loadable = fits(false)
+    const fitsAlone = fits(true)
+    const alone = (name: string) => {
+      const walk = this.walks.get(name)
+      return walk ? [walk] : []
+    }
+    const others = !this.tries.none && read.some(walk => this.readWhole(walk))
+    const placedFits = (name: string) =>
+      !this.tries.inFull.has(name) ||
+      this.advice(window, region.context, alone(name), placed()).fitsBp >=
+        window.end - window.start
     const statusOf = (name: string) =>
       this.tries.unread.has(name)
         ? 'failed'
         : loadable.get(panSNHaplotypeOrSample(name)) === true
           ? 'loadable'
-          : 'tooLarge'
-    const alone = (name: string) => {
-      const walk = this.walks.get(name)
-      return walk ? [walk] : []
-    }
+          : others &&
+              fitsAlone.get(panSNHaplotypeOrSample(name)) === true &&
+              placedFits(name)
+            ? 'crowded'
+            : 'tooLarge'
     const walkOf = (
       name: string,
       bp: number,

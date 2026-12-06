@@ -34,13 +34,23 @@ export const ALWAYS_IN_FULL_TEXT = 'Always read in full:'
 export const ONE_WIDTH_NOTE_TEXT =
   'one width: some haplotypes are length only here'
 
-export const HOLLOW_DETAILS_BODY_TEXT =
-  'Only the length of this stretch was read, to keep the region quick to open.'
+const FOR_ROOM = 'to make room for the others'
+
+export const hollowDetailsBodyText = (status: HollowStatus) =>
+  status === 'loadable'
+    ? 'Only the length of this stretch was read, to keep the region quick to open.'
+    : status === 'crowded'
+      ? 'Only the length of this stretch was read, to make room for the haplotypes read in full. Read alone, this haplotype would likely fit here.'
+      : status === 'tooLarge'
+        ? 'Only the length of this stretch was read: it is too large to read in this region.'
+        : 'Only the length of this stretch is drawn: its sequence could not be read.'
 
 const cannotReadText = (status: HollowStatus, where: string) =>
   status === 'failed'
     ? 'sequence could not be read'
-    : `too large to read ${where}`
+    : status === 'crowded'
+      ? `not read, ${FOR_ROOM}`
+      : `too large to read ${where}`
 
 export const hollowKeyText = (medium: 'app' | 'print', status: HollowStatus) =>
   medium === 'print'
@@ -87,7 +97,32 @@ export const hollowDetailsTitleText = (
   bp: number,
   status: HollowStatus,
 ) =>
-  `${label}: ${bpReadout(bp)} ${status === 'loadable' ? 'not read yet' : status === 'failed' ? 'could not be read' : 'too large to read in this region'}`
+  `${label}: ${bpReadout(bp)} ${
+    status === 'loadable'
+      ? 'not read yet'
+      : status === 'crowded'
+        ? `not read, ${FOR_ROOM}`
+        : status === 'failed'
+          ? 'could not be read'
+          : 'too large to read in this region'
+  }`
+
+export const hollowTotalText = (
+  bp: number,
+  status: HollowStatus,
+  medium: 'app' | 'print' = 'app',
+) =>
+  `${bpReadout(bp)} not read${
+    medium === 'print'
+      ? ' across the region'
+      : status === 'loadable'
+        ? ' yet across the region'
+        : status === 'crowded'
+          ? ` across the region, ${FOR_ROOM}`
+          : status === 'failed'
+            ? ' across the region: its sequence could not be read'
+            : ' across the region: too large to read here'
+  }`
 
 export const loadInFullText = (label: string) => `Load ${label} in full`
 
@@ -97,6 +132,11 @@ export const loadingText = (label: string) => `Loading ${label}…`
 
 export const tooLargeHereText = (label: string) =>
   `${label} is too large to read here`
+
+export const crowdedHereText = (label: string) =>
+  `${label} was not read here, ${FOR_ROOM}`
+
+export const CROWDED_ADVICE_TEXT = 'Read fewer haplotypes in full to read it.'
 
 export const sequenceUnreadText = (label: string) =>
   `${label}'s sequence could not be read`
@@ -124,7 +164,9 @@ export const askedForText = (
     ? `${label} (could not be read)`
     : missed === 'tooLarge'
       ? `${label} (too large here)`
-      : label
+      : missed === 'crowded'
+        ? `${label} (no room beside the others)`
+        : label
 
 export const removeAskedText = (label: string) =>
   `Show ${label} as length only again`
@@ -150,8 +192,9 @@ const listed = (names: string[]) =>
       : `${names[0]} and ${others(names.length - 1)}`
 
 // The names asked for that stayed hollow, in the order asked, or under "all"
-// the haplotypes, each with the haplotypes it covers: 'failed' where every
-// walk under it could not be read, and else 'tooLarge'
+// the haplotypes, each with the haplotypes it covers: failed where every walk
+// under it could not be read, crowded where every other walk was left hollow
+// only for room, and else too large
 function missedNames(abridged: Missing) {
   const missed = missedWalks(abridged)
   const groups =
@@ -169,31 +212,62 @@ function missedNames(abridged: Missing) {
       name,
       haplotypes: [...new Set(walks.map(walk => walk.haplotype))],
       failed: walks.every(walk => walk.status === 'failed'),
+      crowded: walks.every(
+        walk => walk.status === 'crowded' || walk.status === 'failed',
+      ),
       error: walks.find(walk => walk.error !== undefined)?.error,
     }))
 }
 
 const tooLargeOf = (abridged: Missing) =>
-  missedNames(abridged).filter(name => !name.failed)
+  missedNames(abridged).filter(name => !name.crowded)
+
+const crowdedOf = (abridged: Missing) =>
+  missedNames(abridged).filter(name => name.crowded && !name.failed)
 
 const failedOf = (abridged: Missing) =>
   missedNames(abridged).filter(name => name.failed)
 
-const tooLargeCount = (abridged: Missing) => {
-  const names = tooLargeOf(abridged)
-  return abridged.requested === 'all'
+const countOf = (abridged: Missing, names: ReturnType<typeof missedNames>) =>
+  abridged.requested === 'all'
     ? new Set(names.flatMap(name => name.haplotypes)).size
     : names.length
-}
+
+const tooLargeCount = (abridged: Missing) =>
+  countOf(abridged, tooLargeOf(abridged))
+
+const crowdedCount = (abridged: Missing) =>
+  countOf(abridged, crowdedOf(abridged))
 
 function tooLargeSentence(abridged: Missing, label: Label) {
   const names = tooLargeOf(abridged).map(name => label(name.name))
   const together = names.length > 1
-  return names.length === 0
-    ? ''
-    : abridged.requested === 'all'
-      ? `Not every haplotype can be read in full here: ${tooLargeCount(abridged)} of ${abridged.haplotypes} stay ${LENGTH_ONLY_TEXT}.`
+  const missing = countOf(abridged, [
+    ...tooLargeOf(abridged),
+    ...crowdedOf(abridged),
+  ])
+  return abridged.requested === 'all'
+    ? missing === 0
+      ? ''
+      : `Not every haplotype can be read in full here: ${missing} of ${abridged.haplotypes} stay ${LENGTH_ONLY_TEXT}.`
+    : names.length === 0
+      ? ''
       : `${listed(names)} ${together ? 'are' : 'is'} too large to read in full here${together ? ' together' : ''}, so ${together ? 'they stay' : 'it stays'} ${LENGTH_ONLY_TEXT}.`
+}
+
+function crowdedSentence(abridged: Missing, label: Label) {
+  const names = crowdedOf(abridged).map(name => label(name.name))
+  return abridged.requested === 'all' || names.length === 0
+    ? ''
+    : `${listed(names)} ${names.length > 1 ? 'stay' : 'stays'} ${LENGTH_ONLY_TEXT} to make room for the haplotypes read in full.`
+}
+
+const crowdedAdviceText = (abridged: Missing) => {
+  const count = crowdedCount(abridged)
+  return count === 0 ||
+    (abridged.requested === 'all' && tooLargeCount(abridged) > 0)
+    ? ''
+    : `Read fewer haplotypes in full to read ${plural(count, 'it', 'them')}.`
 }
 
 function unreadSentence(abridged: Missing, label: Label) {
@@ -223,13 +297,20 @@ const adviceText = (advice: FitAdvice, app: WalkApp, to: string) =>
       ? 'No smaller region would fit.'
       : `Show fewer haplotypes ${to}`
 
-export function missedAdviceText(abridged: Missing, app: WalkApp) {
+function tooLargeAdviceOf(abridged: Missing, app: WalkApp) {
   const { advice } = abridged
   const count = tooLargeCount(abridged)
+  const which =
+    abridged.requested === 'all' && crowdedCount(abridged) > 0
+      ? `the ${count === 1 ? 'one' : count} too large here`
+      : plural(count, 'it', 'them')
   return count === 0 || advice === undefined
     ? ''
-    : adviceText(advice, app, `to read ${plural(count, 'it', 'them')}.`)
+    : adviceText(advice, app, `to read ${which}.`)
 }
+
+export const missedAdviceText = (abridged: Missing, app: WalkApp) =>
+  sentences(tooLargeAdviceOf(abridged, app), crowdedAdviceText(abridged))
 
 // The sub-line for one walk that is too large to read here, asked for or not
 export const tooLargeAdviceText = (advice: FitAdvice, app: WalkApp) =>
@@ -244,7 +325,9 @@ export const missedText = (abridged: Missing, app: WalkApp, label = asNamed) =>
   missedWalks(abridged).length > 0
     ? sentences(
         tooLargeSentence(abridged, label),
-        missedAdviceText(abridged, app),
+        tooLargeAdviceOf(abridged, app),
+        crowdedSentence(abridged, label),
+        crowdedAdviceText(abridged),
         unreadSentence(abridged, label),
       )
     : undefined
@@ -257,6 +340,8 @@ export const missedErrorText = (abridged: Missing, label = asNamed) =>
       : abridged.advice?.zoomHelps === true
         ? 'Use a smaller region.'
         : 'Show fewer haplotypes.',
+    crowdedSentence(abridged, label),
+    crowdedAdviceText(abridged) === '' ? '' : 'Read fewer haplotypes in full.',
     unreadSentence(abridged, label),
   )
 
@@ -267,12 +352,12 @@ const eitherOf = (names: readonly string[]) =>
       ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`
       : `${names[0]} or ${others(names.length - 1)}`
 
-// A sample, haplotype and sequence to name, from a walk of the read where one
-// has all three
+// A sample, haplotype and sequence to name, from the first walk by name that
+// has all three, so every read of a view gives the same
 function namingExamples(abridged: Pick<AbridgedCut, 'walks'>) {
-  const walk = abridged.walks.find(
-    ({ name }) => panSNHaplotype(name) !== undefined,
-  )
+  const [walk] = abridged.walks
+    .filter(({ name }) => panSNHaplotype(name) !== undefined)
+    .toSorted((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
   const sequence = walk?.name ?? 'HG002#1#chr6'
   return {
     sample: panSNSample(sequence),
