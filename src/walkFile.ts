@@ -288,6 +288,10 @@ export interface WalkCutOptions {
   // the most nodes a cut's tables hold, placeholders among them, for a host
   // that draws both; Infinity, the default, has no limit
   tableNodeLimit?: number
+  // the most nodes and placeholders a cut's tables hold where it reads walks
+  // in full: it reads fewer, down to none, and a cut that reads none is
+  // never refused for it; no limit by default
+  unabridgedNodeLimit?: number
   // keep the reference over the window and its context alone, and split each
   // walk where it steps onto the reference off them
   contained?: boolean
@@ -1080,6 +1084,7 @@ export class WalkFile {
       nodeLimit = Infinity,
       placeholderLimit = Infinity,
       tableNodeLimit = Infinity,
+      unabridgedNodeLimit = Infinity,
     } = opts
     checkRange(refName, region.start, region.end)
     const [header, units] = await Promise.all([
@@ -1160,9 +1165,20 @@ export class WalkFile {
       decodedBy.get(unit.offset)?.some(took => took(name)) === true
     const surely = new Set<number>()
     const surelyPlaceholders =
-      Number.isFinite(placeholderLimit) || Number.isFinite(tableNodeLimit)
+      Number.isFinite(placeholderLimit) ||
+      Number.isFinite(tableNodeLimit) ||
+      Number.isFinite(unabridgedNodeLimit)
         ? new Set<number>()
         : undefined
+    // the steps stated by the pieces chosen to read in full, those of them
+    // decoded, and whether a detail unit is being decoded
+    const inFullSteps = { chosen: 0, decoded: 0, decoding: false }
+    // the limit on nodes and placeholders together, the lower one once the
+    // try reads walks in full
+    const heldLimit = () =>
+      inFullSteps.chosen > 0
+        ? Math.min(tableNodeLimit, unabridgedNodeLimit)
+        : tableNodeLimit
     const surelyHeld = () => surely.size + (surelyPlaceholders?.size ?? 0)
     let overNodes: Kept | undefined
     const bounds = {
@@ -1212,16 +1228,17 @@ export class WalkFile {
       chunk: { nodes: Map<number, unknown>; rows: WalkRow[] },
       readTo: number,
     ) => {
+      const tableLimit = heldLimit()
       if (
         Number.isFinite(nodeLimit) ||
         Number.isFinite(placeholderLimit) ||
-        Number.isFinite(tableNodeLimit)
+        Number.isFinite(tableLimit)
       ) {
         surelyKept(chunk, graph.nodes, bounds, surely, surelyPlaceholders)
         if (
           surely.size > nodeLimit ||
           (surelyPlaceholders?.size ?? 0) > placeholderLimit ||
-          surelyHeld() > tableNodeLimit
+          surelyHeld() > tableLimit
         ) {
           surely.clear()
           surelyPlaceholders?.clear()
@@ -1242,13 +1259,13 @@ export class WalkFile {
             filtered,
             readTo,
           ) ??
-          keptNodesError(surelyHeld(), tableNodeLimit, region, filtered, readTo)
+          keptNodesError(surelyHeld(), tableLimit, region, filtered, readTo)
         if (tooMany) {
           overNodes =
             surely.size > nodeLimit
               ? { nodes: surely.size, nodeLimit }
-              : surelyHeld() > tableNodeLimit
-                ? { nodes: surelyHeld(), nodeLimit: tableNodeLimit }
+              : surelyHeld() > tableLimit
+                ? { nodes: surelyHeld(), nodeLimit: tableLimit }
                 : undefined
           throw tooMany
         }
@@ -1316,9 +1333,6 @@ export class WalkFile {
       }
       place(tileCut, unit.end)
     }
-    // the steps stated by the pieces chosen to read in full, those of them
-    // decoded, and whether a detail unit is being decoded
-    const inFullSteps = { chosen: 0, decoded: 0, decoding: false }
     const readDetails = (run: Detail[]) =>
       readDetailUnits(
         this.container,
@@ -1987,6 +2001,7 @@ export class WalkFile {
       signal?.removeEventListener('abort', stop)
     }
     const nodes = keptNodes(cut.kept)
+    const tableLimit = heldLimit()
     const placeholders = cut.kept.size - nodes
     const tooMany =
       keptStepsError(
@@ -1998,7 +2013,7 @@ export class WalkFile {
       ) ??
       keptNodesError(nodes, nodeLimit, region, filtered) ??
       keptNodesError(placeholders, placeholderLimit, region, filtered) ??
-      keptNodesError(cut.kept.size, tableNodeLimit, region, filtered)
+      keptNodesError(cut.kept.size, tableLimit, region, filtered)
     if (tooMany) {
       const read = choice.reading
       const stepsOf = (walks: { name: string; ids?: Int32Array }[]) =>
@@ -2017,7 +2032,7 @@ export class WalkFile {
       const ratio = Math.max(
         steps.all / stepBudget,
         nodes / nodeLimit,
-        cut.kept.size / tableNodeLimit,
+        cut.kept.size / tableLimit,
       )
       throw tooLarge(tooMany, {
         over: ratio,
@@ -2027,8 +2042,8 @@ export class WalkFile {
           : {}),
         ...(nodes > nodeLimit
           ? { nodes, nodeLimit }
-          : cut.kept.size > tableNodeLimit
-            ? { nodes: cut.kept.size, nodeLimit: tableNodeLimit }
+          : cut.kept.size > tableLimit
+            ? { nodes: cut.kept.size, nodeLimit: tableLimit }
             : {}),
         ...(steps.all / stepBudget >= ratio
           ? { inFull: steps.inFull, limit: stepBudget }

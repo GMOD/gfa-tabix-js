@@ -548,6 +548,38 @@ test('unabridgedStepBudget caps the steps the walks read in full add, whatever t
   ])
 })
 
+test('unabridgedNodeLimit reads fewer walks in full to keep under it, and returns the cut that reads none over it, where tableNodeLimit refuses that cut', async () => {
+  const cutWith = async (opts: WalkCutOptions) =>
+    (
+      await cutOf(
+        'dense.R',
+        'R#0#c',
+        { start: 0, end: 100 },
+        { context: 0, ...opts },
+      )
+    ).cut
+  const hollow = await cutWith({ unabridged: 'none' })
+  const full = await cutWith({ unabridged: 'all' })
+  const between = await cutWith({
+    unabridged: 'auto',
+    unabridgedNodeLimit: 400,
+  })
+  expect(between.kept.size).toBeLessThanOrEqual(400)
+  expect(fullOf(between.abridged).length).toBeGreaterThan(0)
+  expect(fullOf(between.abridged).length).toBeLessThan(
+    fullOf(full.abridged).length,
+  )
+  const under = await cutWith({
+    unabridged: 'auto',
+    unabridgedNodeLimit: hollow.kept.size - 1,
+  })
+  expect(under.kept).toEqual(hollow.kept)
+  expect(fullOf(under.abridged)).toEqual([])
+  await expect(
+    cutWith({ tableNodeLimit: hollow.kept.size - 1 }),
+  ).rejects.toBeInstanceOf(RegionTooLargeError)
+})
+
 // over 24-30 the window's tile at 20 holds a piece of every walk, and X's
 // own steps lie in the tiles at 0 and 10, fetched to attach: the fill taken
 // at the window must not take the room X needs there. Read in full with

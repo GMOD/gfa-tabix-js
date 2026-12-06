@@ -42,6 +42,9 @@ of haplotypes. A region can be too large in two ways:
   30,000, 20 kb of HLA class II in the HPRC file returns 214,636 nodes, of which
   209,147 are placeholders. A reader that lays out every node of the tables
   passes `tableNodeLimit`, which counts both
+- `unabridgedNodeLimit` counts what `tableNodeLimit` does but only lowers the
+  walks read in full, and refuses no read. See
+  [Which walks a cut reads in full](#which-walks-a-cut-reads-in-full)
 
 ## Abridged walks
 
@@ -124,6 +127,11 @@ missedWalks(cut.abridged) // the walks of HG002 that did not fit
   read, as their pieces state, whatever `unabridged` asks. It has no limit by
   default. A host with a limit on what it draws sets it without lowering
   `stepBudget`, and a walk asked for that does not fit it is missed
+- `unabridgedNodeLimit` is the most nodes and placeholders a read that reads
+  walks in full may keep. It reads fewer walks in full to keep to it, down to
+  none, and a read that reads none is never refused for it. A host that draws a
+  read too large to show in full folded passes it in place of `tableNodeLimit`,
+  so the read still returns
 - A named walk, or one under `"all"`, that does not fit is missed, and
   `missedWalks` lists it:
   [A walk asked for that stays hollow](#a-walk-asked-for-that-stays-hollow)

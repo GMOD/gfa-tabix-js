@@ -130,6 +130,7 @@ const { tables, refName, sample } = await walks.getGraphForRange(
 | `nodeLimit`            | The most nodes a cut keeps, placeholders not among them                                                                    | no limit       |
 | `placeholderLimit`     | The most placeholders a cut keeps                                                                                          | no limit       |
 | `tableNodeLimit`       | The most nodes and placeholders a cut keeps, together                                                                      | no limit       |
+| `unabridgedNodeLimit`  | The most nodes and placeholders a cut that reads walks in full keeps; it reads fewer, down to none, and is never refused   | no limit       |
 | `links`                | `'walked'`, `'between'` or `'none'`; see [Links](#links)                                                                   | `'walked'`     |
 | `sequences`            | `true` returns each node's bases, from a file written with `--sequences`                                                   | false          |
 | `unabridged`           | The [abridged walks](reads.md#abridged-walks) to read in full; see below                                                   | `"auto"`       |
