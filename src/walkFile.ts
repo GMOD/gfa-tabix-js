@@ -7,6 +7,7 @@ import {
   InFullTries,
   askedOf,
   checkSameAs,
+  placedSteps,
 } from './inFull.ts'
 import {
   MissingSequenceError,
@@ -2021,6 +2022,9 @@ export class WalkFile {
       throw tooLarge(tooMany, {
         over: ratio,
         kept: steps.all,
+        ...(read.size > 0
+          ? { placed: placedSteps(cut.fragments, cut.departures, drawn) }
+          : {}),
         ...(nodes > nodeLimit
           ? { nodes, nodeLimit }
           : cut.kept.size > tableNodeLimit
@@ -2040,6 +2044,7 @@ export class WalkFile {
         .map(walk => walk.name)
         .filter(name => name !== refName),
       { refName, ...region, context, contained, attachBp },
+      () => placedSteps(fragments, departures, drawn),
     )
     return {
       refName,

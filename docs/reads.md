@@ -218,12 +218,18 @@ missedWalks(cut.abridged) // the walks of HG002 that stayed hollow
   haplotype fit the budgets beside the named walks the read took. A walk that
   was asked for and stayed hollow is never `'loadable'`
 - `advice.fitsBp` is about how wide a region reads the walks asked for that are
-  too large, from the steps their pieces state and the step and byte budgets. A
-  list and `"all"` give the same advice for the same walk. Where a try of the
-  read was over `nodeLimit`, the advice also keeps to that limit, from the nodes
-  that try kept for each step. `advice.zoomHelps` is false where the region
-  already fits that estimate, or where the region that would fit is narrower
-  than `MIN_REGION_BP`, 1 kb. There the advice is to show fewer haplotypes
+  too large, with no other walk in full. The region is centred on the middle of
+  the read's, as a viewer zooms
+- Where a try of the read built its cut with those walks in full and was
+  refused, the advice counts where on the reference that cut kept their steps,
+  so a region that wide reads them. Otherwise it estimates from the steps their
+  pieces state
+- Where a try of the read was over `nodeLimit`, the advice also keeps to that
+  limit, from the nodes that try kept for each step
+- `advice.zoomHelps` is false where the region already fits, or where the region
+  that would fit is narrower than `MIN_REGION_BP`, 1 kb. There the advice is to
+  show fewer haplotypes. Under `"all"` a walk can fit the region alone and stay
+  hollow for the room the other walks took, which is the same advice
 - `displacedSince(previous, next)` gives the haplotypes the `previous` read read
   in full that `next` leaves hollow, such as those a load pushed out. An app
   keeps the `abridged` of the cut it drew and passes it here

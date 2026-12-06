@@ -1,7 +1,13 @@
 import { expect, test } from 'vitest'
 
 import { hollowWalks, missedWalks } from './abridgedWalks.ts'
-import { FillTookRoom, InFullChoice, InFullTries, askedOf } from './inFull.ts'
+import {
+  FillTookRoom,
+  InFullChoice,
+  InFullTries,
+  askedOf,
+  placedSteps,
+} from './inFull.ts'
 
 import type { InFullOptions, InFullPiece, Overflow } from './inFull.ts'
 import type { WalkUnit } from './walkContainer.ts'
@@ -339,4 +345,31 @@ test('the advice for a missed walk keeps to the cap on the steps read in full', 
   const capped = adviceAfter({ over: 2, kept: 12 }, 5)
   expect(uncapped?.fitsBp).toBe(100)
   expect(capped?.fitsBp).toBeLessThan(100)
+})
+
+test("placedSteps bins each kept step by where it lies on the drawn stretch, a step off the reference where the one before it lies, a departure's at its end nearer the middle, and past the stretch as outside", () => {
+  const placed = placedSteps(
+    [
+      { name: 'A', refStarts: Float64Array.of(Number.NaN, 0, Number.NaN, 600) },
+      { name: 'B', refStarts: Float64Array.of(Number.NaN, Number.NaN) },
+    ],
+    [
+      {
+        name: 'A',
+        leavePos: 512,
+        rejoinPos: 256,
+        steps: { ids: Int32Array.of(1, 2), rev: Uint8Array.of(0, 0) },
+      },
+    ],
+    { start: 0, end: 512 },
+  )
+  const a = placed.get('A')
+  expect(a?.outside).toBe(1)
+  expect(
+    [...(a?.bins ?? [])].flatMap((n, bin) => (n > 0 ? [[bin, n]] : [])),
+  ).toEqual([
+    [0, 3],
+    [256, 2],
+  ])
+  expect(placed.get('B')?.outside).toBe(2)
 })

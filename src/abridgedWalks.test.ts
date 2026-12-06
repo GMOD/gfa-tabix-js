@@ -452,7 +452,7 @@ test('a walk a list names that does not fit is missed, not loadable, and the oth
     { name: 'Y', haplotypes: ['Y#1'], status: 'tooLarge' },
   ])
   expect(abridged.requested).toEqual(['Y'])
-  expect(abridged.advice).toEqual({ fitsBp: 30, zoomHelps: false })
+  expect(abridged.advice).toEqual({ fitsBp: 29, zoomHelps: false })
   expect(missedText(abridged, 'panbandage')).toBe(
     'Y is too large to read in full here, so it stays length only. Show fewer haplotypes to read it.',
   )
@@ -572,7 +572,7 @@ test('a named walk wins over the fill at the tiles fetched to attach as at the w
   ])
 })
 
-test('a name and true give the same advice for the same missed walk', async () => {
+test('a walk a try read alone and found too large is advised a narrower window, and one the walks asked for crowd out the window itself', async () => {
   const window = { start: 24, end: 30 }
   const missedOf = async (unabridged: WalkCutOptions['unabridged']) => {
     const { cut } = await cutOf('ownends.R', 'R#0#c', window, {
@@ -584,9 +584,26 @@ test('a name and true give the same advice for the same missed walk', async () =
   }
   const named = await missedOf(['X'])
   const all = await missedOf('all')
+  expect(missedNames(named).map(name => name.haplotypes)).toEqual([['X#1']])
   expect(missedNames(all).map(name => name.haplotypes)).toEqual([['X#1']])
-  expect(named.advice).toBeDefined()
-  expect(all.advice).toEqual(named.advice)
+  expect(named.advice?.fitsBp).toBeLessThan(window.end - window.start)
+  expect(all.advice?.fitsBp).toBe(window.end - window.start)
+})
+
+test('a window as wide as the advice, about the middle of the one that missed the walk, reads it', async () => {
+  const opts = { unabridged: ['X'], stepBudget: 11, context: 0 }
+  const window = { start: 24, end: 30 }
+  const { cut } = await cutOf('ownends.R', 'R#0#c', window, opts)
+  const fitsBp = cut.abridged.advice?.fitsBp ?? Infinity
+  const start = Math.ceil((window.start + window.end - fitsBp) / 2)
+  const zoomed = await cutOf(
+    'ownends.R',
+    'R#0#c',
+    { start, end: start + fitsBp },
+    opts,
+  )
+  expect(fitsBp).toBeLessThan(window.end - window.start)
+  expect(missedWalks(zoomed.cut.abridged)).toEqual([])
 })
 
 // 40 haplotypes, each with its own run of 1 to 40 nodes in the tile at 10:
