@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Rebuilds the walk-file fixtures from their GFAs with gfa-to-tabix 5.0, in
 # walk format 8, and the fixtures of extension/ with that repo's corrupt.py.
+# lengths is built with gfa-to-tabix 5.3.0, the first to write #length lines.
 # Usage: test_data/build.sh <gfa-to-tabix binary> <gfa-to-tabix checkout>
 set -euo pipefail
 cd "$(dirname "$0")"
