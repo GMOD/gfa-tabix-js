@@ -1,3 +1,25 @@
+## [13.1.0](https://github.com/GMOD/gfa-tabix-js/compare/v13.0.0...v13.1.0) (2026-12-06)
+
+### Bug Fixes
+
+- Loadable keeps to unabridgedNodeLimit ([b8cc9c9](https://github.com/GMOD/gfa-tabix-js/commit/b8cc9c9141687a0fd12afa746a7fb2f1dacfb4a4))
+
+  - `'loadable'` estimates whether naming a haplotype in `unabridged` reads it
+    in full. It counted `nodeLimit` and `unabridgedNodeLimit` only after a try
+    of the read had gone over one, so a read that kept under the limit, or that
+    read no walk in full, called walks loadable that naming then refused as
+    `'tooLarge'`
+  - The estimate now takes the share of the node limit each step used from the
+    read itself. At KIV-2 on the HPRC GRCh38 file with
+    `unabridgedNodeLimit: 15000`, the three haplotypes `"auto"` called loadable,
+    each over the limit when named, are `'tooLarge'`
+  - A walk's `advice`, and `'crowded'`, keep to the node limit the same way, so
+    under a node limit `advice.fitsBp` can be narrower than before
+  - The share is one for every walk of a read. A walk whose steps keep more
+    nodes than the read's average can still be called `'loadable'`, and after a
+    try with a denser walk, one whose steps keep fewer can be called
+    `'tooLarge'`
+
 ## [13.0.0](https://github.com/GMOD/gfa-tabix-js/compare/v12.3.0...v13.0.0) (2026-12-06)
 
 ### Features
