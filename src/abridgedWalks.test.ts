@@ -1468,3 +1468,22 @@ test("fragmentBp is the hollow bp on a walk's fragments, 0 for a walk hollow onl
     expect(walk.fragmentBp).toBe(walk.bp)
   }
 })
+
+test('a cut whose walks left hollow are surely over unabridgedNodeLimit reads none in full on its first try', async () => {
+  const overflows = vi.spyOn(InFullChoice.prototype, 'overflowed')
+  const window = { start: 0, end: 20 }
+  const none = await cutOf('abridged.R', 'R#0#chr', window, {
+    context: 0,
+    unabridged: 'none',
+  })
+  overflows.mockClear()
+  const { cut } = await cutOf('abridged.R', 'R#0#chr', window, {
+    context: 0,
+    unabridged: 'auto',
+    unabridgedNodeLimit: Math.floor(none.cut.kept.size * 0.7),
+  })
+  expect(overflows).not.toHaveBeenCalled()
+  expect(fullOf(cut.abridged)).toEqual([])
+  expect(cut.kept).toEqual(none.cut.kept)
+  overflows.mockRestore()
+})

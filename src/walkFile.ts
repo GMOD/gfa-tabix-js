@@ -19,6 +19,7 @@ import { RegionTooLargeError, panSNHaplotypeOrSample } from './util.ts'
 import {
   blockLinks,
   blocksOver,
+  blocksPlaceholders,
   blocksSteps,
   bpRow,
   canonicalLink,
@@ -1581,6 +1582,27 @@ export class WalkFile {
           (reached.has(item) && runs.some(run => run.trailing))
         )
       })
+      if (
+        !attaching &&
+        asked !== 'none' &&
+        !tries.noneFit &&
+        Number.isFinite(unabridgedNodeLimit)
+      ) {
+        const held = new Set<number>()
+        const heldPlaceholders = new Set<number>()
+        surelyKept(
+          { nodes: graph.nodes, rows },
+          graph.nodes,
+          bounds,
+          held,
+          heldPlaceholders,
+        )
+        let placeholders = heldPlaceholders.size
+        for (const { blocks } of (await blocksOf(built, false)).values()) {
+          placeholders += blocksPlaceholders(blocks, drawn)
+        }
+        tries.noneFit = held.size + placeholders > unabridgedNodeLimit
+      }
       const reading = choice.choose(
         built.map(item => inFullPiece(item, attaching)),
       )

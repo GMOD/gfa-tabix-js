@@ -807,6 +807,20 @@ export function blocksOver(
   return { first, last }
 }
 
+// The placeholders a piece built hollow from its blocks row surely keeps
+// over `span`: one for each run off R between two blocks over it
+export function blocksPlaceholders(
+  blocks: PieceBlocks,
+  span: { start: number; end: number },
+) {
+  const { first, last } = blocksOver(blocks, span)
+  let placeholders = 0
+  for (let k = first + 1; k <= last; k++) {
+    placeholders += blocks.off[k]! > 0 ? 1 : 0
+  }
+  return placeholders
+}
+
 // The positions of R each block of a blocks row covers, from[k] up to to[k],
 // whole steps over exactly the block's stretch
 function blockRanges(blocks: PieceBlocks, path: RefPath, row: string) {

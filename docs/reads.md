@@ -132,6 +132,10 @@ missedWalks(cut.abridged) // the walks of HG002 that did not fit
   none, and a read that reads none is never refused for it. A host that draws a
   read too large to show in full folded passes it in place of `tableNodeLimit`,
   so the read still returns
+- Before a read chooses, it counts the nodes and placeholders a read with no
+  walk in full surely keeps. Where that count is over `unabridgedNodeLimit`, it
+  reads none in full on its first try, since reading fewer in full cannot bring
+  it under
 - A named walk, or one under `"all"`, that does not fit is missed, and
   `missedWalks` lists it:
   [A walk asked for that stays hollow](#a-walk-asked-for-that-stays-hollow)

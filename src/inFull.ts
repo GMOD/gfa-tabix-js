@@ -211,9 +211,12 @@ export class InFullTries {
   lowered: number | undefined
   scaled = 0
   count = 0
+  // set where the cut with no walk in full is already over a limit that
+  // bounds only the walks read in full, so none can fit
+  noneFit = false
 
   get none() {
-    return this.count >= MAX_TRIES
+    return this.noneFit || this.count >= MAX_TRIES
   }
 }
 
