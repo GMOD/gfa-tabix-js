@@ -2,7 +2,7 @@
 
 ### Features
 
-- WalksUrl reads through range-cache-filehandle ([8f9f2cb](https://github.com/GMOD/gfa-tabix-js/commit/8f9f2cb1b300f4a5255ead92e76cd6ddaee3ef21))
+- `walksUrl` reads through range-cache-filehandle ([8f9f2cb](https://github.com/GMOD/gfa-tabix-js/commit/8f9f2cb1b300f4a5255ead92e76cd6ddaee3ef21))
 
   - A `WalkFile` opened with `walksUrl` reads its data through
     `RemoteFileWithRangeCache` from `@gmod/range-cache-filehandle`, the
@@ -19,7 +19,7 @@
 
 ### Bug Fixes
 
-- Loadable keeps to unabridgedNodeLimit ([b8cc9c9](https://github.com/GMOD/gfa-tabix-js/commit/b8cc9c9141687a0fd12afa746a7fb2f1dacfb4a4))
+- `'loadable'` keeps to `unabridgedNodeLimit` ([b8cc9c9](https://github.com/GMOD/gfa-tabix-js/commit/b8cc9c9141687a0fd12afa746a7fb2f1dacfb4a4))
 
   - `'loadable'` estimates whether naming a haplotype in `unabridged` reads it
     in full. It counted `nodeLimit` and `unabridgedNodeLimit` only after a try
