@@ -1,3 +1,41 @@
+## [13.0.0](https://github.com/GMOD/gfa-tabix-js/compare/v12.3.0...v13.0.0) (2026-12-06)
+
+### Features
+
+- **BREAKING** A walk crowded out by the others is crowded, not too large ([0aafa86](https://github.com/GMOD/gfa-tabix-js/commit/0aafa861449de44f873ed57e950c8e44f33c631f))
+
+  - A hollow walk is one a read returns with its length alone, its sequence
+    not read. A read that proves too large tries again with fewer walks in
+    full; each attempt is a try
+  - A hollow walk's `status` can be `'crowded'`: the read left it hollow to
+    make room for the walks it read in full, and read alone it likely fits the
+    region. Under `unabridged: "all"`, or a list that names more than fit, such
+    a walk was `'tooLarge'` and was worded as too large to read here.
+    `'crowded'` is the same estimate as `'loadable'`, made with no other walk
+    in full, so like `'loadable'` it can be wrong
+  - A walk stays `'tooLarge'` where a try took it alone and found it too large,
+    where the read took no walk in full, or where a try placed it in full and
+    the advice from where that try kept its steps does not fit the region
+  - A `'crowded'` walk has no `advice`, and `abridged.advice` counts only the
+    `'tooLarge'` walks asked for. `hollowByHaplotype` gives a haplotype
+    `'crowded'` where one of its walks is and none is `'tooLarge'`
+  - Code that handles each `status` needs a case for `'crowded'`. The text
+    functions that take a status (`hollowKeyText`, `hollowHoverText`,
+    `hollowDetailsTitleText`, `askedForText`) already word it
+  - `HOLLOW_DETAILS_BODY_TEXT` is removed. Use `hollowDetailsBodyText(status)`,
+    whose `'loadable'` text is the old constant's: that text was true only of a
+    walk left hollow to keep the region quick
+  - `hollowTotalText(bp, status, medium)` words a haplotype's hollow bp summed
+    over its stretches in the region, such as `106 kb not read yet across the
+    region`, where a stretch's hover and title give that stretch's bp
+  - `crowdedHereText(label)` and `CROWDED_ADVICE_TEXT` are the crowded
+    counterparts of `tooLargeHereText` and `tooLargeAdviceText`
+  - `missedText` and `missedErrorText` name the walks of a list missed for
+    their size and those missed for room in sentences of their own, each with
+    its own advice, and `missedAdviceText` adds the advice for the crowded ones
+  - `unmatchedText` takes its example names from the first walk by name, so
+    every read of a view gives the same example
+
 ## [12.3.0](https://github.com/GMOD/gfa-tabix-js/compare/v12.2.0...v12.3.0) (2026-12-06)
 
 ### Features
