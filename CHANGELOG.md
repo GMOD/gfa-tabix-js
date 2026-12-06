@@ -1,3 +1,20 @@
+## [13.2.0](https://github.com/GMOD/gfa-tabix-js/compare/v13.1.0...v13.2.0) (2026-12-06)
+
+### Features
+
+- WalksUrl reads through range-cache-filehandle ([8f9f2cb](https://github.com/GMOD/gfa-tabix-js/commit/8f9f2cb1b300f4a5255ead92e76cd6ddaee3ef21))
+
+  - A `WalkFile` opened with `walksUrl` reads its data through
+    `RemoteFileWithRangeCache` from `@gmod/range-cache-filehandle`, the
+    handle JBrowse uses. It merges reads that lie within 64 KiB of each other
+    into one request, across calls too, and says what to check when a request
+    gets no response, such as CORS
+  - At KIV-2 on the HPRC GRCh38 file, a cut makes 7 requests where it made 9
+  - The handle keeps the byte ranges it fetched, up to 256 MiB per worker
+    across every such handle, beside the `WalkFile`'s own `maxCacheBytes`. To
+    keep one copy, pass a plain `RemoteFile` as `walksFilehandle`
+  - `walksPath` and the directory still read through plain handles
+
 ## [13.1.0](https://github.com/GMOD/gfa-tabix-js/compare/v13.0.0...v13.1.0) (2026-12-06)
 
 ### Bug Fixes
