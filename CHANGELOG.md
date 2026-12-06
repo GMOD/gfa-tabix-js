@@ -1,3 +1,22 @@
+## [13.2.1](https://github.com/GMOD/gfa-tabix-js/compare/v13.2.0...v13.2.1) (2026-12-06)
+
+### Bug Fixes
+
+- `walksUrl` reads through a plain `RemoteFile` again ([8002140](https://github.com/GMOD/gfa-tabix-js/commit/8002140095c0b588e6170662eb6e50c254ceb261))
+
+  - 13.2.0 opened a `walksUrl` file through `RemoteFileWithRangeCache`. Measured
+    in Node and in a browser app, that saved one or two requests on a cold cut
+    and no time, and kept a second copy of the bytes fetched, so `walksUrl`
+    goes back to generic-filehandle2's `RemoteFile`
+  - `@gmod/range-cache-filehandle` is no longer a dependency. A host that wants
+    it, as JBrowse does through `openLocation`, passes it as `walksFilehandle`
+  - A network failure still reads `Network error fetching <url>` with
+    generic-filehandle2 2.7.1 or later
+
+### Documentation
+
+- Name walksUrl and 'loadable' as code in the 13.1.0 and 13.2.0 notes ([9a34f5d](https://github.com/GMOD/gfa-tabix-js/commit/9a34f5dabab12f84997f307aa95154dd6ccf3c35))
+
 ## [13.2.0](https://github.com/GMOD/gfa-tabix-js/compare/v13.1.0...v13.2.0) (2026-12-06)
 
 ### Features
