@@ -1,3 +1,21 @@
+## [12.0.1](https://github.com/GMOD/gfa-tabix-js/compare/v12.0.0...v12.0.1) (2026-12-06)
+
+### Bug Fixes
+
+- Advice for a walk too large names a window that reads it ([b61495f](https://github.com/GMOD/gfa-tabix-js/commit/b61495f5a948110ca918e1cb19721333aaf2f65a))
+
+  - `advice.fitsBp` is now measured about the middle of the window, as a
+    viewer zooms, where it shrank the window from its start
+  - Where a try of the read built its cut with the walk in full and was
+    refused, the advice counts where on the reference that cut kept its steps.
+    On the HPRC KIV-2 window, zooming to the advised width now reads the walk,
+    where the advice said 65 kb and the walk was still too large at 58.7 kb
+  - `advice.zoomHelps` is no longer false for a window the read just found too
+    large, where zooming in reads the walk
+  - Under `"all"` a walk that fits the window alone but stays hollow for the
+    room the other walks took still has the advice to show fewer haplotypes, so
+    a list and `"all"` can now advise differently for the same walk
+
 ## [12.0.0](https://github.com/GMOD/gfa-tabix-js/compare/v11.0.0...v12.0.0) (2026-12-06)
 
 ### Documentation
