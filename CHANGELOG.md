@@ -122,36 +122,54 @@ Commits: [b11b0aa](https://github.com/GMOD/gfa-tabix-js/commit/b11b0aa01d965843d
 - Reads, counts, runs and structural forms are cut to what a caller looks up, and the forms design notes move to agent-docs ([12f8d41](https://github.com/GMOD/gfa-tabix-js/commit/12f8d4147855d43ea0c0b65b788e27ac39ca0899))
 - Section headings name their contents, and the walkBlocks 6.2 test log is removed ([e554029](https://github.com/GMOD/gfa-tabix-js/commit/e554029e7ba3e69e205babecacc774ea0b861b86))
 - The README lists the docs as links above the license, in place of the method table ([f623905](https://github.com/GMOD/gfa-tabix-js/commit/f623905befc4e611d6f7cab1bc86cd0db5bf245a))
-- The README links to the API reference alone, which covers getGraphForRange and lists the other methods' pages under Going further; fragments, departures and gaps move to cut.md ([247ae62](https://github.com/GMOD/gfa-tabix-js/commit/247ae62b3f87a84ce236453327e85eca5ecc24e0))
+- The README links to the API reference alone ([247ae62](https://github.com/GMOD/gfa-tabix-js/commit/247ae62b3f87a84ce236453327e85eca5ecc24e0))
+  - The API reference covers `getGraphForRange` and lists the other methods'
+    pages under Going further
+  - Fragments, departures and gaps move to `cut.md`
 - Api.md follows getGraphForRange from the call to its options and tables, with each table column described and an example that walks the steps ([29b04da](https://github.com/GMOD/gfa-tabix-js/commit/29b04da56bda50d798ec5ab15783cc5c60a621e0))
 - The README links to the API reference alone and has a See also link to gfa-to-tabix ([e8ba66d](https://github.com/GMOD/gfa-tabix-js/commit/e8ba66d47bbe4c7bbaf9edace4274ffd2a03e3bf))
-- The README's quick start says it reads the walk file, and the GFA tabix file section says what that file holds and links to its code sample in place of repeating it ([7a09f2c](https://github.com/GMOD/gfa-tabix-js/commit/7a09f2c647ad03d8ffc5a9f5ef346e6f2aa41230))
+- The README's quick start says it reads the walk file ([7a09f2c](https://github.com/GMOD/gfa-tabix-js/commit/7a09f2c647ad03d8ffc5a9f5ef346e6f2aa41230))
+  - The GFA tabix file section says what that file holds
+  - The GFA tabix file section links to its code sample in place of repeating
+    it
 
 ### Features
 
-- DepartureBases reads a departure's own bases off a cut's tables, in walk order with reversed steps reverse-complemented, or undefined where the cut cannot state them all, and sameBases holds them to a contig's; scripts/departure-bases.ts runs that rule and its planted shifts over a walk file's region ([9b4ce87](https://github.com/GMOD/gfa-tabix-js/commit/9b4ce874bcd1554affa9f9b035ae77ce8ee5d29b))
-- OwnRuns states a window's runs as rows of the cut's departure table, one per run of own sequence between two stretches of a fragment and one per fragment end that rejoins the reference, with where the own sequence starts on the contig; every row over the drawn stretch is a cut row and every cut row with own bp, none missing and both breakpoints inside it is a row, over every fixture window and in scripts/runs-equality.ts ([564a4fa](https://github.com/GMOD/gfa-tabix-js/commit/564a4fa958cf28476a1623bf5ed48f531543737b))
+- `departureBases` reads a departure's own bases off a cut's tables ([9b4ce87](https://github.com/GMOD/gfa-tabix-js/commit/9b4ce874bcd1554affa9f9b035ae77ce8ee5d29b))
+  - It reads them in walk order, with reversed steps reverse-complemented
+  - It returns `undefined` where the cut cannot state them all
+  - `sameBases` holds them to a contig's
+  - `scripts/departure-bases.ts` runs that rule and its planted shifts over a
+    walk file's region
+- `ownRuns` states a window's runs as rows of the cut's departure table ([564a4fa](https://github.com/GMOD/gfa-tabix-js/commit/564a4fa958cf28476a1623bf5ed48f531543737b))
+  - There is one row per run of own sequence between two stretches of a
+    fragment, and one per fragment end that rejoins the reference
+  - Each row has where the own sequence starts on the contig
+  - Every row over the drawn stretch is a cut row, and every cut row with own
+    bp, none missing and both breakpoints inside it is a row
+  - This holds over every fixture window and in `scripts/runs-equality.ts`
 
 ### Other Changes
 
-- The build moves to TypeScript 7.0.2, @gmod/bgzf-filehandle is at 6.8.5, and dev dependencies are at their latest releases past the one-day quarantine: oxlint 1.95.0, oxfmt 0.80.0, tsrs 7.1.0-beta.tsrs5, vitest 5.1.2 and @types/node 26.6.11 ([84b3c8d](https://github.com/GMOD/gfa-tabix-js/commit/84b3c8dd4cd999bc83dd7e8092e9dc7906c02e47))
-- 10.2.0 ([c731cce](https://github.com/GMOD/gfa-tabix-js/commit/c731cce557f537bd55005e15e46e6fbbf0431cdd))
+- The build moves to TypeScript 7.0.2 ([84b3c8d](https://github.com/GMOD/gfa-tabix-js/commit/84b3c8dd4cd999bc83dd7e8092e9dc7906c02e47))
+  - `@gmod/bgzf-filehandle` is at 6.8.5
+  - Dev dependencies are at their latest releases past the one-day quarantine
+  - These are `oxlint` 1.95.0, `oxfmt` 0.80.0, `tsrs` 7.1.0-beta.tsrs5,
+    `vitest` 5.1.2 and `@types/node` 26.6.11
 
 ## [10.1.0](https://github.com/GMOD/gfa-tabix-js/compare/v10.0.0...v10.1.0) (2026-11-26)
 
 ### Documentation
 
 - Runs.md names getRunsForRange alone, leaving fragmentRuns and runDepartures undocumented until the review of the runs API decides what stays public ([cac2292](https://github.com/GMOD/gfa-tabix-js/commit/cac229273c5a4c6079f0769286916bebc26c64ff))
-- Runs.md says trimmedBefore and trimmedAfter count the walk row's bp past the fragment, reference steps included, not the haplotype's own sequence off the reference ([0ef8d99](https://github.com/GMOD/gfa-tabix-js/commit/0ef8d9928ceb2d4cb4256b0351690d10a6b4d194))
+- `runs.md` says `trimmedBefore` and `trimmedAfter` count the walk row's bp past the fragment ([0ef8d99](https://github.com/GMOD/gfa-tabix-js/commit/0ef8d9928ceb2d4cb4256b0351690d10a6b4d194))
+  - The count includes reference steps
+  - The count is not the haplotype's own sequence off the reference
 
 ### Features
 
 - WalkFile.getRunsForRange, a range's walks as runs of reference stretches and the bp between them ([a20ae74](https://github.com/GMOD/gfa-tabix-js/commit/a20ae7438c5b315451b8632fa822e0db8aac3b47))
 - GetRunsForRange takes haplotypes and attachBp, the end kind ends becomes nowhere, and runs.md states the runs contract ([2fbedcb](https://github.com/GMOD/gfa-tabix-js/commit/2fbedcb8ac23ffc865622315d9f7258b54d4bb00))
-
-### Other Changes
-
-- 10.1.0 ([74e1312](https://github.com/GMOD/gfa-tabix-js/commit/74e13126d912713ccc69ff37a5839f908973a760))
 
 ## [10.0.0](https://github.com/GMOD/gfa-tabix-js/compare/v9.2.0...v10.0.0) (2026-11-26)
 
@@ -176,71 +194,220 @@ Commits: [b11b0aa](https://github.com/GMOD/gfa-tabix-js/commit/b11b0aa01d965843d
 
 ### Other Changes
 
-- A walk is read back to front by where it enters and leaves the reference, not by how many bp it walks against it, so a haplotype whose window lies mostly inside an inversion keeps its flanks forward and its form reports the inversion ([7592122](https://github.com/GMOD/gfa-tabix-js/commit/7592122aaee690abecd450ff18da23c8757ac084))
+- A walk is read back to front by where it enters and leaves the reference ([7592122](https://github.com/GMOD/gfa-tabix-js/commit/7592122aaee690abecd450ff18da23c8757ac084))
+  - It is not read by how many bp it walks against the reference
+  - A haplotype whose window lies mostly inside an inversion keeps its flanks
+    forward
+  - The haplotype's form reports the inversion
 - The abridged-blocks test names the page in gfa-to-tabix that now holds its cases ([84c035c](https://github.com/GMOD/gfa-tabix-js/commit/84c035c8c34e8bdcd1e74e795bb1ba65f0bcc3d3))
 - A cut takes a placeholderLimit, the most placeholders it keeps, and refuses a window over it as it builds the piece that takes it over ([17cc915](https://github.com/GMOD/gfa-tabix-js/commit/17cc9155c566cf99f73792a3bee0b64d1b260870))
-- The early step refusal counts what a cut builds of its abridged pieces from their blocks rows, so a window they take over the step budget is refused before it is decoded ([dfa723a](https://github.com/GMOD/gfa-tabix-js/commit/dfa723ad63051e91939c82164977c586edfc70e3))
+- The early step refusal counts what a cut builds of its abridged pieces from their blocks rows ([dfa723a](https://github.com/GMOD/gfa-tabix-js/commit/dfa723ad63051e91939c82164977c586edfc70e3))
+  - A window they take over the step budget is refused before it is decoded
 - An expanding cut reads the detail units that touch in the file by one read, where it made a request for each ([6c6710d](https://github.com/GMOD/gfa-tabix-js/commit/6c6710d188c33a35e2aed61027be2c5ff1a94b6d))
-- The placeholder and step budget sweeps cut every reference sequence of each fixture and state how many cuts they make and how many hold what they test, so a fixture they stop cutting fails ([97dd589](https://github.com/GMOD/gfa-tabix-js/commit/97dd58918decb25a2312b0c376d26c4c867220aa))
+- The placeholder and step budget sweeps cut every reference sequence of each fixture ([97dd589](https://github.com/GMOD/gfa-tabix-js/commit/97dd58918decb25a2312b0c376d26c4c867220aa))
+  - They state how many cuts they make and how many hold what they test
+  - A fixture they stop cutting fails
 - A cut collects the placeholders it surely keeps only where a placeholderLimit is set, so one with no limit spends nothing on them ([f75442d](https://github.com/GMOD/gfa-tabix-js/commit/f75442d1f5c270846b69673d6543f127b9b56eda))
-- 9.2.0 ([e1dd21b](https://github.com/GMOD/gfa-tabix-js/commit/e1dd21b9648ed5995b2382e685291f0e5d758478))
 
 ## [9.1.0](https://github.com/GMOD/gfa-tabix-js/compare/v9.0.0...v9.1.0) (2026-11-21)
 
 ### Other Changes
 
-- A cut over its step budget is refused right after its tiles are fetched, before any row is decoded, when the steps it surely keeps of the tiles strictly inside the window and its context already pass the budget: each ref and walk row of a kept walk at its nsteps less a walk row's steps off the reference at its ends, abridged rows and departures' own steps not counted, with fitsBp worked out tile by tile from the window's start ([5ed3315](https://github.com/GMOD/gfa-tabix-js/commit/5ed3315747741ad90d51f2749c82ca0b2e210b5c))
+- A cut over its step budget is refused right after its tiles are fetched, before any row is decoded ([5ed3315](https://github.com/GMOD/gfa-tabix-js/commit/5ed3315747741ad90d51f2749c82ca0b2e210b5c))
+  - This applies when the steps it surely keeps of the tiles strictly inside
+    the window and its context already pass the budget
+  - It counts each ref and walk row of a kept walk at its `nsteps`, less a walk
+    row's steps off the reference at its ends
+  - Abridged rows and departures' own steps are not counted
+  - `fitsBp` is worked out tile by tile from the window's start
 - The README's early refusal paragraph is wrapped as oxfmt wraps it ([00b60d0](https://github.com/GMOD/gfa-tabix-js/commit/00b60d08705bcc512b5d6543e313df8805c304bf))
-- A cut refused before decoding throws exactly the error its finished cut would but for fitsBp: the early count fires only where the window's tiles, records and unit table show that no earlier refusal can come (a malformed row its count reads, the node limit over the ids the tiles' ref rows and routes name with no detail record or attach fetch to bring more, the byte budget over the blocks units read and every tile its records could fetch to attach, the read budget over the most its rows and pieces can hold), and its fitsBp, worked out from the start of the window's context, is narrower than the window refused ([9bba9cf](https://github.com/GMOD/gfa-tabix-js/commit/9bba9cfcf893e7a12023ec32dd74c7407b797b03))
-- RefPath.reach finds the occurrence a stretch reaches by binary search on the node's occurrences in R, which are in order, where it scanned all of them for every choice of a walk row, so a row through a node R passes thousands of times costs a search, not a scan: on pggb chrY's 20,250,624 window reach's own time went from 1.0 s to 0.06 s a cut ([f758534](https://github.com/GMOD/gfa-tabix-js/commit/f758534fdd259b93a81b0df374f6e8b65e33b547))
-- An attach fetch finds the tiles a record's own steps lie in from a map of the sequence's tiles by start, made once a cut, where it filtered every unit of the sequence for each record; the tiles still come in file order: on pggb chrY's 20,250,624 window that filter took 0.3 s a cut ([039126b](https://github.com/GMOD/gfa-tabix-js/commit/039126b2d217a7ebfaf92d2052375d353978efc7))
-- A cut that fetches tiles for records' own steps finds those records with unattachedRecords, which keys the leave and rejoin pieces of the runs it read and nothing more, and then cuts once, where it ran the whole of walkCut, fragments, departures, links and sort, both before the fetch and after it, joining the read rows into runs both times: pggb chrY's 20,250,624 window went from 6.2 s to 4.1 s a cut under the profiler ([8a6251b](https://github.com/GMOD/gfa-tabix-js/commit/8a6251b4ea0bf0fcf56e4712f6cde582346fd966))
-- A cut sorts its departures by each name's rank among the names, the contig position and the leave position, as numbers held beside them, with ties kept in the order given, where its comparator compared the names as strings at every step: on pggb chrY's 20,250,624 window, 524 k departures, the sort went from 0.3 s to 0.06 s a cut ([a2512f3](https://github.com/GMOD/gfa-tabix-js/commit/a2512f31055edfe519d530efbd022f088a32fbb8))
-- A cut holds the links its steps walk in a set of number pairs by open addressing, where it held a Set of targets for every source handle, and asks a node's passes and whether it keeps a node through the direct-mapped memos its other step loops use: on the MHC's 200 kb window at chr6:32.5M, 16.1 M steps and 3.0 M departures, the cut went from 17 s to 10.5 s under the profiler ([28b61f2](https://github.com/GMOD/gfa-tabix-js/commit/28b61f27c887107b191404b51ab5e1aae72b2a83))
-- The tables list each link once by a set of number pairs and sort the links by numbers that order each node id as its decimal string does, where they built every link's L line as a string, keyed a Map on it and sorted the strings: on the MHC's 200 kb window at chr6:32.5M, 4.1 M links among 2.1 M kept nodes, the tables went from 15 s to 12.5 s under the profiler ([5175b91](https://github.com/GMOD/gfa-tabix-js/commit/5175b91d2b05e2439579c1a86930ef5c92b01fd2))
-- A cut mints a placeholder's id from maps keyed by the walk's name, the run's start and its end, where it built the run's name as a string for every placeholder step and keyed one Map on it: on the MHC's 200 kb window at chr6:32.5M, 2.0 M placeholders, minting went from 0.8 s to 0.13 s a cut ([84bd551](https://github.com/GMOD/gfa-tabix-js/commit/84bd55160ce78cdfe6970e7e815caa45a51fb307))
-- The README says a file malformed beyond what the early refusal rules out may be refused as too large before its fault is found, which a window narrow enough to cut then reports ([0d30644](https://github.com/GMOD/gfa-tabix-js/commit/0d3064476ea8d724d27d383039028a35e8aa8062))
-- Tests in the suite pin what the superlinear-cut commits kept the same: RefPath.reach finds what a scan of every occurrence finds; the tables list each link once in the order its L line sorts as a string, for ids that sort otherwise as numbers, negatives, 10-digit ids and ids just below 1e12, among tens of thousands of links with repeats and handles alike in their low 32 bits; walkCut lists each link once in the order first walked and sorts departures by name strings with ties in the order given; and unattachedRecords finds, record for record, what the cut before an attach fetch found, over every window of four fixtures with attach fetches ([09baeac](https://github.com/GMOD/gfa-tabix-js/commit/09baeac52292664736c84ce4906a55290755b0e7))
-- 9.1.0 ([9983c3f](https://github.com/GMOD/gfa-tabix-js/commit/9983c3f7e79d5d0ac21e4e8ebe52921da42d703e))
+- A cut refused before decoding throws exactly the error its finished cut would, but for `fitsBp` ([9bba9cf](https://github.com/GMOD/gfa-tabix-js/commit/9bba9cfcf893e7a12023ec32dd74c7407b797b03))
+  - The early count fires only where the window's tiles, records and unit table
+    show that no earlier refusal can come
+  - The earlier refusals are a malformed row its count reads, the node limit
+    over the ids the tiles' ref rows and routes name with no detail record or
+    attach fetch to bring more, the byte budget over the blocks units read and
+    every tile its records could fetch to attach, and the read budget over the
+    most its rows and pieces can hold
+  - Its `fitsBp`, worked out from the start of the window's context, is
+    narrower than the window refused
+- `RefPath.reach` finds the occurrence a stretch reaches by binary search on the node's occurrences in R ([f758534](https://github.com/GMOD/gfa-tabix-js/commit/f758534fdd259b93a81b0df374f6e8b65e33b547))
+  - The occurrences are in order
+  - It scanned all of them for every choice of a walk row before
+  - A row through a node R passes thousands of times costs a search, not a scan
+  - On pggb chrY's 20,250,624 window, `reach`'s own time went from 1.0 s to
+    0.06 s a cut
+- An attach fetch finds the tiles a record's own steps lie in from a map of the sequence's tiles by start ([039126b](https://github.com/GMOD/gfa-tabix-js/commit/039126b2d217a7ebfaf92d2052375d353978efc7))
+  - The map is made once a cut, where it filtered every unit of the sequence
+    for each record
+  - The tiles still come in file order
+  - On pggb chrY's 20,250,624 window that filter took 0.3 s a cut
+- A cut that fetches tiles for records' own steps finds those records with `unattachedRecords`, then cuts once ([8a6251b](https://github.com/GMOD/gfa-tabix-js/commit/8a6251b4ea0bf0fcf56e4712f6cde582346fd966))
+  - `unattachedRecords` keys the leave and rejoin pieces of the runs it read
+    and nothing more
+  - Before, it ran the whole of `walkCut`, fragments, departures, links and
+    sort, both before the fetch and after it, joining the read rows into runs
+    both times
+  - pggb chrY's 20,250,624 window went from 6.2 s to 4.1 s a cut under the
+    profiler
+- A cut sorts its departures by numbers held beside them ([a2512f3](https://github.com/GMOD/gfa-tabix-js/commit/a2512f31055edfe519d530efbd022f088a32fbb8))
+  - The numbers are each name's rank among the names, the contig position and
+    the leave position
+  - Ties are kept in the order given
+  - Its comparator compared the names as strings at every step before
+  - On pggb chrY's 20,250,624 window, 524 k departures, the sort went from
+    0.3 s to 0.06 s a cut
+- A cut holds the links its steps walk in a set of number pairs by open addressing ([28b61f2](https://github.com/GMOD/gfa-tabix-js/commit/28b61f27c887107b191404b51ab5e1aae72b2a83))
+  - It held a Set of targets for every source handle before
+  - It asks a node's passes and whether it keeps a node through the
+    direct-mapped memos its other step loops use
+  - On the MHC's 200 kb window at chr6:32.5M, 16.1 M steps and 3.0 M
+    departures, the cut went from 17 s to 10.5 s under the profiler
+- The tables list each link once by a set of number pairs ([5175b91](https://github.com/GMOD/gfa-tabix-js/commit/5175b91d2b05e2439579c1a86930ef5c92b01fd2))
+  - The tables sort the links by numbers that order each node id as its decimal
+    string does
+  - They built every link's L line as a string, keyed a Map on it and sorted
+    the strings before
+  - On the MHC's 200 kb window at chr6:32.5M, 4.1 M links among 2.1 M kept
+    nodes, the tables went from 15 s to 12.5 s under the profiler
+- A cut mints a placeholder's id from maps keyed by the walk's name, the run's start and its end ([84bd551](https://github.com/GMOD/gfa-tabix-js/commit/84bd55160ce78cdfe6970e7e815caa45a51fb307))
+  - It built the run's name as a string for every placeholder step and keyed
+    one Map on it before
+  - On the MHC's 200 kb window at chr6:32.5M, 2.0 M placeholders, minting went
+    from 0.8 s to 0.13 s a cut
+- The README says a file malformed beyond what the early refusal rules out may be refused as too large ([0d30644](https://github.com/GMOD/gfa-tabix-js/commit/0d3064476ea8d724d27d383039028a35e8aa8062))
+  - The refusal may come before its fault is found
+  - A window narrow enough to cut then reports the fault
+- Tests in the suite pin what the superlinear-cut commits kept the same ([09baeac](https://github.com/GMOD/gfa-tabix-js/commit/09baeac52292664736c84ce4906a55290755b0e7))
+  - `RefPath.reach` finds what a scan of every occurrence finds
+  - The tables list each link once in the order its L line sorts as a string,
+    for ids that sort otherwise as numbers, negatives, 10-digit ids and ids
+    just below 1e12, among tens of thousands of links with repeats and
+    handles alike in their low 32 bits
+  - `walkCut` lists each link once in the order first walked and sorts
+    departures by name strings with ties in the order given
+  - `unattachedRecords` finds, record for record, what the cut before an attach
+    fetch found, over every window of four fixtures with attach fetches
 
 ## [9.0.0](https://github.com/GMOD/gfa-tabix-js/compare/v8.0.2...v9.0.0) (2026-11-21)
 
 ### Other Changes
 
-- A test has 30 s, where vitest's default 5 s failed three every-window tests of walkReader on a slow CI runner: they took 4 to 4.98 s on the run before, with nothing of theirs changed ([eba8731](https://github.com/GMOD/gfa-tabix-js/commit/eba8731c99c2c078121fc4e645eb6f14e80a5d66))
-- A change is a deletion only where it runs 0 bp of the haplotype's own and an insertion only where it leaves out 0 bp of the reference, and anything else is a replacement at any size ratio with both sizes in its tag: a mark's two sides sum its departures that change length, so a SNP joined to a deletion leaves it a deletion and C4's common change reads del 6.37kb; no 50 bp side or 5% ratio names a change, lopsided, lopsidedKind and LOPSIDED_RATIO are gone, and shifts pair the same losses and gains as before ([f4ce59b](https://github.com/GMOD/gfa-tabix-js/commit/f4ce59b103415cfc104d21ce74027ff3fb657ac6))
-- The row-label table says what MHC's repl 86.6kb->1bp joins: an 86,048 bp deletion whose 1 bp of the haplotype's own comes from the small indels the join chains to it, 52 to 54 departures in the 26 carriers, not one 1 bp insertion ([964d4da](https://github.com/GMOD/gfa-tabix-js/commit/964d4da048ee6bb62184409a05e9327bcf85d17c))
-- A mark is made only of the departures that change R's length, walk it against it or walk it again, states its two sides as refLength and altLength, and keys its state on its kind as well as its size, so a SNP beside C4's deletion no longer widens it to 6,461 bp, the 4 haplotypes at chr22:37,509,713 that walk 1 bp in place of 120 are no longer named del 119bp with the 206 that leave out 119, a shift reads shift 32.7kb->32.7kb, a shift pairs only a deletion with an insertion or duplication, and formContradictions reports a member whose change is named other than its state's ([6abc2a1](https://github.com/GMOD/gfa-tabix-js/commit/6abc2a169694e8584a57fdf624555f0a55b730cf))
-- A departure under 50 bp on both sides joins only another such, so CYP2D6's 13.7 kb gain reads ins 13.7kb rather than repl 1bp->13.7kb while large departures that overlap still join across a small one, as AMY1's dup 113kb->207kb does; no shift is named any more, a deletion and an insertion elsewhere staying two changes, with shiftedBp, pairShifts, onlyShifts and the s state keys gone; a duplication gives both its sides where it leaves R out; formTag names the changes that tell apart two forms that would read alike, so C4's two del 32.7kb +1 rows read del 32.7kb, del 6.37kb and del 32.7kb, repl 6.32kb->32.7kb; and formContradictions joins as structuralForms does and takes changeKind from it ([98e9f63](https://github.com/GMOD/gfa-tabix-js/commit/98e9f6396474ff0d58f657800b6e2321bc216112))
-- A row label names every change as large as the form's largest as printed, one drawn over R before one at a point, sizing a replacement or duplication by its larger side, so C4's 95 read del 32.7kb, ins 32.7kb where the label had named only the insertion the row draws as a hairline, and describeForm lists changes in the same order ([5f465fa](https://github.com/GMOD/gfa-tabix-js/commit/5f465fab411bda86d9fb86a16999d0904d91b5c6))
+- A test has 30 s in place of vitest's default 5 s ([eba8731](https://github.com/GMOD/gfa-tabix-js/commit/eba8731c99c2c078121fc4e645eb6f14e80a5d66))
+  - The default 5 s failed three every-window tests of `walkReader` on a slow
+    CI runner
+  - They took 4 to 4.98 s on the run before, with nothing of theirs changed
+- A change is a deletion only where it runs 0 bp of the haplotype's own ([f4ce59b](https://github.com/GMOD/gfa-tabix-js/commit/f4ce59b103415cfc104d21ce74027ff3fb657ac6))
+  - A change is an insertion only where it leaves out 0 bp of the reference
+  - Anything else is a replacement at any size ratio, with both sizes in its
+    tag
+  - A mark's two sides sum its departures that change length, so a SNP joined
+    to a deletion leaves it a deletion and C4's common change reads
+    `del 6.37kb`
+  - `lopsided`, `lopsidedKind` and `LOPSIDED_RATIO` are gone, and no 50 bp side
+    or 5% ratio names a change
+  - `shifts` pair the same losses and gains as before
+- The row-label table says what MHC's `repl 86.6kb->1bp` joins ([964d4da](https://github.com/GMOD/gfa-tabix-js/commit/964d4da048ee6bb62184409a05e9327bcf85d17c))
+  - It joins an 86,048 bp deletion
+  - Its 1 bp of the haplotype's own comes from the small indels the join chains
+    to it, 52 to 54 departures in the 26 carriers
+  - It is not one 1 bp insertion
+- A mark is made only of the departures that change R's length, walk it against it or walk it again ([6abc2a1](https://github.com/GMOD/gfa-tabix-js/commit/6abc2a169694e8584a57fdf624555f0a55b730cf))
+  - A mark states its two sides as `refLength` and `altLength`
+  - A mark keys its state on its kind as well as its size
+  - A SNP beside C4's deletion no longer widens it to 6,461 bp, and the 4
+    haplotypes at chr22:37,509,713 that walk 1 bp in place of 120 are no
+    longer named `del 119bp` with the 206 that leave out 119
+  - A shift reads `shift 32.7kb->32.7kb`, and a shift pairs only a deletion
+    with an insertion or duplication
+  - `formContradictions` reports a member whose change is named other than its
+    state's
+- A departure under 50 bp on both sides joins only another such ([98e9f63](https://github.com/GMOD/gfa-tabix-js/commit/98e9f6396474ff0d58f657800b6e2321bc216112))
+  - CYP2D6's 13.7 kb gain reads `ins 13.7kb` rather than `repl 1bp->13.7kb`,
+    while large departures that overlap still join across a small one, as
+    AMY1's `dup 113kb->207kb` does
+  - No shift is named any more, a deletion and an insertion elsewhere staying
+    two changes, with `shiftedBp`, `pairShifts`, `onlyShifts` and the `s`
+    state keys gone
+  - A duplication gives both its sides where it leaves R out
+  - `formTag` names the changes that tell apart two forms that would read
+    alike, so C4's two `del 32.7kb +1` rows read `del 32.7kb`, `del 6.37kb`
+    and `del 32.7kb, repl 6.32kb->32.7kb`
+  - `formContradictions` joins as `structuralForms` does and takes `changeKind`
+    from it
+- A row label names every change as large as the form's largest as printed ([5f465fa](https://github.com/GMOD/gfa-tabix-js/commit/5f465fab411bda86d9fb86a16999d0904d91b5c6))
+  - It puts one drawn over R before one at a point
+  - It sizes a replacement or duplication by its larger side
+  - C4's 95 read `del 32.7kb, ins 32.7kb` where the label had named only the
+    insertion the row draws as a hairline
+  - `describeForm` lists changes in the same order
 
 ## [8.0.2](https://github.com/GMOD/gfa-tabix-js/compare/v8.0.1...v8.0.2) (2026-11-21)
 
 ### Other Changes
 
-- A cut of every haplotype takes under half the time, with the same tables: walkCut's loops over a walk's steps are functions of their own, which V8 keeps compiled where the one long function fell out of compiled code at the end of each inner loop; links, kept nodes, node indexes and off-reference placements ask a memo before a Map or Set; steps that follow the reference make no object; a unit's rows are checked in one pass; runs along the reference decode from typed columns; and a cut's gaps are computed when read ([98cb1ff](https://github.com/GMOD/gfa-tabix-js/commit/98cb1ff9de5cd79fab8c3fd80484f8c7c0c199a1))
-- A cut's memos are tested on nodes whose ids share a slot: ids 65,536 apart are kept, linked, indexed and placed each as itself, which the fixtures' small ids never asked ([3c324d0](https://github.com/GMOD/gfa-tabix-js/commit/3c324d08d619a63ad055296b469d48d2bf3d0f07))
-- Release-check skips a window no tile of the sequence overlaps and says so: its windows are chr22 coordinates, and on a shorter contig it threw reading the first of no tiles ([419896c](https://github.com/GMOD/gfa-tabix-js/commit/419896ca20857d20dcaa4e1877dbdc9511aadacc))
+- A cut of every haplotype takes under half the time, with the same tables ([98cb1ff](https://github.com/GMOD/gfa-tabix-js/commit/98cb1ff9de5cd79fab8c3fd80484f8c7c0c199a1))
+  - `walkCut`'s loops over a walk's steps are functions of their own, which V8
+    keeps compiled where the one long function fell out of compiled code at
+    the end of each inner loop
+  - Links, kept nodes, node indexes and off-reference placements ask a memo
+    before a Map or Set
+  - Steps that follow the reference make no object
+  - A unit's rows are checked in one pass
+  - Runs along the reference decode from typed columns, and a cut's gaps are
+    computed when read
+- A cut's memos are tested on nodes whose ids share a slot ([3c324d0](https://github.com/GMOD/gfa-tabix-js/commit/3c324d08d619a63ad055296b469d48d2bf3d0f07))
+  - Ids 65,536 apart are kept, linked, indexed and placed each as itself
+  - The fixtures' small ids never asked this
+- `release-check` skips a window no tile of the sequence overlaps and says so ([419896c](https://github.com/GMOD/gfa-tabix-js/commit/419896ca20857d20dcaa4e1877dbdc9511aadacc))
+  - Its windows are chr22 coordinates
+  - On a shorter contig it threw reading the first of no tiles
 - A #reference, #haplotype or #hole line that carries a tag is tested to read as the line without it: no test held a tagged #hole line ([e0572f8](https://github.com/GMOD/gfa-tabix-js/commit/e0572f86bcb0554efbf58d86d65ed12ef6699726))
-- A table whose entries leave a gap, overlap or are out of file order is refused: the entries cover the bytes from the end of the table before, or of the header unit, to the table's own offset, and a table that left out a unit's entry read as a sequence without that unit, so a window over it drew nothing and said nothing ([0c2b7e0](https://github.com/GMOD/gfa-tabix-js/commit/0c2b7e0579663a43ac84304f30a5f688f7dba2ef))
+- A table whose entries leave a gap, overlap or are out of file order is refused ([0c2b7e0](https://github.com/GMOD/gfa-tabix-js/commit/0c2b7e0579663a43ac84304f30a5f688f7dba2ef))
+  - The entries cover the bytes from the end of the table before, or of the
+    header unit, to the table's own offset
+  - A table that left out a unit's entry read as a sequence without that unit
+  - A window over it drew nothing and said nothing
 - The README says a table whose entries leave bytes out is refused ([ece3cbd](https://github.com/GMOD/gfa-tabix-js/commit/ece3cbdcd0738360ecd414bcf4cfc9f1935a477a))
 
 ## [8.0.1](https://github.com/GMOD/gfa-tabix-js/compare/v8.0.0...v8.0.1) (2026-11-20)
 
 ### Other Changes
 
-- A window inside a hole in the reference returns the departures a piece makes across it: the drawn stretch is the window and its context widened to the reference nodes on it, as walk format 8's Reading a window says, so with no node under the window it was empty and a jump inside one piece came back nowhere while the same jump as a record came back ([7b1c525](https://github.com/GMOD/gfa-tabix-js/commit/7b1c525afab105d1a823d98b540aba857b969b77))
+- A window inside a hole in the reference returns the departures a piece makes across it ([7b1c525](https://github.com/GMOD/gfa-tabix-js/commit/7b1c525afab105d1a823d98b540aba857b969b77))
+  - The drawn stretch is the window and its context widened to the reference
+    nodes on it, as walk format 8's Reading a window says
+  - With no node under the window it was empty, and a jump inside one piece
+    came back nowhere while the same jump as a record came back
 - The drawn stretch holds the window and its context ([d85d1fc](https://github.com/GMOD/gfa-tabix-js/commit/d85d1fc857a6cb8fa2e71d04a40ca69239f2d40b))
 - WalkCut's description: the drawn stretch holds the window and its context ([e53cdca](https://github.com/GMOD/gfa-tabix-js/commit/e53cdcae739f8ca56106eb82d04292a647947cde))
 - Where a cut places a node the reference passes more than once when several passes or none are over the window ([f897aeb](https://github.com/GMOD/gfa-tabix-js/commit/f897aeb2ad304a04e074b4f5bac5a28d32b12daf))
 - Formatting ([aada440](https://github.com/GMOD/gfa-tabix-js/commit/aada44057d43167210c1731a2b212f90c28a1892))
-- Links 'between' lists the reference's link from one tile to the next when a cut's keep leaves the reference out, and an abridged piece's step from one ref row to the next where one block runs over both: the ref rows' piece ends join like the walk rows', and a blocks row links across the rows its blocks cover, as a walk row's stretch along R does ([6e5c0d3](https://github.com/GMOD/gfa-tabix-js/commit/6e5c0d3b1c27bbac06c1bd8ad611856a01e7c8a8))
+- Links `'between'` lists the reference's link from one tile to the next ([6e5c0d3](https://github.com/GMOD/gfa-tabix-js/commit/6e5c0d3b1c27bbac06c1bd8ad611856a01e7c8a8))
+  - This applies when a cut's keep leaves the reference out
+  - It also lists an abridged piece's step from one ref row to the next where
+    one block runs over both
+  - The ref rows' piece ends join like the walk rows'
+  - A blocks row links across the rows its blocks cover, as a walk row's
+    stretch along R does
 
 ## [8.0.0](https://github.com/GMOD/gfa-tabix-js/compare/v7.0.0...v8.0.0) (2026-11-20)
 
 ### Other Changes
 
-- A cut with links 'between' lists the links other walks take between its nodes: the ref rows', the routes', a walk row's steps along R across two ref rows, a blocks row's jumps from block to block, and the joins between consecutive pieces of a line, in every tile it reads, where both ends are among its nodes. graph-walks 7 listed only the kept walks' links, so a cut of a few haplotypes drew KIV-2's copies as a straight run; on HPRC's KIV-2 window it now lists the 8,938 links counts find between its nodes, at about 70 ms over a walked cut. links is 'walked' (the default, 7's true), 'between' or 'none' (7's false), and a sweep over every fixture holds each listed link to the GFA, each counted one between the cut's nodes to the list, and each walked one to it ([c62de50](https://github.com/GMOD/gfa-tabix-js/commit/c62de50afd6b870a4113fe6eb53ef375a3c0edde))
+- A cut with links `'between'` lists the links other walks take between its nodes ([c62de50](https://github.com/GMOD/gfa-tabix-js/commit/c62de50afd6b870a4113fe6eb53ef375a3c0edde))
+  - It lists the ref rows', the routes', a walk row's steps along R across two
+    ref rows, a blocks row's jumps from block to block, and the joins between
+    consecutive pieces of a line, in every tile it reads, where both ends are
+    among its nodes
+  - graph-walks 7 listed only the kept walks' links, so a cut of a few
+    haplotypes drew KIV-2's copies as a straight run
+  - On HPRC's KIV-2 window it now lists the 8,938 links `counts` find between
+    its nodes, at about 70 ms over a walked cut
+  - `links` is `'walked'` (the default, 7's `true`), `'between'` or `'none'`
+    (7's `false`)
+  - A sweep over every fixture holds each listed link to the GFA, each counted
+    one between the cut's nodes to the list, and each walked one to it
 
 ## [7.0.0](https://github.com/GMOD/gfa-tabix-js/compare/v6.2.0...v7.0.0) (2026-11-19)
 
@@ -297,7 +464,6 @@ Commits: [b11b0aa](https://github.com/GMOD/gfa-tabix-js/commit/b11b0aa01d965843d
 - A departure says where the steps it holds break, and the harness holds each link to it ([7e04c96](https://github.com/GMOD/gfa-tabix-js/commit/7e04c9615fb7b4ca39eddd414eb8d9c7a0772b4d))
 - A record's steps are one run where its pieces are consecutive pieces of one W line ([a7525fb](https://github.com/GMOD/gfa-tabix-js/commit/a7525fba8ccfd12542b5793712f5a1ee9b05a457))
 - The hosted HPRC walk file is format 7, which graph-walks 6 reads, until it is rebuilt ([cdf2e6e](https://github.com/GMOD/gfa-tabix-js/commit/cdf2e6e68e9c2f5d4f49c493f31065548691a904))
-- 7.0.0 ([402ce92](https://github.com/GMOD/gfa-tabix-js/commit/402ce92e2acedd364e30ffb53533089c9dd00901))
 - A cut copies each departure record before giving it steps, and a row short of its fixed columns is a WalkRowError ([16b4f72](https://github.com/GMOD/gfa-tabix-js/commit/16b4f7249f9b3ff83823e8e7b688e2323322dbcc))
 - A node off the reference lies at a step the cut returns, so an abridged file cuts as the file built without abridging ([031ab8f](https://github.com/GMOD/gfa-tabix-js/commit/031ab8fc89115f9186fcf3003089a78a8f19c850))
 - A departure's break follows from the steps a cut returns, so an abridged file states the break its unabridged twin does ([d20d416](https://github.com/GMOD/gfa-tabix-js/commit/d20d416c47d51780f9bf8c465216dbe3f2ee3eac))
@@ -307,34 +473,112 @@ Commits: [b11b0aa](https://github.com/GMOD/gfa-tabix-js/commit/b11b0aa01d965843d
 - Fixtures gapnan.R and secondline.R, each with its twin built with --abridge-steps 0 --abridge-bytes 0 ([0d38fc8](https://github.com/GMOD/gfa-tabix-js/commit/0d38fc812bf7a6493d8c4999f0a18ac7c313626d))
 - The twin test holds gapnan.R to its twin but for a NaN breakpoint beside an unbuilt abridged piece, which a test of its own states ([e713710](https://github.com/GMOD/gfa-tabix-js/commit/e7137107ea844f7f019027f4b9bd1d3ec1ac8c24))
 - A test places a departure's steps that lead to its rejoin at the offset its walk has them, past the sequence its record is missing ([5fcdd68](https://github.com/GMOD/gfa-tabix-js/commit/5fcdd68bc8a18a1462bb5343777e512a99b2b64b))
-- The README states the twin claim's scope and its two exceptions, that fragments come in no stated order, and that a node's place moves with the window and the walks kept ([0d85db1](https://github.com/GMOD/gfa-tabix-js/commit/0d85db17e680d5f2ce48cd0e6a18b981a5c27007))
+- The README states the twin claim's scope and its two exceptions ([0d85db1](https://github.com/GMOD/gfa-tabix-js/commit/0d85db17e680d5f2ce48cd0e6a18b981a5c27007))
+  - The README states that fragments come in no stated order
+  - The README states that a node's place moves with the window and the walks
+    kept
 - The README names the format 8 HPRC release 2.1 walk files jbrowse.org hosts, for GRCh38 and CHM13 ([2e30e0f](https://github.com/GMOD/gfa-tabix-js/commit/2e30e0fd41699e0b24a1cbf367b01c0f226a7b54))
-- The twin test lets an abridged cut's unread breakpoint be NaN only beside a piece the cut did not build, one ending where the segment starts or starting where it ends ([af3818f](https://github.com/GMOD/gfa-tabix-js/commit/af3818f572efe58a6c46fc5b908cec4a36789c78))
+- The twin test lets an abridged cut's unread breakpoint be `NaN` only beside a piece the cut did not build ([af3818f](https://github.com/GMOD/gfa-tabix-js/commit/af3818f572efe58a6c46fc5b908cec4a36789c78))
+  - That piece ends where the segment starts or starts where it ends
 - A cut's tables carry the walk file's revisited count, so a reader of them knows whether a run off the reference can be a copy of reference sequence ([c6457d3](https://github.com/GMOD/gfa-tabix-js/commit/c6457d3b281233c0dac24226e39f3ad27492b64b))
-- CUT_PRESETS names the options a browser track and a static figure cut a window with, the same context, containment and attach limit in both, so one region draws one graph in every reader ([aa4c89a](https://github.com/GMOD/gfa-tabix-js/commit/aa4c89ad0cfee22a3f7ff33bee82778d36a79ab9))
+- `CUT_PRESETS` names the options a browser track and a static figure cut a window with ([aa4c89a](https://github.com/GMOD/gfa-tabix-js/commit/aa4c89ad0cfee22a3f7ff33bee82778d36a79ab9))
+  - Both use the same context, containment and attach limit
+  - One region draws one graph in every reader
 - AbridgedWalks(tables) counts each walk's steps and bp a cut did not load, and abridgedText says them in words ([4b14ee3](https://github.com/GMOD/gfa-tabix-js/commit/4b14ee334e0b4ac9a1d9337a596db41facf2f345))
-- GraphTables.revisited is listed in Changes in 7 as the one required addition a host building its own tables passes, NaN where it states none, and its comment reads as the README does ([f44c213](https://github.com/GMOD/gfa-tabix-js/commit/f44c213b634719100e78a9e2f07e767bef41545a))
+- `GraphTables.revisited` is listed in Changes in 7 as the one required addition ([f44c213](https://github.com/GMOD/gfa-tabix-js/commit/f44c213b634719100e78a9e2f07e767bef41545a))
+  - A host building its own tables passes it
+  - It is `NaN` where it states none
+  - Its comment reads as the README does
 - Graph.tables reads each fragment's refStarts step for step, NaN where a host's fragment states none or fewer than its ids ([bcd4fe4](https://github.com/GMOD/gfa-tabix-js/commit/bcd4fe489a2717c5740b453ef551284d97ff7957))
-- AbridgedWalks lists a walk by the bp of its runs off the reference the cut did not load, and abridgedText says only that, so a walk the cut draws exactly is not listed ([364ccb0](https://github.com/GMOD/gfa-tabix-js/commit/364ccb0262647dec301e16bacc75582990ee89fc))
+- `abridgedWalks` lists a walk by the bp of its runs off the reference the cut did not load ([364ccb0](https://github.com/GMOD/gfa-tabix-js/commit/364ccb0262647dec301e16bacc75582990ee89fc))
+  - `abridgedText` says only that
+  - A walk the cut draws exactly is not listed
 - Reader.header() has a graph and a leftout key only where the walk file states them, as the README says ([8fd27e8](https://github.com/GMOD/gfa-tabix-js/commit/8fd27e84c6a3cc7f6e8ae173268fb023cd8ecd9b))
 - Tests hold a step's pass off the window, a placeholder step off the reference, and graph as the tag of that name alone ([8df8f81](https://github.com/GMOD/gfa-tabix-js/commit/8df8f819678e902386dfc64763fe7264e02c38c7))
 - CUT_PRESETS, each preset and WALK_BUDGETS are frozen, and the preset test that the table pinned is gone ([778d260](https://github.com/GMOD/gfa-tabix-js/commit/778d26034461df1043b8d8a8b38cbca4e32f5ca5))
-- The README lists every host in one place, names WalkGraph's revisited argument, and build.sh says the older twins keep the default abridge budgets, which abridge none of their tiles ([96982e7](https://github.com/GMOD/gfa-tabix-js/commit/96982e72fbe06a8259dd45b2596f96813d8c8f69))
+- The README lists every host in one place and names `WalkGraph`'s `revisited` argument ([96982e7](https://github.com/GMOD/gfa-tabix-js/commit/96982e72fbe06a8259dd45b2596f96813d8c8f69))
+  - `build.sh` says the older twins keep the default abridge budgets
+  - Those budgets abridge none of their tiles
 - The WALK_BUDGETS test spells the budgets out rather than changing them, now that they are frozen, and the new code is formatted and lint clean ([b7b9349](https://github.com/GMOD/gfa-tabix-js/commit/b7b9349bcbf6f1db8cd0f9635ebbd25db0508500))
-- WalkChunk exports the steps of decoding a tile and finds a blocks row's positions in one place, and stepBudgetError and readSteps take any row with its steps, so a second reader of the rows shares them ([378b884](https://github.com/GMOD/gfa-tabix-js/commit/378b884a397275e754d5941bf8d22e067e5c4eb6))
-- Reader.counts counts, over a window, how many of the file's haplotypes step each node and link and how often, as it decodes the rows a cut of every walk reads, and states of each count that it is exact or why it may fall short ([638de51](https://github.com/GMOD/gfa-tabix-js/commit/638de5148892c41ef5c4ac3aa1813db5f55c51e6))
-- Counts.R and its abridged twin, and tests of distinct haplotypes against passes, steps against the reference, links either way round, the window's haplotypes, unattached and unloaded runs, and the budgets ([5c50b90](https://github.com/GMOD/gfa-tabix-js/commit/5c50b90649109d3f661964a2b44f06386126e257))
+- `WalkChunk` exports the steps of decoding a tile and finds a blocks row's positions in one place ([378b884](https://github.com/GMOD/gfa-tabix-js/commit/378b884a397275e754d5941bf8d22e067e5c4eb6))
+  - `stepBudgetError` and `readSteps` take any row with its steps
+  - A second reader of the rows shares them
+- `Reader.counts` counts how many of the file's haplotypes step each node and link over a window ([638de51](https://github.com/GMOD/gfa-tabix-js/commit/638de5148892c41ef5c4ac3aa1813db5f55c51e6))
+  - It counts how often they step as well
+  - It decodes the rows a cut of every walk reads
+  - It states of each count that it is exact or why it may fall short
+- `counts.R` and its abridged twin, and tests of the counts ([5c50b90](https://github.com/GMOD/gfa-tabix-js/commit/5c50b90649109d3f661964a2b44f06386126e257))
+  - The tests cover distinct haplotypes against passes and steps against the
+    reference
+  - The tests cover links either way round and the window's haplotypes
+  - The tests cover unattached and unloaded runs and the budgets
 - The README documents counts: what they count, what exact and each lower bound mean, and what they cost ([d76aac2](https://github.com/GMOD/gfa-tabix-js/commit/d76aac22d9ff1a0f27695596fcc6bdb080a0ba5c))
-- Counts take a piece for a record's own steps only where it holds some, as a cut does, so with expand they read the bytes an expanded cut of every walk reads and no piece that only touches a record ([a927163](https://github.com/GMOD/gfa-tabix-js/commit/a927163dfa539b87f58512576fbe3440d6339532))
-- Counts refused by the step budget say so in their own words, what the window's rows hold and what to count instead, and offer no choice of haplotypes and no graph ([13b4f1e](https://github.com/GMOD/gfa-tabix-js/commit/13b4f1eb14d6823ac511ddae7872296a8647e522))
-- Twocontigs.R, a haplotype whose two contigs step one node, and contained.R, the review's random graph 11, with tests that the node counts the haplotype once and both steps, and that a contained count with context has the link its cut keeps before the drawn stretch ([1bcf4d9](https://github.com/GMOD/gfa-tabix-js/commit/1bcf4d980b57632c3f3f7b574076d8f9b3f4309d))
-- A truth sweep counts each node's and link's haplotypes and passes from every R fixture's GFA and holds reader.counts to them over a grid of windows, both contexts, contained both ways and three expansions: none above, exact only where equal, the reasons where they belong, every once-passed node on the drawn stretch and link between two exact, every node and link of the cut counted, and expanded reads equal to an expanded cut's ([f4703b5](https://github.com/GMOD/gfa-tabix-js/commit/f4703b568e123b9a62cecc0bf4b38353c3e821ea))
-- The README's counts call no count a frequency: mask 0 is how many of the graph's haplotypes step it and at least that many otherwise, exactness rests on gfa-to-tabix's claim C27 and check N2, a shown haplotype can be counted where its fragment does not step, reads with expand match a cut's, and a new section says what a consumer may and may not do with the numbers ([8f6d491](https://github.com/GMOD/gfa-tabix-js/commit/8f6d4917054c8e6f5a37c37a4149b9298963b436))
-- Counts mark a node or link exact by its passes only in a file whose header states revisited:i:0, of which walk format 8 now promises that a step on a reference node is filed at its pass; a file with revisited nodes, or one that states no revisited, is promised nothing of the kind, so its counts are lower bounds with elsewhere, bar a haplotype count of every haplotype the file holds; the truth sweep holds each of the 57 fixtures to its own header and to the GFA's count of haplotypes, and three files gfa-to-tabix breaks by hand show what a count there reports ([2d43528](https://github.com/GMOD/gfa-tabix-js/commit/2d435287c02892cbfc5923d5e59c830648eec4ca))
-- Counts refused by the byte budget say so in their own words: what the read would fetch, a narrower window to count where one fits, a smaller attachBp where the tiles fetched to attach are what is over, and no graph to see or haplotypes to choose; the error's fields stay a cut's ([6ce85e0](https://github.com/GMOD/gfa-tabix-js/commit/6ce85e0c4e06259de43e19ce68c155ab05e5ffc8))
-- The README's counts say what walk format 8 promises and for which files: exact counts rest on the format in a file that states revisited:i:0 and are lower bounds in any other, an exact count reads N of the M haplotypes the file holds with M haplotypes.file, a file that states 0 and breaks the rule is for gfa-to-tabix's checkers to refuse, and the sentence that called the rule a guarantee of gfa-to-tabix alone is gone ([a4b0834](https://github.com/GMOD/gfa-tabix-js/commit/a4b0834988cd82c599a7a389f08857e729ef2d07))
-- A node on the reference states the strand the reference steps it on: the ref row that places a node gives its handle, which the cut dropped, so a node a haplotype's walk brings in from outside the stretch the cut's reference walk steps had a reference position and no strand, and a host read it as forward; PlacedNode, WalkNode and referenceNodes gain reversed and the tables nodes.reversed, at no read more, with strand.R, whose reference walks two nodes reversed that a haplotype walks back into a cut of the first ([581302a](https://github.com/GMOD/gfa-tabix-js/commit/581302a899eca1f84110f9cb9f5d66021bf65ec3))
-- A byte refusal never advises the window it refuses or a wider one: where every tile of a window fits the budget and the tiles fetched to attach take its read over, the span that fits was counted a tile at a time and came out as the tile, 20 bp for a refused 10 bp window; it is now the widest narrower span whose read fits, found by halving, and no zoom where a window of the first base is over; a cut says Zoom in to about 9bp there and counts say Count a window of about 9bp or less ([730e752](https://github.com/GMOD/gfa-tabix-js/commit/730e752bc0c6ea27e0067d7819ed0b6867c585ec))
+- Counts take a piece for a record's own steps only where it holds some, as a cut does ([a927163](https://github.com/GMOD/gfa-tabix-js/commit/a927163dfa539b87f58512576fbe3440d6339532))
+  - With `expand` they read the bytes an expanded cut of every walk reads
+  - They read no piece that only touches a record
+- Counts refused by the step budget say so in their own words ([13b4f1e](https://github.com/GMOD/gfa-tabix-js/commit/13b4f1eb14d6823ac511ddae7872296a8647e522))
+  - The message says what the window's rows hold and what to count instead
+  - It offers no choice of haplotypes and no graph
+- `twocontigs.R` and `contained.R`, with tests for each ([1bcf4d9](https://github.com/GMOD/gfa-tabix-js/commit/1bcf4d980b57632c3f3f7b574076d8f9b3f4309d))
+  - `twocontigs.R` is a haplotype whose two contigs step one node
+  - `contained.R` is the review's random graph 11
+  - A test checks that the node counts the haplotype once and both steps
+  - A test checks that a contained count with context has the link its cut
+    keeps before the drawn stretch
+- A truth sweep counts each node's and link's haplotypes and passes from every R fixture's GFA ([f4703b5](https://github.com/GMOD/gfa-tabix-js/commit/f4703b568e123b9a62cecc0bf4b38353c3e821ea))
+  - It holds `reader.counts` to them over a grid of windows, both contexts,
+    contained both ways and three expansions
+  - The checks are none above, exact only where equal, the reasons where they
+    belong, every once-passed node on the drawn stretch and link between two
+    exact, every node and link of the cut counted, and expanded reads equal
+    to an expanded cut's
+- The README's counts call no count a frequency ([8f6d491](https://github.com/GMOD/gfa-tabix-js/commit/8f6d4917054c8e6f5a37c37a4149b9298963b436))
+  - Mask 0 is how many of the graph's haplotypes step it, and at least that
+    many otherwise
+  - Exactness rests on gfa-to-tabix's claim C27 and check N2
+  - A shown haplotype can be counted where its fragment does not step
+  - Reads with `expand` match a cut's
+  - A new section says what a consumer may and may not do with the numbers
+- Counts mark a node or link exact by its passes only in a file whose header states `revisited:i:0` ([2d43528](https://github.com/GMOD/gfa-tabix-js/commit/2d435287c02892cbfc5923d5e59c830648eec4ca))
+  - Walk format 8 now promises of such a file that a step on a reference node
+    is filed at its pass
+  - A file with revisited nodes, or one that states no revisited, is promised
+    nothing of the kind, so its counts are lower bounds with elsewhere, bar a
+    haplotype count of every haplotype the file holds
+  - The truth sweep holds each of the 57 fixtures to its own header and to the
+    GFA's count of haplotypes
+  - Three files gfa-to-tabix breaks by hand show what a count there reports
+- Counts refused by the byte budget say so in their own words ([6ce85e0](https://github.com/GMOD/gfa-tabix-js/commit/6ce85e0c4e06259de43e19ce68c155ab05e5ffc8))
+  - The message says what the read would fetch
+  - It names a narrower window to count where one fits, and a smaller
+    `attachBp` where the tiles fetched to attach are what is over
+  - It offers no graph to see or haplotypes to choose
+  - The error's fields stay a cut's
+- The README's counts say what walk format 8 promises and for which files ([a4b0834](https://github.com/GMOD/gfa-tabix-js/commit/a4b0834988cd82c599a7a389f08857e729ef2d07))
+  - Exact counts rest on the format in a file that states `revisited:i:0` and
+    are lower bounds in any other
+  - An exact count reads N of the M haplotypes the file holds with
+    `M haplotypes.file`
+  - A file that states 0 and breaks the rule is for gfa-to-tabix's checkers to
+    refuse
+  - The sentence that called the rule a guarantee of gfa-to-tabix alone is gone
+- A node on the reference states the strand the reference steps it on ([581302a](https://github.com/GMOD/gfa-tabix-js/commit/581302a899eca1f84110f9cb9f5d66021bf65ec3))
+  - The ref row that places a node gives its handle, which the cut dropped
+  - A node a haplotype's walk brings in from outside the stretch the cut's
+    reference walk steps had a reference position and no strand, and a host
+    read it as forward
+  - `PlacedNode`, `WalkNode` and `referenceNodes` gain `reversed`, and the
+    tables `nodes.reversed`, at no read more
+  - `strand.R` has a reference that walks two nodes reversed, which a
+    haplotype walks back into a cut of the first
+- A byte refusal never advises the window it refuses or a wider one ([730e752](https://github.com/GMOD/gfa-tabix-js/commit/730e752bc0c6ea27e0067d7819ed0b6867c585ec))
+  - Where every tile of a window fits the budget and the tiles fetched to
+    attach take its read over, the span that fits was counted a tile at a
+    time and came out as the tile, 20 bp for a refused 10 bp window
+  - It is now the widest narrower span whose read fits, found by halving
+  - There is no zoom where a window of the first base is over
+  - A cut says `Zoom in to about 9bp` there and counts say `Count a window of
+    about 9bp or less`
 - A contig on two haplotypes of the reference sample throws instead of resolving to the last ([b0d8378](https://github.com/GMOD/gfa-tabix-js/commit/b0d83788a2990ba72393affcd1741aeb05a64dcc))
 
 ## [6.2.0](https://github.com/GMOD/gfa-tabix-js/compare/v6.1.0...v6.2.0) (2026-11-08)
@@ -377,12 +621,26 @@ Commits: [b11b0aa](https://github.com/GMOD/gfa-tabix-js/commit/b11b0aa01d965843d
 - Links are written the way round with more + ends ([5e7db36](https://github.com/GMOD/gfa-tabix-js/commit/5e7db361ba72e53ca431c2ac4b2ced64b155fef5))
 - Tests that fail on each of the format 7 reader audit's 37 code breaks ([55dfdc8](https://github.com/GMOD/gfa-tabix-js/commit/55dfdc84b9b688c5ebef07630341a181d3af8d48))
 - README and doc comments say what a cut reads and returns after the reader fixes ([c5d72d5](https://github.com/GMOD/gfa-tabix-js/commit/c5d72d5856f69396f8746e290360aff97b9c2022))
-- Tests for the reader rules of walk format 7's spec: the header read touches no tile, a [0, 0) unit is read by no window, a reader that cannot learn the data's length skips the bytes check, an unknown unit kind is skipped, and unknown tags are ignored on any row and header line ([ab8ecd0](https://github.com/GMOD/gfa-tabix-js/commit/ab8ecd0bba8ffaf20d7a480b7ce2f035b242af47))
-- Every entry point refuses a directory that does not match its data: units, referenceSequences, sequenceFor, sequenceLength, bytesFor and referenceNodes wait on the header check, as header and cut did ([569c2c8](https://github.com/GMOD/gfa-tabix-js/commit/569c2c80266ebea023564d31b8e9b15ce79c1d5b))
-- A unit or table that does not hold what its table or directory says is refused: its #unit line must state its #entry's seq, start, end, kind and name, its text must end in a newline, and each row must be its sequence's and of a kind its unit kind holds ([05b7ddd](https://github.com/GMOD/gfa-tabix-js/commit/05b7ddde8905428d064ece15be7ae4c66ce79485))
+- Tests for the reader rules of walk format 7's spec ([ab8ecd0](https://github.com/GMOD/gfa-tabix-js/commit/ab8ecd0bba8ffaf20d7a480b7ce2f035b242af47))
+  - The header read touches no tile
+  - A `[0, 0)` unit is read by no window
+  - A reader that cannot learn the data's length skips the bytes check
+  - An unknown unit kind is skipped
+  - Unknown tags are ignored on any row and header line
+- Every entry point refuses a directory that does not match its data ([569c2c8](https://github.com/GMOD/gfa-tabix-js/commit/569c2c80266ebea023564d31b8e9b15ce79c1d5b))
+  - `units`, `referenceSequences`, `sequenceFor`, `sequenceLength`, `bytesFor`
+    and `referenceNodes` wait on the header check, as `header` and `cut` did
+- A unit or table that does not hold what its table or directory says is refused ([05b7ddd](https://github.com/GMOD/gfa-tabix-js/commit/05b7ddde8905428d064ece15be7ae4c66ce79485))
+  - Its `#unit` line must state its `#entry`'s `seq`, `start`, `end`, `kind`
+    and `name`
+  - Its text must end in a newline
+  - Each row must be its sequence's and of a kind its unit kind holds
 - A unit cut partway through a gzip member is refused with a WalkFormatError naming the unit, not Gunzip's bare TypeError ([852948c](https://github.com/GMOD/gfa-tabix-js/commit/852948c41e80236ee1f14de1d6723a94456481eb))
 - Tests that fail on the seven reader mutants the 2026-11-06 mutation run left alive, beside the tests for each mutated file ([585a838](https://github.com/GMOD/gfa-tabix-js/commit/585a8384ce10aac2fac4fefee7d04969108e673e))
-- The table head check is one comparison, and read and the newline check drop guards no caller reaches: every unit comes from units, which waits on the header check, and no unit is empty ([08d7fa1](https://github.com/GMOD/gfa-tabix-js/commit/08d7fa152abc2cda42c842a440cae2c89524edf5))
+- The table head check is one comparison ([08d7fa1](https://github.com/GMOD/gfa-tabix-js/commit/08d7fa152abc2cda42c842a440cae2c89524edf5))
+  - `read` and the newline check drop guards no caller reaches
+  - Every unit comes from `units`, which waits on the header check, and no unit
+    is empty
 - OneUnit takes BGZF blocks over an ArrayBuffer, as a Blob part must be, so the corrupt-unit tests typecheck ([467d06a](https://github.com/GMOD/gfa-tabix-js/commit/467d06a161d1bef04e629a6b4e9bd79dff671188))
 - README says every call waits on the directory check, and which corrupt units and tables a reader refuses ([c0d8a23](https://github.com/GMOD/gfa-tabix-js/commit/c0d8a2335950132b89d71f2b3f960ea97ad21b96))
 - BytesFor refuses a range that is not finite, as cut and referenceNodes do ([e7259ee](https://github.com/GMOD/gfa-tabix-js/commit/e7259ee909050b505899b17e670ac37b63ecaafd))
