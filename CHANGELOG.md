@@ -1,3 +1,27 @@
+## [12.3.0](https://github.com/GMOD/gfa-tabix-js/compare/v12.2.0...v12.3.0) (2026-12-06)
+
+### Features
+
+- `getSequenceLengths` lists every length in few requests ([a1b6f8f](https://github.com/GMOD/gfa-tabix-js/commit/a1b6f8fa5965a7cf031d6ae1d3dede9540f7b279))
+
+  - A walk file's directory, the `.idx` beside it, lists where each reference
+    sequence's unit table lies: the part of the file that lists that
+    sequence's units. A sequence's length is stated at the head of its table
+  - `getSequenceLengths()` returns each reference sequence's length, by the
+    file's name for it, in the directory's order. It reads the tables
+    together, and tables within 64 KiB of each other come in one range
+    request of at most 4 MiB: on the HPRC GRCh38 file, 25 requests where
+    calling `getSequenceLength` for each sequence made 196
+  - gfa-to-tabix now writes a `#length <sequence> <bp>` line in the directory
+    for each sequence. Where a file has them, the reader takes lengths from
+    there with no table read. Readers before this one skip the line
+  - The reader refuses a `#length` line that is not a sequence and a decimal
+    length as soon as it reads the directory. Once it reads a table, it
+    refuses a file whose `#length` line and table state different lengths
+  - `getSequenceLength` gives the length the sequence's table states, where it
+    gave the end of the last tile. The two agree on every file gfa-to-tabix
+    writes
+
 ## [12.2.0](https://github.com/GMOD/gfa-tabix-js/compare/v12.1.0...v12.2.0) (2026-12-06)
 
 ### Bug Fixes
