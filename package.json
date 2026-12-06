@@ -22,7 +22,8 @@
   "type": "module",
   "packageManager": "pnpm@11.20.0",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./text": "./src/text.ts"
   },
   "publishConfig": {
     "access": "public",
@@ -30,6 +31,10 @@
       ".": {
         "types": "./esm/index.d.ts",
         "default": "./esm/index.js"
+      },
+      "./text": {
+        "types": "./esm/text.d.ts",
+        "default": "./esm/text.js"
       }
     }
   },

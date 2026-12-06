@@ -430,7 +430,7 @@ describe('a forms cut', () => {
     const refName = await walks.getSequenceName(references[0]!, window.refName)
     const cut = await walks.getCutForRange(refName!, window.start, window.end, {
       links: 'none',
-      unabridged: true,
+      unabridged: 'all',
     })
     return byHaplotype(
       walkDepartures(
@@ -545,7 +545,7 @@ describe('a forms cut', () => {
       'M#1': { haplotype: 'M#1', covered: [[0, 18]], departures: [] },
     })
     expect(await unloaded('contigends.R', window)).toEqual(whole)
-    const fragments = async (unabridged = false) => {
+    const fragments = async (unabridged: 'all' | 'none' = 'none') => {
       const cut = await reader('contigends.R').getCutForRange(
         'R#0#c',
         window.start,
@@ -561,7 +561,7 @@ describe('a forms cut', () => {
         [...f.refStarts].join(','),
       ])
     }
-    expect(await fragments()).toEqual(await fragments(true))
+    expect(await fragments()).toEqual(await fragments('all'))
     expect(await fragments()).toEqual([
       ['R#0#c', 0, 36, 0, 0, '0,6,12,18,24,30'],
       ['M#1#c', 0, 18, 0, 30, '0,6,12'],

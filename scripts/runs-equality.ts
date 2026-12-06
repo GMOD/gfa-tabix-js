@@ -105,7 +105,7 @@ for (const { sequence, start, end } of windows) {
       context,
       byteBudget: Infinity,
       departureByteBudget: Infinity,
-      unabridged: false,
+      unabridged: 'none' as const,
     }
     reads.length = 0
     reader.clearCache()

@@ -1,11 +1,28 @@
 # API reference
 
-Open a `WalkFile` and call `getGraphForRange`. This page covers that path: the
-file, the method, its options, the tables it returns and the errors it throws.
-The other methods are listed under [Going further](#going-further).
+To read a region of a pangenome graph, open a `WalkFile` and call
+`getGraphForRange`. This page covers that call: the file, the method, its
+options, the tables it returns and the errors it throws.
+[Going further](#going-further) lists the other methods.
 
-Coordinates are 0-based half-open throughout: `chr6:160,614,798-160,647,758` is
-`160_614_797, 160_647_758`.
+Coordinates are 0-based half-open throughout, so the region
+`chr6:160,614,798-160,647,758` is `160_614_797, 160_647_758`.
+
+| Term      | Meaning                                                                     |
+| --------- | --------------------------------------------------------------------------- |
+| Walk file | The file `gfa-to-tabix --walks` writes, with each haplotype's walk          |
+| Directory | The walk file's `.idx` file                                                 |
+| Node      | A piece of sequence in the graph                                            |
+| Link      | A connection between two nodes                                              |
+| Walk      | One contig's path through the nodes, named `sample#haplotype#contig`        |
+| Step      | One node a walk visits, with whether the walk takes it reversed             |
+| Haplotype | `sample#haplotype`, such as `HG002#1`                                       |
+| PanSN     | The `sample#haplotype#contig` naming of walks; a prefix of it names several |
+| Reference | The sample whose contigs give the coordinates of a range                    |
+| Window    | The range a call asks for                                                   |
+| Context   | The bp of reference kept past each end of the window                        |
+| Cut       | What a read of a range returns: the nodes, links and walks over the window  |
+| Unit      | One compressed part of the walk file, which the reader fetches whole        |
 
 ## Opening a walk file
 
@@ -35,16 +52,20 @@ const walks = new WalkFile({
 
 - A `WalkFile` takes exactly one of the three `walks` options and at most one of
   the three `idx` options, and throws a `TypeError` otherwise
-- A `WalkFile` keeps the compressed bytes of each unit it reads, so a cut of a
-  window it has read, or of one beside it, fetches the units it lacks.
-  `clearCache()` drops them. [Caching](caching.md) has the measurements behind
-  the defaults
-- A host that opens several walk files passes each the same `cacheBudget`, since
-  `maxCacheBytes` bounds one file and every open file can keep that much
 - `WalkFile` reads walk format 8, which gfa-to-tabix 5.0 and later write
 - jbrowse.org hosts the HPRC release 2.1 walk files, each with its `.idx`:
-  `https://jbrowse.org/demos/hprc/hprc-v2.1-mc-grch38-f8.GRCh38.walks.gz` and
-  `https://jbrowse.org/demos/hprc/hprc-v2.1-mc-chm13-f8.CHM13.walks.gz`
+  - `https://jbrowse.org/demos/hprc/hprc-v2.1-mc-grch38-f8.GRCh38.walks.gz`
+  - `https://jbrowse.org/demos/hprc/hprc-v2.1-mc-chm13-f8.CHM13.walks.gz`
+
+### The cache
+
+- A `WalkFile` keeps the compressed bytes of each unit it reads
+- A cut of a window the file has read, or of a window beside it, therefore
+  fetches the units it lacks
+- `clearCache()` drops the cached units
+- A host that opens several walk files passes each the same `cacheBudget`.
+  `maxCacheBytes` bounds one file, so every open file can keep that much
+- [Caching](caching.md) has the measurements behind the defaults
 
 ## Reading a range
 
@@ -60,56 +81,84 @@ const { tables, refName, sample } = await walks.getGraphForRange(
 - `getGraphForRange(refName, start, end, opts)` returns the graph over the range
   as [tables](#tables), with the sequence's full `refName` and the reference
   `sample`
-- `haplotypes` is a list of PanSN prefixes such as `HG00097` or `HG002#1`. The
-  cut keeps the reference and the haplotypes named, or every haplotype when the
-  list is empty
+- `haplotypes` is a list of PanSN prefixes such as `HG00097` or `HG002#1`
+- The cut keeps the reference and the haplotypes named, or every haplotype when
+  the list is empty
 - `sequences: true` adds `sequences`, each node's bases by id, from a file
   written with `--sequences`
-- `abridged` in the result lists the walks the cut returned with lengths alone,
-  which are hollow walks; see
-  [What a cut left hollow](reads.md#what-a-cut-left-hollow)
+- `abridged` in the result lists each abridged walk with a `status`. The status
+  is `'full'` for a walk read in full. Any other status is a hollow walk, which
+  has its length and no nodes
+- [What a cut left hollow](reads.md#what-a-cut-left-hollow) describes `abridged`
+  and the helpers that read it, `hollowWalks` and `missedWalks`
 
 ### Naming the range
 
 - `refName` is a contig of the reference sample, `chr6`, or the file's full name
-  for it, `GRCh38#0#chr6`. The reference sample is the header's first reference
-  unless `referenceSample` names another
+  for it, `GRCh38#0#chr6`
+- The reference sample is the header's first reference unless `referenceSample`
+  names another
 - A sequence the file lacks throws a `MissingSequenceError`, whose `sequences`
   lists the ones it has
 - A contig on more than one haplotype of the reference sample throws an
-  `AmbiguousSequenceError`. In a file built with `--refs HG002`, `chr1` is both
-  `HG002#1#chr1` and `HG002#2#chr1`, and `referenceSample: 'HG002#1'` or the
-  full name picks one
+  `AmbiguousSequenceError`
+  - In a file built with `--refs HG002`, `chr1` is both `HG002#1#chr1` and
+    `HG002#2#chr1`
+  - `referenceSample: 'HG002#1'` or the full name picks one
 - A file with a diploid reference sample has one coordinate system per reference
-  haplotype. Where both pass a node, another haplotype's step there may be filed
-  under either, so its walk can show in windows of one and in none of the other
+  haplotype
+  - Where both reference haplotypes pass a node, another haplotype's step there
+    may be filed under either
+  - That haplotype's walk can therefore show in windows of one reference
+    haplotype and in none of the other
 - `refNameLookup` and `resolveRefName` resolve a contig the same way against any
   list of sequence names
 
 ## Options
 
-| Option                | Effect                                                                                                                                                                                                | Default        |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
-| `haplotypes`          | The walks to keep beside the reference, by PanSN prefix                                                                                                                                               | every walk     |
-| `referenceSample`     | The sample whose contig `refName` names                                                                                                                                                               | header's first |
-| `context`             | bp of reference kept past each end of the range                                                                                                                                                       | 1000           |
-| `contained`           | `true` keeps each walk within the window; see [Contained cuts](cut.md#contained-cuts)                                                                                                                 | false          |
-| `attachBp`            | The most bp of own sequence a [departure](cut.md#departures) gets its steps for                                                                                                                       | 65,536         |
-| `stepBudget`          | The most steps a cut keeps                                                                                                                                                                            | 4,000,000      |
-| `byteBudget`          | The most compressed bytes the walk and attach reads fetch                                                                                                                                             | 8 MB           |
-| `departureByteBudget` | The most compressed bytes the departure read fetches                                                                                                                                                  | 2 MB           |
-| `nodeLimit`           | The most nodes a cut keeps, placeholders not among them                                                                                                                                               | no limit       |
-| `placeholderLimit`    | The most placeholders a cut keeps                                                                                                                                                                     | no limit       |
-| `links`               | `'walked'`, `'between'` or `'none'`; see [Links](#links)                                                                                                                                              | `'walked'`     |
-| `sequences`           | `true` returns each node's bases, from a file written with `--sequences`                                                                                                                              | false          |
-| `unabridged`          | The [abridged walks](reads.md#abridged-walks) to read in full: `"auto"`, `true`, `false` or a list of PanSN prefixes; see [Which walks a cut reads in full](reads.md#which-walks-a-cut-reads-in-full) | `"auto"`       |
-| `onMissed`            | For a walk `unabridged` asked for that did not fit: `'report'` lists it in `abridged.missed`, and `'throw'` throws an `UnabridgedMissedError`                                                         | `'report'`     |
-| `signal`              | An `AbortSignal` that stops the reads                                                                                                                                                                 |                |
-| `budgetNames`         | The words a `RegionTooLargeError` message uses for the step and byte budgets                                                                                                                          |                |
+| Option                 | Effect                                                                                                                     | Default        |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| `haplotypes`           | The walks to keep beside the reference, by PanSN prefix                                                                    | every walk     |
+| `referenceSample`      | The sample whose contig `refName` names                                                                                    | header's first |
+| `context`              | bp of reference kept past each end of the range                                                                            | 1000           |
+| `contained`            | `true` keeps each walk within the window; see [Contained cuts](cut.md#contained-cuts)                                      | false          |
+| `attachBp`             | The most bp of own sequence a [departure](cut.md#departures) gets its steps for                                            | 65,536         |
+| `stepBudget`           | The most steps a cut keeps                                                                                                 | 4,000,000      |
+| `unabridgedStepBudget` | The most steps the walks read in full add; see [Which walks a cut reads in full](reads.md#which-walks-a-cut-reads-in-full) | no limit       |
+| `byteBudget`           | The most compressed bytes the walk and attach reads fetch                                                                  | 8 MB           |
+| `departureByteBudget`  | The most compressed bytes the departure read fetches                                                                       | 2 MB           |
+| `nodeLimit`            | The most nodes a cut keeps, placeholders not among them                                                                    | no limit       |
+| `placeholderLimit`     | The most placeholders a cut keeps                                                                                          | no limit       |
+| `tableNodeLimit`       | The most nodes and placeholders a cut keeps, together                                                                      | no limit       |
+| `links`                | `'walked'`, `'between'` or `'none'`; see [Links](#links)                                                                   | `'walked'`     |
+| `sequences`            | `true` returns each node's bases, from a file written with `--sequences`                                                   | false          |
+| `unabridged`           | The [abridged walks](reads.md#abridged-walks) to read in full; see below                                                   | `"auto"`       |
+| `signal`               | An `AbortSignal` that stops the reads                                                                                      |                |
+| `budgetNames`          | The words a `RegionTooLargeError` message uses for the step and byte budgets                                               |                |
 
-A cut over a budget or limit throws a `RegionTooLargeError`, whose `fitsBp` is
-about how wide a window would fit. [Large genomic regions](reads.md) covers the
-error, placeholders and `unabridged`.
+- A cut over a budget or limit throws a `RegionTooLargeError`, whose `fitsBp` is
+  about how wide a window would fit
+- [Large genomic regions](reads.md) covers the error, placeholders and
+  `unabridged`
+
+`unabridged` takes one of five values.
+[Which walks a cut reads in full](reads.md#which-walks-a-cut-reads-in-full) has
+the rules for each:
+
+| `unabridged`             | Reads in full                                     |
+| ------------------------ | ------------------------------------------------- |
+| `"auto"`                 | As many walks as fit the budgets                  |
+| `["HG002", "HG00097#1"]` | The named walks first, then as many others as fit |
+| `"all"`                  | Every walk                                        |
+| `{ only: ["HG002"] }`    | The named walks, and no others                    |
+| `"none"`                 | None                                              |
+
+- A list and `only` name walks by PanSN prefix
+- `getCountsForRange` and `getRunsForRange` also take
+  `unabridged: { sameAs: cut.abridged }`, which reads the walks that cut read
+- The functions that write the text a viewer shows for a hollow walk are in
+  `@gmod/gfa-tabix/text`
+  ([Words for hollow walks](reads.md#words-for-hollow-walks))
 
 ## Cut presets
 
@@ -130,18 +179,16 @@ const { tables } = await walks.getGraphForRange('chr6', start, end, {
 | `stepBudget`          | 4,000,000 | Infinity |
 | `byteBudget`          | 8,000,000 | Infinity |
 | `departureByteBudget` | 2,000,000 | Infinity |
-| `onMissed`            | 'report'  | 'throw'  |
 
 - `CUT_PRESETS.browser` is what a cut does with no options, for a track that
   follows a browser window
-- `CUT_PRESETS.figure` lifts the budgets, for a static figure of one region, and
-  throws where a walk it asks for in full stays hollow, where the browser preset
-  reports it
+- `CUT_PRESETS.figure` lifts the budgets, for a static figure of one region
 - `context`, `contained` and `attachBp` are the same in both, so a cut within
   the browser's budgets returns the same tables with either preset
-- `WALK_BUDGETS` holds the default budgets and `attachBp`, and `WALK_CONTEXT`
-  the default context. All of these objects are frozen, so spread a preset into
-  the options as above
+- `WALK_BUDGETS` holds the default budgets and `attachBp`
+- `WALK_CONTEXT` is the default context
+- `CUT_PRESETS`, each preset and `WALK_BUDGETS` are frozen, so spread a preset
+  into the options as above
 
 ## Tables
 
@@ -183,9 +230,9 @@ walks.names.forEach((name, w) => {
 - A walk that leaves the part of the file the cut read and comes back has more
   than one entry in `walks`, one per [fragment](cut.md#fragments)
 - A node the reference passes more than once is placed at its pass over the
-  window, the earliest of several. A node off the reference is placed on the
-  walk whose name sorts first among those that step it, so its place can change
-  with the window and the walks kept
+  window, the earliest of several
+- A node off the reference is placed on the walk whose name sorts first among
+  those that step it, so its place can change with the window and the walks kept
 - Unless `revisited` is 0, a run of steps off the reference may be a copy of
   sequence the reference passes elsewhere
 
@@ -195,9 +242,11 @@ walks.names.forEach((name, w) => {
   departure's own steps. A link that no kept walk takes is left out even when
   both its nodes are in the cut
 - `'between'` adds the links other walks take between the cut's nodes, such as a
-  deletion that no kept walk has. This list depends on which tiles the cut read
+  deletion that no kept walk has. The links it adds depend on which tiles the
+  cut read
+- `'none'` lists no links, for a caller that draws no edges
 - Each link is written the way round with more `+` ends, and with the smaller
-  first handle on a tie: a walk `>7>3` gives `L 7 + 3 +`
+  first handle on a tie. A walk `>7>3` gives `L 7 + 3 +`
 
 ## The GFA tabix file
 
@@ -216,31 +265,38 @@ const gfa = await gfaTabix.getGraphForRange(
 )
 ```
 
-- `GfaTabixFile` takes `{ graph }`, format 2's one `<prefix>.graph.bed.gz`, or
-  `{ segments, links }`, format 1's `<prefix>.segs.bed.gz` and
-  `<prefix>.links.bed.gz`. Each is a `TabixIndexedFile` of
+The GFA tabix file holds the graph's segments and links with no walks.
+`GfaTabixFile` reads it as GFA text, for a viewer that draws the graph itself.
+
+| Format | Option                | Files                                              |
+| ------ | --------------------- | -------------------------------------------------- |
+| 2      | `{ graph }`           | `<prefix>.graph.bed.gz`                            |
+| 1      | `{ segments, links }` | `<prefix>.segs.bed.gz` and `<prefix>.links.bed.gz` |
+
+- Each file is a `TabixIndexedFile` of
   [@gmod/tabix](https://github.com/GMOD/tabix-js), which the caller installs
 - `getGraphForRange` returns the segments and links over the range as GFA text,
-  sorted, with LN, SN, SO and SR tags on each segment. Both formats give the
-  same text
+  sorted, with LN, SN, SO and SR tags on each segment
+- Format 1 and format 2 give the same text
 - `hops` is for gfa-to-tabix's contig layout, where each round follows links out
   from the window. The default anchored layout needs none
 - A segment tagged `mv:i:1` belongs to a component that gfa-to-tabix's
   `--max-component` left on separate coordinates, for a viewer to draw as a stub
 - `parseSegmentRow`, `parseLinkLine` and `segmentSamples` read single rows of
-  format 1, and `parseGraphHeader` and `parseGraphRow` read format 2's
+  format 1
+- `parseGraphHeader` and `parseGraphRow` read single rows of format 2
 
 ## Errors
 
-| Error                    | Thrown when                                                             |
-| ------------------------ | ----------------------------------------------------------------------- |
-| `WalkFormatError`        | The file is not walk format 8, or a unit does not match the directory   |
-| `MissingSequenceError`   | The file has no sequence of that name                                   |
-| `AmbiguousSequenceError` | The contig is on more than one haplotype of the reference sample        |
-| `RegionTooLargeError`    | A cut is over a budget or limit ([Large genomic regions](reads.md))     |
-| `UnabridgedMissedError`  | Under `onMissed: 'throw'`, a walk `unabridged` asked for did not fit    |
-| `DepartureReadError`     | The departure read is over `departureByteBudget`                        |
-| `RunsRefusedError`       | `getRunsForRange` on a file whose header does not state `revisited:i:0` |
+| Error                    | Thrown when                                                                                                 |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| `WalkFormatError`        | The file is not walk format 8, or a unit does not match the directory                                       |
+| `WalkRowError`           | A row of the file lacks a column, holds a node id out of range, or is not a departure row where one is read |
+| `MissingSequenceError`   | The file has no sequence of that name                                                                       |
+| `AmbiguousSequenceError` | The contig is on more than one haplotype of the reference sample                                            |
+| `RegionTooLargeError`    | A cut is over a budget or limit ([Large genomic regions](reads.md))                                         |
+| `DepartureReadError`     | The departure read is over `departureByteBudget`                                                            |
+| `RunsRefusedError`       | `getRunsForRange` on a file whose header does not state `revisited:i:0`                                     |
 
 ## File information
 

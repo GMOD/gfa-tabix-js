@@ -1,74 +1,171 @@
-import { panSNHaplotypeOrSample } from './util.ts'
-
 import type { GraphTables } from './util.ts'
 import type { WalkRuns } from './walkRuns.ts'
 
-export type Unabridged = 'auto' | boolean | readonly string[]
+/**
+ * The abridged walks a read reads in full: "auto", as many as fit; "all",
+ * every walk; "none"; a list of PanSN prefixes, read first, with as many
+ * others as fit after them; or `{ only }`, a list read with no others. An
+ * empty list is "auto", and an empty `only` is "none".
+ */
+export type Unabridged =
+  | 'auto'
+  | 'all'
+  | 'none'
+  | readonly string[]
+  | UnabridgedOnly
 
-export interface AbridgedWalk {
+export interface UnabridgedOnly {
+  readonly only: readonly string[]
+}
+
+/**
+ * For counts and runs of a region a cut was made of: `sameAs` is that cut's
+ * `abridged`, and the walks it read are read as it read them and no others,
+ * whatever the budgets, so the counts and runs agree with the cut.
+ */
+export interface UnabridgedSameAs {
+  readonly sameAs: Pick<AbridgedCut, 'replay' | 'region'>
+}
+
+// A walk's bp a read left hollow
+export interface HollowStretch {
   name: string
   bp: number
 }
 
-// Why a walk is hollow: 'size', to keep the cut within its budgets, or
-// 'unread', its sequence could not be read
-export type HollowReason = 'size' | 'unread'
-
 /**
- * A walk a cut left hollow: `bp` of it drawn as length only, the `haplotype`
- * a host labels it by, whether asking for that haplotype by name would read
- * it in full in this region, and why it is hollow.
+ * What a read did with an abridged walk: 'full', it read every step;
+ * 'loadable', it left the walk hollow and naming its haplotype in
+ * `unabridged` is likely to read it here; 'tooLarge', it left the walk
+ * hollow to keep within its budgets; 'failed', the walk's detail could not
+ * be read.
  */
-export interface HollowWalk extends AbridgedWalk {
-  haplotype: string
-  loadable: boolean
-  reason: HollowReason
-}
+export type WalkStatus = 'full' | 'loadable' | 'tooLarge' | 'failed'
 
-/**
- * A name asked for in full that stays hollow: `name` as the list gave it, or
- * a haplotype under `true`, the hollow `haplotypes` it covers, and why.
- */
-export interface MissedName {
-  name: string
-  haplotypes: string[]
-  reason: HollowReason
-}
+export type HollowStatus = Exclude<WalkStatus, 'full'>
 
-/**
- * The walks asked for in full, by a list's names or by `true`, where `all`
- * is true, that stay hollow. `fitsBp` is about how wide a region reads those
- * missed for their size, and `zoomHelps` is false where no narrower region
- * of a useful size does.
- */
-export interface MissedWalks {
-  names: MissedName[]
-  all: boolean
+// About how wide a region would read a walk that is too large, and whether a
+// narrower region of a useful size does
+export interface FitAdvice {
   fitsBp: number
   zoomHelps: boolean
 }
 
 /**
- * What a cut left hollow. `hollowHaplotypes` of the `haplotypes` in the cut,
- * the reference aside, have a hollow stretch. `inFull` are the walks it read
- * in full, which counts and runs take to read exactly those. `unread` are
- * the walks whose detail could not be read or failed its checks, each with
- * the error.
+ * An abridged walk of a read: `bp` of it are hollow, 0 where it was read in
+ * full; `requestedAs` is the name in `unabridged` that asked for it, or its
+ * haplotype under "all"; `error` is why a 'failed' walk could not be read;
+ * and `advice` is for a 'tooLarge' walk read alone, asked for or not.
  */
-export interface AbridgedCut {
-  hollow: HollowWalk[]
-  hollowHaplotypes: number
-  haplotypes: number
-  inFull: string[]
-  unread: { name: string; error: unknown }[]
-  missed?: MissedWalks
+export interface AbridgedWalk {
+  name: string
+  haplotype: string
+  bp: number
+  status: WalkStatus
+  requestedAs?: string
+  error?: unknown
+  advice?: FitAdvice
 }
 
-export type WalkApp = 'panbandage' | 'pantubemap' | 'plugin'
+export interface AbridgedRegion {
+  refName: string
+  start: number
+  end: number
+  context: number
+  contained: boolean
+  attachBp: number
+}
 
-type Label = (name: string) => string
+/**
+ * What `unabridged: { sameAs }` reads: `read`, the walks the read took, and
+ * `windowOnly`, those of them it took at the region's tiles and left at the
+ * tiles it fetched to attach.
+ */
+export interface AbridgedReplay {
+  read: readonly string[]
+  windowOnly: readonly string[]
+}
 
-const asNamed: Label = name => name
+/**
+ * What a read did with the abridged walks of its region. `haplotypes` is how
+ * many haplotypes the read holds, the reference aside. `requested` is what
+ * `unabridged` asked for: "all", or the names of a list or of `only`, and no
+ * name under "auto" and "none". `unmatched` are the names among them that
+ * match no walk of the read. `advice` is set where a walk asked for is
+ * 'tooLarge': `fitsBp` is about how wide a region would read it, and
+ * `zoomHelps` is false where no narrower region of a useful size does.
+ */
+export interface AbridgedCut {
+  walks: AbridgedWalk[]
+  haplotypes: number
+  requested: 'all' | readonly string[]
+  unmatched: readonly string[]
+  advice?: FitAdvice
+  region: AbridgedRegion
+  replay: AbridgedReplay
+}
+
+type Walks = Pick<AbridgedCut, 'walks'>
+
+// The walks a read left hollow. A 'failed' walk with no hollow bp in the
+// read is in `walks` for its error, and is not among them
+export const hollowWalks = ({ walks }: Walks) =>
+  walks.filter(
+    (walk): walk is AbridgedWalk & { status: HollowStatus } =>
+      walk.status !== 'full' && walk.bp > 0,
+  )
+
+export function groupedBy<T>(items: readonly T[], keyOf: (item: T) => string) {
+  const groups = new Map<string, T[]>()
+  for (const item of items) {
+    const key = keyOf(item)
+    const held = groups.get(key) ?? []
+    groups.set(key, held)
+    held.push(item)
+  }
+  return groups
+}
+
+// The walks `unabridged` asked for, by name or by "all", that stayed hollow
+export const missedWalks = (abridged: Walks) =>
+  hollowWalks(abridged).filter(walk => walk.requestedAs !== undefined)
+
+const statusOf = (statuses: HollowStatus[]): HollowStatus =>
+  statuses.every(status => status === 'failed')
+    ? 'failed'
+    : statuses.every(status => status === 'loadable')
+      ? 'loadable'
+      : 'tooLarge'
+
+// The hollow walks summed by haplotype, for a list with one row a haplotype
+export function hollowByHaplotype(abridged: Walks) {
+  const byHaplotype = groupedBy(hollowWalks(abridged), walk => walk.haplotype)
+  return Array.from(byHaplotype, ([haplotype, walks]) => ({
+    haplotype,
+    bp: walks.reduce((sum, walk) => sum + walk.bp, 0),
+    status: statusOf(walks.map(walk => walk.status)),
+    walks,
+  }))
+}
+
+/**
+ * The haplotypes `previous` read in full that `next` leaves hollow, such as
+ * those a load pushed out to make room
+ */
+export function displacedSince(
+  previous: Pick<AbridgedCut, 'replay'>,
+  next: Walks,
+) {
+  const partly = new Set(previous.replay.windowOnly)
+  const before = new Set(previous.replay.read.filter(name => !partly.has(name)))
+  return [
+    ...new Set(
+      hollowWalks(next)
+        .filter(walk => before.has(walk.name))
+        .map(walk => walk.haplotype),
+    ),
+  ]
+}
 
 export function abridgedWalks({ nodes, walks, departures }: GraphTables) {
   const byName = new Map<string, Set<number>>()
@@ -93,7 +190,7 @@ export function abridgedWalks({ nodes, walks, departures }: GraphTables) {
       ),
     )
   })
-  const found: AbridgedWalk[] = []
+  const found: HollowStretch[] = []
   for (const [name, held] of byName) {
     let bp = 0
     for (const i of held) {
@@ -117,55 +214,18 @@ export function abridgedRuns({ walks, stretches }: WalkRuns) {
     }
     byName.set(name, (byName.get(name) ?? 0) + bp)
   })
-  return Array.from(byName, ([name, bp]): AbridgedWalk => ({
+  return Array.from(byName, ([name, bp]): HollowStretch => ({
     name,
     bp,
   })).filter(walk => walk.bp > 0)
 }
 
-export function hollowHaplotypes({ hollow }: Pick<AbridgedCut, 'hollow'>) {
-  const byHaplotype = new Map<
-    string,
-    { haplotype: string; bp: number; loadable: boolean; reason: HollowReason }
-  >()
-  for (const { haplotype, bp, loadable, reason } of hollow) {
-    const held = byHaplotype.get(haplotype) ?? {
-      haplotype,
-      bp: 0,
-      loadable,
-      reason,
-    }
-    byHaplotype.set(haplotype, held)
-    held.bp += bp
-    held.loadable &&= loadable
-    held.reason =
-      held.reason === 'unread' && reason === 'unread' ? 'unread' : 'size'
-  }
-  return [...byHaplotype.values()]
-}
-
-/**
- * The haplotypes `previous` read in full that `next` leaves hollow, such as
- * those a load pushed out to make room
- */
-export function displacedSince(
-  previous: Pick<AbridgedCut, 'inFull'>,
-  next: Pick<AbridgedCut, 'hollow'>,
-) {
-  const before = new Set(previous.inFull)
-  return [
-    ...new Set(
-      next.hollow
-        .filter(walk => before.has(walk.name))
-        .map(walk => walk.haplotype),
-    ),
-  ]
-}
-
 const LONE_TOKENS = new Map<string, Unabridged>([
   ['auto', 'auto'],
-  ['true', true],
-  ['false', false],
+  ['all', 'all'],
+  ['none', 'none'],
+  ['true', 'all'],
+  ['false', 'none'],
 ])
 
 const namesOf = (names: readonly string[]) => [
@@ -182,8 +242,9 @@ const readFlat = (text: string) =>
 
 /**
  * `unabridged` as a flag, a URL key or a config value states it: a lone
- * `auto`, `true` or `false` in any case is that, a string of names split on
- * commas and a list are the names alone, and nothing, or no name, is "auto".
+ * `auto`, `all` or `none` in any case is that, `true` is "all" and `false`
+ * "none", a string of names split on commas and a list are the names alone,
+ * and nothing, or no name, is "auto".
  */
 export function readUnabridged(
   value: string | boolean | readonly string[] | null | undefined,
@@ -192,250 +253,9 @@ export function readUnabridged(
     ? 'auto'
     : typeof value === 'boolean'
       ? value
+        ? 'all'
+        : 'none'
       : typeof value === 'string'
         ? readFlat(value.trim())
         : listOf(value)
 }
-
-export function bpReadout(bp: number) {
-  const scaled = (unit: number) => (bp / unit).toFixed(bp < unit * 9.95 ? 1 : 0)
-  return bp < 1000
-    ? `${Math.round(bp)} bp`
-    : bp < 999_500
-      ? `${scaled(1000)} kb`
-      : `${scaled(1_000_000)} Mb`
-}
-
-function sizeReadout(bp: number) {
-  const unit = 10 ** Math.max(0, Math.floor(Math.log10(Math.max(bp, 1))) - 1)
-  return bpReadout(Math.max(1, Math.floor(bp / unit) * unit))
-}
-
-const plural = (n: number, one: string, many: string) => (n === 1 ? one : many)
-
-export const LENGTH_ONLY_TEXT = 'length only'
-
-export const LENGTH_ONLY_HEADER_TEXT = 'Length only'
-
-export const ALWAYS_IN_FULL_TEXT = 'Always read in full:'
-
-export const ONE_WIDTH_NOTE_TEXT =
-  'one width: some haplotypes are length only here'
-
-export const HOLLOW_DETAILS_BODY_TEXT =
-  'Only the length of this stretch was read, to keep the region quick to open.'
-
-const cannotReadText = (reason: HollowReason, where: string) =>
-  reason === 'unread'
-    ? 'sequence could not be read'
-    : `too large to read ${where}`
-
-export const hollowKeyText = (
-  medium: 'app' | 'print',
-  loadable: boolean,
-  reason: HollowReason,
-) =>
-  medium === 'print'
-    ? `${LENGTH_ONLY_TEXT}: sequence not read`
-    : loadable
-      ? `${LENGTH_ONLY_TEXT}: sequence not read yet`
-      : `${LENGTH_ONLY_TEXT}: ${cannotReadText(reason, 'here')}`
-
-export const hollowCountText = ({
-  hollowHaplotypes: n,
-  haplotypes,
-}: Pick<AbridgedCut, 'hollowHaplotypes' | 'haplotypes'>) =>
-  `${n} of ${haplotypes} haplotypes`
-
-export const hollowMarkText = (bp: number) =>
-  `${bpReadout(bp)} · ${LENGTH_ONLY_TEXT}`
-
-export const offReferenceKeyText = (ref: string) =>
-  `sequence not on ${ref}'s path`
-
-export const hollowHoverText = (
-  label: string,
-  bp: number,
-  loadable: boolean,
-  reason: HollowReason,
-) =>
-  `${label}: ${bpReadout(bp)} here, ${loadable ? 'not read yet' : cannotReadText(reason, 'in this region')}`
-
-export const hollowHoverActionText = (
-  label: string,
-  app: Exclude<WalkApp, 'pantubemap'>,
-) =>
-  app === 'plugin'
-    ? `Right-click to load ${label} in full`
-    : `Click for details and Load ${label} in full`
-
-export const hollowDetailsTitleText = (
-  label: string,
-  bp: number,
-  loadable: boolean,
-  reason: HollowReason,
-) =>
-  `${label}: ${bpReadout(bp)} ${loadable ? 'not read yet' : reason === 'unread' ? 'could not be read' : 'too large to read in this region'}`
-
-export const loadInFullText = (label: string) => `Load ${label} in full`
-
-export const loadAllInFullText = (n: number) => `Load all ${n} in full`
-
-export const loadingText = (label: string) => `Loading ${label}…`
-
-export const tooLargeHereText = (label: string) =>
-  `${label} is too large to read here`
-
-export const sequenceUnreadText = (label: string) =>
-  `${label}'s sequence could not be read`
-
-// The message of the error that left a walk unread, for a sub-line
-export const unreadErrorText = (error: unknown) =>
-  error instanceof Error
-    ? error.message
-    : typeof error === 'string'
-      ? error
-      : ''
-
-export const loadedInFullText = (label: string, displaced = 0) =>
-  displaced > 0
-    ? `Loaded ${label} in full. To make room, ${displaced} other ${plural(displaced, 'haplotype is', 'haplotypes are')} length only now`
-    : `Loaded ${label} in full`
-
-export const notReadYetText = (bp: number) => `${bpReadout(bp)} not read yet`
-
-export const askedForText = (label: string, missed?: HollowReason) =>
-  missed === 'unread'
-    ? `${label} (could not be read)`
-    : missed === 'size'
-      ? `${label} (too large here)`
-      : label
-
-export const removeAskedText = (label: string) =>
-  `Show ${label} as length only again`
-
-const others = (k: number) => `${k} ${plural(k, 'other', 'others')}`
-
-type Missing = Pick<AbridgedCut, 'haplotypes' | 'missed' | 'unread'>
-
-type Missed = Missing & { missed: MissedWalks }
-
-const listed = (names: string[]) =>
-  names.length <= 1
-    ? (names[0] ?? '')
-    : names.length <= 3
-      ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
-      : `${names[0]} and ${others(names.length - 1)}`
-
-const tooLargeOf = ({ missed }: Missed) =>
-  missed.names.filter(name => name.reason === 'size')
-
-const unreadOf = ({ missed }: Missed) =>
-  missed.names.filter(name => name.reason === 'unread')
-
-const tooLargeCount = (abridged: Missed) => {
-  const names = tooLargeOf(abridged)
-  return abridged.missed.all
-    ? new Set(names.flatMap(name => name.haplotypes)).size
-    : names.length
-}
-
-function tooLargeSentence(abridged: Missed, label: Label) {
-  const names = tooLargeOf(abridged).map(name => label(name.name))
-  const together = names.length > 1
-  return names.length === 0
-    ? ''
-    : abridged.missed.all
-      ? `Not every haplotype can be read in full here: ${tooLargeCount(abridged)} of ${abridged.haplotypes} stay ${LENGTH_ONLY_TEXT}.`
-      : `${listed(names)} ${together ? 'are' : 'is'} too large to read in full here${together ? ' together' : ''}, so ${together ? 'they stay' : 'it stays'} ${LENGTH_ONLY_TEXT}.`
-}
-
-function unreadSentence(abridged: Missed, label: Label) {
-  const names = unreadOf(abridged)
-  const covered = new Set(names.flatMap(name => name.haplotypes))
-  const error = abridged.unread.find(walk =>
-    covered.has(panSNHaplotypeOrSample(walk.name)),
-  )?.error
-  const message = unreadErrorText(error)
-  const why = message === '' ? '' : ` (${message})`
-  const who = names.map(name => label(name.name))
-  return who.length === 0
-    ? ''
-    : who.length === 1
-      ? `${sequenceUnreadText(who[0] ?? '')}${why}, so it stays ${LENGTH_ONLY_TEXT}.`
-      : `The sequence of ${listed(who)} could not be read${why}, so they stay ${LENGTH_ONLY_TEXT}.`
-}
-
-const sentences = (...parts: string[]) =>
-  parts.filter(part => part !== '').join(' ')
-
-export function missedAdviceText(abridged: Missed, app: WalkApp) {
-  const { missed } = abridged
-  const count = tooLargeCount(abridged)
-  const read = `to read ${plural(count, 'it', 'them')}.`
-  return count === 0
-    ? ''
-    : missed.zoomHelps
-      ? app === 'plugin'
-        ? `Zoom in to about ${sizeReadout(missed.fitsBp)} ${read}`
-        : `Open a region of about ${sizeReadout(missed.fitsBp)} or smaller ${read}`
-      : app === 'pantubemap'
-        ? 'No smaller region would fit.'
-        : `Show fewer haplotypes ${read}`
-}
-
-export function missedText(abridged: Missing, app: WalkApp, label = asNamed) {
-  const { missed } = abridged
-  const asked = missed ? { ...abridged, missed } : undefined
-  return asked
-    ? sentences(
-        tooLargeSentence(asked, label),
-        missedAdviceText(asked, app),
-        unreadSentence(asked, label),
-      )
-    : undefined
-}
-
-export const missedErrorText = (abridged: Missed, label = asNamed) =>
-  sentences(
-    tooLargeSentence(abridged, label),
-    tooLargeCount(abridged) === 0
-      ? ''
-      : abridged.missed.zoomHelps
-        ? 'Use a smaller region.'
-        : 'Show fewer haplotypes.',
-    unreadSentence(abridged, label),
-  )
-
-export function hollowMessageText(
-  abridged: Pick<AbridgedCut, 'hollow' | 'hollowHaplotypes' | 'haplotypes'>,
-  region: string,
-  label = asNamed,
-) {
-  const { hollowHaplotypes: n, haplotypes } = abridged
-  const held = hollowHaplotypes(abridged)
-  const shown = held.slice(0, 5)
-  return [
-    `${n} of ${haplotypes} haplotypes ${plural(n, 'is', 'are')} drawn as ${LENGTH_ONLY_TEXT} over ${region}: the sequence there was not read, to keep the cut small.`,
-    ...shown.map(
-      ({ haplotype, bp }) => `- ${label(haplotype)}: ${bpReadout(bp)}`,
-    ),
-    ...(held.length > shown.length
-      ? [`- and ${held.length - shown.length} more`]
-      : []),
-    `unabridged = c("${held[0]?.haplotype ?? ''}") reads the ones you name; unabridged = TRUE reads every one and can be slow.`,
-  ].join('\n')
-}
-
-export function hollowNoteText(
-  abridged: Pick<AbridgedCut, 'hollow' | 'hollowHaplotypes' | 'haplotypes'>,
-  label = asNamed,
-) {
-  const { hollowHaplotypes: n, haplotypes } = abridged
-  const held = hollowHaplotypes(abridged)
-  const first = held[0]?.haplotype ?? ''
-  return `note: ${n} of ${haplotypes} haplotypes ${plural(n, 'is', 'are')} drawn as ${LENGTH_ONLY_TEXT} (${label(first)}${held.length > 1 ? ` and ${others(held.length - 1)}` : ''}). --unabridged ${first} reads the ones you name.`
-}
-
-export const docsFirstMentionText = (label: string) =>
-  `Where haplotypes carry long extra sequence, such as a repeat array, a region can be too large to read whole. The viewer reads as many haplotypes in full as it can and draws the rest of that sequence as hollow marks that show only its length. ${loadInFullText(label)} reads one.`

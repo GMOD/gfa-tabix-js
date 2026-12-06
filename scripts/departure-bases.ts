@@ -12,7 +12,7 @@
 //     --at <sequence>:<start>-<end> [--haplotypes <sample#hap>,...]
 //     --bases <bases.jsonl> --out <rows.tsv> [--unread <unread.tsv>]
 //     [--needed <needed.jsonl>] [--min-bp 500] [--window 20000]
-//     [--unabridged false|auto|true|<sample#hap>,...]
+//     [--unabridged none|auto|all|<sample#hap>,...]
 //
 // The TSV has a row per departure and shift: name, hapStart, ownBp, whether
 // a step is reversed, shift, bases compared, bases equal and the verdict,
@@ -48,7 +48,7 @@ const basesPath = flag('bases') ?? ''
 const outPath = flag('out') ?? ''
 const unreadPath = flag('unread')
 const neededPath = flag('needed')
-const unabridged = readUnabridged(flag('unabridged') ?? 'false')
+const unabridged = readUnabridged(flag('unabridged') ?? 'none')
 
 const open = (url: string) =>
   /^https?:/.test(url) ? new RemoteFile(url) : new LocalFile(url)

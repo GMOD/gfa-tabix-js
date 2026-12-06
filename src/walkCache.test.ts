@@ -75,14 +75,14 @@ function held(data: LocalFile) {
 
 test('a second cut of a window reads no unit again and cuts the same, until the cache is cleared', async () => {
   const { walks, fetched } = await opened()
-  const first = await tablesOf(walks, WHOLE, { unabridged: true })
+  const first = await tablesOf(walks, WHOLE, { unabridged: 'all' })
   const cold = fetched()
   expect(cold.filter(unit => unit.startsWith('detail'))).toHaveLength(22)
   expect(new Set(cold).size).toBe(cold.length)
-  expect(await tablesOf(walks, WHOLE, { unabridged: true })).toEqual(first)
+  expect(await tablesOf(walks, WHOLE, { unabridged: 'all' })).toEqual(first)
   expect(fetched()).toEqual(cold)
   walks.clearCache()
-  expect(await tablesOf(walks, WHOLE, { unabridged: true })).toEqual(first)
+  expect(await tablesOf(walks, WHOLE, { unabridged: 'all' })).toEqual(first)
   expect(fetched().sort()).toEqual([...cold, ...cold].sort())
 })
 
@@ -192,13 +192,13 @@ test('a read every cut waiting on it has left is aborted, and the next cut reads
 test('a cache too small for a cut reads its units again and cuts the same', async () => {
   const roomy = await opened()
   const small = await opened({ maxCacheBytes: 1 })
-  const expected = await tablesOf(roomy.walks, WHOLE, { unabridged: true })
-  expect(await tablesOf(small.walks, WHOLE, { unabridged: true })).toEqual(
+  const expected = await tablesOf(roomy.walks, WHOLE, { unabridged: 'all' })
+  expect(await tablesOf(small.walks, WHOLE, { unabridged: 'all' })).toEqual(
     expected,
   )
   const cold = small.fetched().length
   expect(cold).toBe(roomy.fetched().length)
-  expect(await tablesOf(small.walks, WHOLE, { unabridged: true })).toEqual(
+  expect(await tablesOf(small.walks, WHOLE, { unabridged: 'all' })).toEqual(
     expected,
   )
   expect(small.fetched().length).toBeGreaterThan(cold)

@@ -1,5 +1,6 @@
 import { LocalFile } from 'generic-filehandle2'
 
+import { missedWalks } from './abridgedWalks.ts'
 import {
   cutFacts,
   digestOf,
@@ -23,7 +24,6 @@ import {
 } from './walkChunk.ts'
 import { WalkFormatError } from './walkContainer.ts'
 import { walkDepartures } from './walkDepartures.ts'
-import { UnabridgedMissedError } from './walkFile.ts'
 import { isPlaceholder } from './walkRows.ts'
 
 import type { CutForRange, WalkCutOptions } from './walkFile.ts'
@@ -198,7 +198,7 @@ async function cuts(start: number, end: number, opts: WalkCutOptions = {}) {
     loaded: await walks.getCutForRange(R, window.start, window.end, {
       context: 0,
       ...opts,
-      unabridged: true,
+      unabridged: 'all',
     }),
   }
 }
@@ -309,7 +309,7 @@ test('the forms cut covers a window with every haplotype stepping on it, whateve
     region.end,
     {
       links: 'none',
-      unabridged: true,
+      unabridged: 'all',
     },
   )
   expect(forms.filter(h => h.covered.length > 0)).toEqual(haplotypes(loaded, R))
@@ -407,7 +407,7 @@ test('a piece that turns back, runs off R and jumps back is its list in path ord
   })
   const loaded = await walks.getCutForRange(R, window.start, window.end, {
     context: 0,
-    unabridged: true,
+    unabridged: 'all',
   })
   expect(rows(unloaded, 'H#1#c')).toEqual([
     [7, 59, '>1@0 >2@6 <2@6 <1@0 off:10 >5@24 >6@30 >3@12'],
@@ -460,7 +460,7 @@ test('a piece’s bp off R before its first step on R and after its last are rea
   })
   const loaded = await walks.getCutForRange(R, window.start, window.end, {
     context: 0,
-    unabridged: true,
+    unabridged: 'all',
   })
   expect(
     unloaded.fragments
@@ -484,7 +484,7 @@ test('a piece’s bp off R before its first step on R and after its last are rea
   ).toEqual(
     stated(
       await walks.getCutForRange(R, whole.start, whole.end, {
-        unabridged: true,
+        unabridged: 'all',
       }),
       R,
     ),
@@ -502,16 +502,16 @@ test('unabridged reads the walks under a PanSN prefix as their full names would'
   const byPrefix = await facts(['X#1'])
   expect(byPrefix).toBe(await facts(['X#1#c']))
   expect(byPrefix).toBe(await facts(['X']))
-  expect(byPrefix).not.toBe(await facts(false))
+  expect(byPrefix).not.toBe(await facts('none'))
 })
 
 // ownends.R.gfa: W X 1 c >1>2>11>12>13>5>6 leaves R after 2 for 30 bp of its
 // own, which trail its piece in the tile at 0; a window on 5 reads that tile
 // for the record's own steps alone, and the blocks unit of its own tile at 20
 test.each([
-  { unabridged: false, held: ['placeholder'] },
-  { unabridged: true, held: [11, 12, 13] },
-])(
+  { unabridged: 'none', held: ['placeholder'] },
+  { unabridged: 'all', held: [11, 12, 13] },
+] as const)(
   'a record whose leave piece is abridged in a tile fetched for its own steps holds them, a placeholder from the abridged row and the record unless expanded, and that tile’s blocks unit is not read: $held',
   async ({ unabridged, held }) => {
     const { reader: walks, fetched, watch } = counted('ownends.R')
@@ -539,13 +539,13 @@ test.each([
     ).toEqual(held)
     expect(bpOf(cut, record!.steps!.ids)).toBe(30)
     expect(fetched.filter(u => u.startsWith('blocks'))).toEqual(
-      unabridged ? [] : ['blocks 20'],
+      unabridged === 'all' ? [] : ['blocks 20'],
     )
     expect(
       [...record!.steps!.ids].filter(isPlaceholder).map(id => nameOf(cut, id)),
-    ).toEqual(unabridged ? [] : ['X#1#c:12-42'])
+    ).toEqual(unabridged === 'all' ? [] : ['X#1#c:12-42'])
     expect(fetched.filter(u => u.startsWith('detail'))).toHaveLength(
-      unabridged ? 2 : 0,
+      unabridged === 'all' ? 2 : 0,
     )
   },
 )
@@ -666,7 +666,7 @@ test.each([
       refName,
       window.start,
       window.end,
-      { context: 0, unabridged: true },
+      { context: 0, unabridged: 'all' },
     )
     expect(ownSteps(loaded)).toEqual(nodes)
     expect(tilesRead().filter(u => u.startsWith('blocks'))).toEqual([])
@@ -692,7 +692,7 @@ test('a record’s own steps in two pieces of a window’s tile are each piece�
     window.end,
     {
       context: 0,
-      unabridged: true,
+      unabridged: 'all',
     },
   )
   expect(
@@ -724,7 +724,7 @@ test.each([{ attachBp: 1 }, { attachBp: undefined }])(
     )
     const loaded = await walks.getCutForRange(R, window.start, window.end, {
       ...opts,
-      unabridged: true,
+      unabridged: 'all',
     })
     expect(rows(loaded, 'LEAD#1#c')).toEqual([[20, 45, 'off:5 >7@60 >8@70']])
     expect(rows(loaded, 'TRAIL#1#c')).toEqual([[0, 23, '>7@60 >8@70 off:3']])
@@ -751,7 +751,7 @@ test('a cut that expands a walk attaches the steps its unexpanded cut holds as p
       stated(
         await walks.getCutForRange(R, window.start, window.end, {
           context: 0,
-          unabridged: true,
+          unabridged: 'all',
         }),
         R,
       ),
@@ -828,7 +828,7 @@ test('a placeholder is no node: it is flagged, as long as its run, placed on its
   })
   const loaded = await walks.getCutForRange(R, window.start, window.end, {
     context: 0,
-    unabridged: true,
+    unabridged: 'all',
   })
   const placeholders = unloaded.fragments.flatMap(f =>
     [...f.ids].filter(isPlaceholder).map(id => ({ id, name: f.name })),
@@ -912,7 +912,7 @@ test('placeholders do not count towards the node limit, and a cut says how many 
   ).rejects.toThrow('Zoom in')
   const loaded = await walks.getCutForRange(R, window.start, window.end, {
     context: 0,
-    unabridged: true,
+    unabridged: 'all',
   })
   expect(loaded.placeholders).toBe(0)
 })
@@ -938,10 +938,39 @@ test('a placeholder limit bounds the placeholders a cut keeps, whatever its node
   expect(over).toMatchObject({ limit: cut.placeholders - 1, windowBp: 60 })
   const loaded = await walks.getCutForRange(R, window.start, window.end, {
     context: 0,
-    unabridged: true,
+    unabridged: 'all',
     placeholderLimit: 0,
   })
   expect(loaded.placeholders).toBe(0)
+})
+
+test('a table node limit bounds the nodes and placeholders a cut keeps together', async () => {
+  const walks = reader('blocks.R')
+  const window = { start: 60, end: 120 }
+  const cut = await walks.getCutForRange(R, window.start, window.end, {
+    context: 0,
+  })
+  expect(cut.placeholders).toBeGreaterThan(0)
+  expect(cut.kept.size).toBeGreaterThan(cut.placeholders)
+  const within = await walks.getCutForRange(R, window.start, window.end, {
+    context: 0,
+    tableNodeLimit: cut.kept.size,
+  })
+  expect(within.kept).toEqual(cut.kept)
+  const over = await walks
+    .getCutForRange(R, window.start, window.end, {
+      context: 0,
+      tableNodeLimit: cut.kept.size - 1,
+    })
+    .catch((e: unknown) => e)
+  expect(over).toBeInstanceOf(RegionTooLargeError)
+  expect(over).toMatchObject({ limit: cut.kept.size - 1, windowBp: 60 })
+  const apart = await walks.getCutForRange(R, window.start, window.end, {
+    context: 0,
+    nodeLimit: cut.kept.size - 1,
+    placeholderLimit: cut.kept.size - 1,
+  })
+  expect(apart.kept).toEqual(cut.kept)
 })
 
 // The finished cut refuses the steps kept before the placeholders, so a
@@ -1130,7 +1159,7 @@ test('a cut that expands a walk reads the piece a record attaches steps of, thou
   const window = { start: 0, end: 10 }
   const loaded = await walks.getCutForRange(R, window.start, window.end, {
     context: 0,
-    unabridged: true,
+    unabridged: 'all',
   })
   const unloaded = await walks.getCutForRange(R, window.start, window.end, {
     context: 0,
@@ -1159,7 +1188,7 @@ test('a cut that expands a walk loads its piece between two over the drawn stret
   const window = { start: 60, end: 90 }
   const loaded = await walks.getCutForRange(R, window.start, window.end, {
     context: 10,
-    unabridged: true,
+    unabridged: 'all',
   })
   expect(fetched.sort()).toEqual([
     'departures .',
@@ -1198,7 +1227,7 @@ test('a cut that expands a walk holds no link of a piece it does not build, wher
   const window = { start: 0, end: 10 }
   const loaded = await walks.getCutForRange(R, window.start, window.end, {
     context: 0,
-    unabridged: true,
+    unabridged: 'all',
   })
   const unloaded = await walks.getCutForRange(R, window.start, window.end, {
     context: 0,
@@ -1248,7 +1277,7 @@ describe('the units a cut reads', () => {
     const { reader: walks, fetched, watch } = counted('cover.R')
     await watch(R)
     const { fragments } = await walks.getCutForRange(R, 6000, 6500, {
-      unabridged: true,
+      unabridged: 'all',
     })
     expect(fetched.sort()).toEqual(['detail 0:0', 'detail 0:1', 'tile 0'])
     expect(fragments.map(f => f.name).sort()).toEqual([
@@ -1263,16 +1292,16 @@ describe('the units a cut reads', () => {
     await watch(R)
     const { fragments } = await walks.getCutForRange(R, 6000, 6500, {
       keep: name => name !== 'OFF#1#c',
-      unabridged: true,
+      unabridged: 'all',
     })
     expect(fetched.sort()).toEqual(['detail 0:0', 'detail 0:1', 'tile 0'])
     expect(fragments.some(f => f.abridged)).toBe(false)
   })
 
   test.each([
-    { unabridged: false, read: ['blocks', 'tile'] },
-    { unabridged: true, read: ['tile'] },
-  ])(
+    { unabridged: 'none', read: ['blocks', 'tile'] },
+    { unabridged: 'all', read: ['tile'] },
+  ] as const)(
     'a cut whose tile abridges no piece over the window and its context reads no detail unit, and the tile’s blocks unit unless it expands every walk: $read',
     async ({ unabridged, read }) => {
       const { reader: walks, fetched, watch } = counted('cover.R')
@@ -1356,7 +1385,7 @@ describe('a file whose blocks unit is not what its tile needs', () => {
       'R#0#chr',
       window.start,
       window.end,
-      { context: 0, unabridged: true },
+      { context: 0, unabridged: 'all' },
     )
     expect(rows(cut, 'H#1#h')).toEqual([[0, 18, '>3@10 off:8 >4@15']])
   })
@@ -1378,7 +1407,7 @@ describe('a file whose blocks unit is not what its tile needs', () => {
     ).rejects.toThrow(/blocks row/)
   })
 
-  const nextPiece = (hapOffset: number, unabridged = false) =>
+  const nextPiece = (hapOffset: number, unabridged: 'all' | 'none' = 'none') =>
     open([
       ...abridged,
       blocks,
@@ -1390,7 +1419,7 @@ describe('a file whose blocks unit is not what its tile needs', () => {
     expect((await nextPiece(18)).placeholders).toBe(1)
   })
 
-  test.each([false, true])(
+  test.each(['none', 'all'] as const)(
     'an abridged row that ends elsewhere than the line’s next piece starts is refused, by its hapBp: unabridged %o',
     async unabridged => {
       await expect(nextPiece(20, unabridged)).rejects.toThrow(
@@ -1430,7 +1459,7 @@ describe('a file whose abridged rows, blocks rows, detail rows and records disag
   ]
   const cut = (
     edit: (line: string) => string,
-    opts: Pick<WalkCutOptions, 'unabridged' | 'onMissed'> = {},
+    opts: Pick<WalkCutOptions, 'unabridged'> = {},
   ) =>
     walkFileFrom(walkFileOf(lines.map(edit))).getCutForRange(R, 0, 10, {
       context: 0,
@@ -1446,7 +1475,9 @@ describe('a file whose abridged rows, blocks rows, detail rows and records disag
 
   test('the file as written is read, unexpanded and expanded', async () => {
     expect((await cut(line => line)).placeholders).toBe(1)
-    expect((await cut(line => line, { unabridged: true })).placeholders).toBe(0)
+    expect((await cut(line => line, { unabridged: 'all' })).placeholders).toBe(
+      0,
+    )
   })
 
   test('a blocks row that does not add up to its abridged row’s hapBp is refused', async () => {
@@ -1465,21 +1496,28 @@ describe('a file whose abridged rows, blocks rows, detail rows and records disag
       "R#0#c's detail unit 0:0 holds 51 bp of steps for piece 0 of W#1#c, and its abridged row states a hapBp of 50"
     const auto = await cut(nodes31, { unabridged: 'auto' })
     expect(auto.placeholders).toBe(1)
-    expect(auto.abridged.missed).toBeUndefined()
-    expect(auto.abridged.unread).toEqual([
-      { name: 'W#1#c', error: new WalkFormatError(refusal) },
-    ])
+    expect(missedWalks(auto.abridged)).toEqual([])
+    expect(
+      auto.abridged.walks
+        .filter(walk => walk.status === 'failed')
+        .map(({ name, error }) => ({ name, error })),
+    ).toEqual([{ name: 'W#1#c', error: new WalkFormatError(refusal) }])
     const asked = await cut(nodes31, { unabridged: ['W#1'] })
     expect(asked.placeholders).toBe(1)
-    expect(asked.abridged.missed?.names).toEqual([
-      { name: 'W#1', haplotypes: ['W#1'], reason: 'unread' },
-    ])
-    const error: unknown = await cut(nodes31, {
-      unabridged: true,
-      onMissed: 'throw',
-    }).catch((e: unknown) => e)
-    expect(error).toBeInstanceOf(UnabridgedMissedError)
-    expect(error).toHaveProperty('cause', new WalkFormatError(refusal))
+    expect(
+      missedWalks(asked.abridged).map(({ requestedAs, haplotype, status }) => ({
+        requestedAs,
+        haplotype,
+        status,
+      })),
+    ).toEqual([{ requestedAs: 'W#1', haplotype: 'W#1', status: 'failed' }])
+    const everything = await cut(nodes31, { unabridged: 'all' })
+    expect(
+      missedWalks(everything.abridged).map(({ status, error }) => ({
+        status,
+        error,
+      })),
+    ).toEqual([{ status: 'failed', error: new WalkFormatError(refusal) }])
   })
 
   test('a record whose own steps in a piece are not the run its blocks row ends with is refused', async () => {
@@ -1498,7 +1536,7 @@ describe('a file whose abridged rows, blocks rows, detail rows and records disag
   ])(
     'a record whose own steps lie $lies is refused, unexpanded and expanded',
     async ({ hapStart, ownBp, lies }) => {
-      for (const unabridged of [false, true]) {
+      for (const unabridged of ['none', 'all'] as const) {
         const error: unknown = await cut(record(hapStart, ownBp), {
           unabridged,
         }).catch((e: unknown) => e)

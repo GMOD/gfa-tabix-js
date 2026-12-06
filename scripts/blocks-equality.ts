@@ -1557,7 +1557,7 @@ async function main() {
                   stepBudget: Infinity,
                   byteBudget: Infinity,
                   departureByteBudget: Infinity,
-                  unabridged: expanding,
+                  unabridged: expanding ? 'all' : 'none',
                 },
               )
             },

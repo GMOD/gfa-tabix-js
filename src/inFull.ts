@@ -2,9 +2,13 @@ import { panSNHaplotypeOrSample, panSNMatchesPrefix } from './util.ts'
 
 import type {
   AbridgedCut,
+  AbridgedRegion,
+  AbridgedReplay,
   AbridgedWalk,
-  HollowReason,
+  HollowStretch,
   Unabridged,
+  UnabridgedSameAs,
+  WalkStatus,
 } from './abridgedWalks.ts'
 import type { WalkUnit } from './walkContainer.ts'
 
@@ -22,6 +26,8 @@ export interface InFullBudgets {
   stepBudget: number
   byteBudget: number
   readPerKept: number
+  // the most steps the walks read in full may add, as their pieces state
+  inFullSteps?: number
 }
 
 // What a cut with no walk in full is likely to keep of each window tile, and
@@ -47,6 +53,9 @@ export interface Overflow {
   inFull?: number
   limit?: number
   decoded?: number
+  // the nodes the try kept and the limit on them, where it was over it
+  nodes?: number
+  nodeLimit?: number
 }
 
 interface Use {
@@ -81,6 +90,9 @@ export class InFullTries {
   fill = Infinity
   named = Infinity
   kept = 1
+  // the most of its node limit a try over that limit used for each step it
+  // was likely to keep
+  nodeShare = 0
   lowered: number | undefined
   scaled = 0
   count = 0
@@ -99,9 +111,7 @@ export class FillTookRoom extends Error {
 }
 
 export interface InFullOptions {
-  asked: Unabridged | null | undefined
-  // read exactly these walks in full, whatever the budgets, as a cut stated
-  exactly?: readonly string[]
+  asked: Unabridged | UnabridgedSameAs | undefined
   budgets: InFullBudgets
   // the budgets a fill keeps to where the caller's are infinite
   fallback: { stepBudget: number; byteBudget: number }
@@ -146,18 +156,107 @@ const stepsOf = (pieces: InFullPiece[]) =>
 const finiteOr = (budget: number, fallback: number) =>
   Number.isFinite(budget) ? budget : fallback
 
-// `unabridged` as a cut reads it: null, undefined and an empty list are "auto"
-export const askedOf = (asked: Unabridged | null | undefined) =>
-  asked === null ||
-  asked === undefined ||
-  (typeof asked === 'object' && asked.length === 0)
-    ? 'auto'
-    : asked
+type Asked = 'auto' | 'all' | 'none' | readonly string[]
+
+interface Plan {
+  asked: Asked
+  fills: boolean
+  exactly?: AbridgedReplay
+}
+
+const KEYWORDS = new Map<string, Plan>([
+  ['auto', { asked: 'auto', fills: true }],
+  ['all', { asked: 'all', fills: false }],
+  ['none', { asked: 'none', fills: false }],
+])
+
+const AUTO: Plan = { asked: 'auto', fills: true }
+
+const NONE: Plan = { asked: 'none', fills: false }
+
+const ALL: Plan = { asked: 'all', fills: false }
+
+const refused = (given: unknown): never => {
+  throw new TypeError(
+    `unabridged is "auto", "all", "none", a list of names, or { only: names }, not ${JSON.stringify(given)}`,
+  )
+}
+
+const isNames = (value: unknown): value is readonly string[] =>
+  Array.isArray(value) &&
+  value.every((item: unknown) => typeof item === 'string')
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null
+
+const replayOf = (sameAs: unknown) =>
+  isRecord(sameAs) &&
+  isRecord(sameAs.replay) &&
+  isNames(sameAs.replay.read) &&
+  isNames(sameAs.replay.windowOnly)
+    ? { read: sameAs.replay.read, windowOnly: sameAs.replay.windowOnly }
+    : undefined
+
+const replayPlan = (replay: AbridgedReplay | undefined) =>
+  replay ? { asked: replay.read, fills: false, exactly: replay } : undefined
+
+// `unabridged` as a read takes it, from a caller with the types or without.
+// Left out, null and an empty list are "auto"; `only` reads its names with no
+// fill, and none where it is empty; `sameAs` reads the walks that read took,
+// as far as it took them; a boolean, as R or JSON gives one, is "all" or
+// "none"; and anything else is refused
+const planOf = (given: unknown): Plan =>
+  given === undefined || given === null
+    ? AUTO
+    : typeof given === 'string'
+      ? (KEYWORDS.get(given) ?? refused(given))
+      : typeof given === 'boolean'
+        ? given
+          ? ALL
+          : NONE
+        : isNames(given)
+          ? given.length === 0
+            ? AUTO
+            : { asked: given, fills: true }
+          : isRecord(given) && isNames(given.only)
+            ? given.only.length === 0
+              ? NONE
+              : { asked: given.only, fills: false }
+            : isRecord(given) && 'sameAs' in given
+              ? (replayPlan(replayOf(given.sameAs)) ?? refused(given))
+              : refused(given)
+
+export const askedOf = (given: unknown) => planOf(given).asked
+
+const REGION_KEYS = [
+  'refName',
+  'start',
+  'end',
+  'context',
+  'contained',
+  'attachBp',
+] satisfies (keyof AbridgedRegion)[]
+
+// `sameAs` is of the region it was read over, with the options that set
+// which pieces a read builds
+export function checkSameAs(given: unknown, region: AbridgedRegion) {
+  const stated =
+    isRecord(given) && isRecord(given.sameAs) ? given.sameAs.region : undefined
+  if (
+    isRecord(given) &&
+    'sameAs' in given &&
+    !(isRecord(stated) && REGION_KEYS.every(key => stated[key] === region[key]))
+  ) {
+    throw new TypeError(
+      `unabridged: { sameAs } is of ${JSON.stringify(stated)}, and this read is of ${JSON.stringify(region)}`,
+    )
+  }
+}
 
 /**
  * Which abridged walks one cut reads in full, chosen from each built piece's
  * walk, stated steps and detail unit before any detail unit is read. The
- * walks asked for by name, or every walk under `true`, come first at every
+ * walks asked for by name, or every walk under "all", come first at every
  * stage, a list's in its order, and are held to the caller's budgets; under
  * "auto" or a list the rest fill, fewest stated steps first and ties in file
  * order, held to the caller's budgets where finite and `fallback` where not,
@@ -167,12 +266,17 @@ export const askedOf = (asked: Unabridged | null | undefined) =>
  * which sets what the next try reads.
  */
 export class InFullChoice {
-  private readonly asked: Unabridged
-  private readonly exactly: ReadonlySet<string> | undefined
+  private readonly asked: Asked
+  private readonly fillsAsked: boolean
+  private readonly exactly:
+    | { read: ReadonlySet<string>; windowOnly: ReadonlySet<string> }
+    | undefined
   private readonly drawn: Span
   private readonly certain: { steps: number; bytes: number }
   private readonly fill: { steps: number; bytes: number }
   private readonly readPerKept: number
+  private readonly inFullCap: number
+  private inFull = 0
   private readonly tries: InFullTries
   private readonly baseOf: () => InFullBase
   private base: InFullBase | undefined
@@ -184,11 +288,24 @@ export class InFullChoice {
   private stages = 0
 
   constructor(options: InFullOptions) {
-    const { budgets, fallback, exactly } = options
-    this.asked = exactly ? [...exactly] : askedOf(options.asked)
-    this.exactly = exactly ? new Set(exactly) : undefined
+    const { budgets, fallback } = options
+    const plan = planOf(options.asked)
+    this.asked = plan.asked
+    this.fillsAsked = plan.fills
+    this.exactly = plan.exactly
+      ? {
+          read: new Set(plan.exactly.read),
+          windowOnly: new Set(plan.exactly.windowOnly),
+        }
+      : undefined
     this.drawn = options.drawn
     this.readPerKept = budgets.readPerKept
+    this.inFullCap =
+      plan.exactly ||
+      budgets.inFullSteps === undefined ||
+      Number.isNaN(budgets.inFullSteps)
+        ? Infinity
+        : budgets.inFullSteps
     this.tries = options.tries ?? new InFullTries()
     this.baseOf = options.baseOf
     this.certain = {
@@ -202,16 +319,13 @@ export class InFullChoice {
   }
 
   private get fills() {
-    return (
-      this.exactly === undefined &&
-      (this.asked === 'auto' || typeof this.asked === 'object')
-    )
+    return this.exactly === undefined && this.fillsAsked
   }
 
   private rankOf(name: string) {
     return typeof this.asked === 'object'
       ? this.asked.findIndex(prefix => panSNMatchesPrefix(name, prefix))
-      : this.asked === true
+      : this.asked === 'all'
         ? 0
         : -1
   }
@@ -277,7 +391,28 @@ export class InFullChoice {
 
   private get bounded() {
     return (
-      Number.isFinite(this.certain.steps) || Number.isFinite(this.certain.bytes)
+      Number.isFinite(this.certain.steps) ||
+      Number.isFinite(this.certain.bytes) ||
+      Number.isFinite(this.inFullCap) ||
+      this.tries.nodeShare > 0
+    )
+  }
+
+  // the steps `pieces` are likely to add where the read draws `drawn`
+  private likelyOf(pieces: InFullPiece[], drawn: Span) {
+    return pieces.reduce(
+      (sum, piece) =>
+        sum + piece.steps * (piece.tile ? shareOf(piece.tile, drawn) : 1),
+      0,
+    )
+  }
+
+  // whether reading `pieces` in full keeps to the cap on steps read in full
+  // and, as far as a try over its node limit measured, to that limit
+  private withinOwn(pieces: InFullPiece[], need: Use, drawn: Span) {
+    return (
+      this.likelyOf(pieces, drawn) <= this.inFullCap &&
+      need.likely * this.tries.nodeShare <= 1
     )
   }
 
@@ -285,7 +420,8 @@ export class InFullChoice {
     return (
       !this.tries.unread.has(walk.name) &&
       (this.exactly
-        ? this.exactly.has(walk.name)
+        ? this.exactly.read.has(walk.name) &&
+          (this.stages === 1 || !this.exactly.windowOnly.has(walk.name))
         : (certain || this.fills) &&
           !this.tries.none &&
           !walk.left &&
@@ -371,7 +507,10 @@ export class InFullChoice {
         bytes: units.reduce((sum, unit) => sum + unit.length, 0),
       }
       const over = {
-        likely: this.used.likely + more.likely - limits.steps,
+        likely: Math.max(
+          this.used.likely + more.likely - limits.steps,
+          this.inFull + more.likely - this.inFullCap,
+        ),
         read: this.used.read + more.read - limits.steps * this.readPerKept,
         bytes: this.used.bytes + more.bytes - limits.bytes,
       }
@@ -392,6 +531,7 @@ export class InFullChoice {
       if (taken) {
         walk.read = true
         walk.likely += more.likely
+        this.inFull += more.likely
         if (certain && !this.named.includes(walk)) {
           this.named.push(walk)
         }
@@ -434,10 +574,24 @@ export class InFullChoice {
    * after the first, or the first, read alone, is too large, and the fill
    * goes back to what it was before them.
    */
-  overflowed({ over, kept, inFull, limit, decoded }: Overflow) {
+  overflowed({
+    over,
+    kept,
+    inFull,
+    limit,
+    decoded,
+    nodes,
+    nodeLimit,
+  }: Overflow) {
     const base = this.baseLikely(this.drawn)
     const named = this.namedLikely
     const total = named + this.filled.likely
+    if (nodes !== undefined && nodeLimit !== undefined && base + total > 0) {
+      this.tries.nodeShare = Math.max(
+        this.tries.nodeShare,
+        nodes / nodeLimit / (base + total),
+      )
+    }
     const measured =
       kept !== undefined &&
       inFull !== undefined &&
@@ -494,8 +648,13 @@ export class InFullChoice {
     return walk.read && !walk.left
   }
 
-  private reasonOf(name: string): HollowReason {
-    return this.tries.unread.has(name) ? 'unread' : 'size'
+  private requestedAs(name: string) {
+    const rank = this.exactly === undefined ? this.rankOf(name) : -1
+    return rank < 0
+      ? undefined
+      : typeof this.asked === 'object'
+        ? this.asked[rank]
+        : panSNHaplotypeOrSample(name)
   }
 
   private loadable(haplotype: string, missed: ReadonlySet<string>) {
@@ -506,6 +665,8 @@ export class InFullChoice {
     const named = this.named
       .filter(walk => this.readWhole(walk) && !walks.includes(walk))
       .flatMap(walk => walk.pieces)
+    const together = [...named, ...pieces]
+    const need = () => this.need(together, this.drawn)
     return (
       walks.every(
         walk =>
@@ -517,10 +678,8 @@ export class InFullChoice {
       pieces.length > 0 &&
       pieces.every(piece => piece.detail !== undefined) &&
       (!this.bounded ||
-        this.within(
-          this.need([...named, ...pieces], this.drawn),
-          this.tries.kept,
-        ))
+        (this.within(need(), this.tries.kept) &&
+          this.withinOwn(together, need(), this.drawn)))
     )
   }
 
@@ -529,13 +688,14 @@ export class InFullChoice {
   // and `true` advise alike; a region below MIN_REGION_BP does not help
   private advice(window: Span, context: number, missed: Walk[]) {
     const pieces = missed.flatMap(walk => walk.pieces)
-    const fitsAt = (bp: number) =>
-      this.within(
-        this.need(
-          pieces,
-          drawnOver({ start: window.start, end: window.start + bp }, context),
-        ),
+    const fitsAt = (bp: number) => {
+      const drawn = drawnOver(
+        { start: window.start, end: window.start + bp },
+        context,
       )
+      const need = this.need(pieces, drawn)
+      return this.within(need) && this.withinOwn(pieces, need, drawn)
+    }
     const windowBp = window.end - window.start
     const search = () => {
       let fits = 1
@@ -558,100 +718,97 @@ export class InFullChoice {
     }
   }
 
-  private missedOf(hollow: AbridgedWalk[]) {
-    const asked = this.asked
-    const entries =
-      this.exactly !== undefined
-        ? []
-        : asked === true
-          ? haplotypesOf(hollow.map(walk => walk.name)).map(name => ({
-              name,
-              walks: hollow.filter(
-                walk => panSNHaplotypeOrSample(walk.name) === name,
-              ),
-            }))
-          : typeof asked === 'object'
-            ? [...new Set(asked)].map(name => ({
-                name,
-                walks: hollow.filter(walk =>
-                  panSNMatchesPrefix(walk.name, name),
-                ),
-              }))
-            : []
-    return entries
-      .filter(entry => entry.walks.length > 0)
-      .map(({ name, walks }) => {
-        const reason: HollowReason = walks.every(
-          walk => this.reasonOf(walk.name) === 'unread',
-        )
-          ? 'unread'
-          : 'size'
-        return {
-          name,
-          walks,
-          haplotypes: haplotypesOf(walks.map(walk => walk.name)),
-          reason,
-        }
-      })
-  }
-
   /**
-   * What a cut left hollow: `hollow` its walks with a stretch not read and
-   * the bp of it, and `names` every walk in the cut but the reference's.
+   * What a read did with its abridged walks: `hollow` its walks with a
+   * stretch not read and the bp of it, and `names` every walk in the read
+   * but the reference's.
    */
   result(
-    hollow: AbridgedWalk[],
+    hollow: HollowStretch[],
     names: Iterable<string>,
-    window: Span,
-    context: number,
+    region: AbridgedRegion,
   ): AbridgedCut {
-    const missed = this.missedOf(hollow)
-    const missedWalks = new Set(
-      missed.flatMap(entry => entry.walks.map(walk => walk.name)),
+    const window = { start: region.start, end: region.end }
+    const read = [...this.walks.values()].filter(walk => walk.read)
+    const every = [...names]
+    const unmatched =
+      this.exactly === undefined && typeof this.asked === 'object'
+        ? [...new Set(this.asked)].filter(
+            prefix =>
+              !panSNMatchesPrefix(region.refName, prefix) &&
+              !every.some(name => panSNMatchesPrefix(name, prefix)),
+          )
+        : []
+    const hollowNames = new Set(hollow.map(walk => walk.name))
+    const missed = new Set(
+      hollow
+        .map(walk => walk.name)
+        .filter(name => this.requestedAs(name) !== undefined),
     )
-    const hollowHaplotypes = haplotypesOf(hollow.map(walk => walk.name))
     const loadable = new Map(
-      hollowHaplotypes.map(haplotype => [
+      haplotypesOf(hollowNames).map(haplotype => [
         haplotype,
-        this.loadable(haplotype, missedWalks),
+        this.loadable(haplotype, missed),
       ]),
     )
-    const tooLarge = [...missedWalks].flatMap(name => {
+    const statusOf = (name: string) =>
+      this.tries.unread.has(name)
+        ? 'failed'
+        : loadable.get(panSNHaplotypeOrSample(name)) === true
+          ? 'loadable'
+          : 'tooLarge'
+    const alone = (name: string) => {
       const walk = this.walks.get(name)
-      return walk && this.reasonOf(name) === 'size' ? [walk] : []
+      return walk ? [walk] : []
+    }
+    const walkOf = (
+      name: string,
+      bp: number,
+      status: WalkStatus,
+    ): AbridgedWalk => {
+      const requestedAs = this.requestedAs(name)
+      return {
+        name,
+        haplotype: panSNHaplotypeOrSample(name),
+        bp,
+        status,
+        ...(requestedAs === undefined ? {} : { requestedAs }),
+        ...(status === 'failed' ? { error: this.tries.unread.get(name) } : {}),
+        ...(status === 'tooLarge'
+          ? { advice: this.advice(window, region.context, alone(name)) }
+          : {}),
+      }
+    }
+    const tooLarge = [...missed].flatMap(name => {
+      const walk = this.walks.get(name)
+      return walk && statusOf(name) === 'tooLarge' ? [walk] : []
     })
     return {
-      hollow: hollow.map(walk => {
-        const haplotype = panSNHaplotypeOrSample(walk.name)
-        return {
-          ...walk,
-          haplotype,
-          loadable: loadable.get(haplotype) === true,
-          reason: this.reasonOf(walk.name),
-        }
-      }),
-      hollowHaplotypes: hollowHaplotypes.length,
-      haplotypes: haplotypesOf(names).length,
-      inFull: [...this.walks.values()]
-        .filter(walk => this.readWhole(walk))
-        .map(walk => walk.name),
-      unread: Array.from(this.tries.unread, ([name, error]) => ({
-        name,
-        error,
-      })),
-      ...(missed.length > 0
-        ? {
-            missed: {
-              names: missed.map(({ name, haplotypes, reason }) => ({
-                name,
-                haplotypes,
-                reason,
-              })),
-              all: this.asked === true,
-              ...this.advice(window, context, tooLarge),
-            },
-          }
+      walks: [
+        ...hollow.map(walk => walkOf(walk.name, walk.bp, statusOf(walk.name))),
+        ...[...this.walks.values()]
+          .filter(walk => this.readWhole(walk) && !hollowNames.has(walk.name))
+          .map(walk => walkOf(walk.name, 0, 'full')),
+        ...[...this.tries.unread.keys()]
+          .filter(name => !hollowNames.has(name))
+          .map(name => walkOf(name, 0, 'failed')),
+      ],
+      haplotypes: haplotypesOf(every).length,
+      requested:
+        this.exactly !== undefined || typeof this.asked === 'string'
+          ? this.asked === 'all' && this.exactly === undefined
+            ? 'all'
+            : []
+          : this.asked,
+      unmatched,
+      ...([...missed].some(name => statusOf(name) === 'tooLarge')
+        ? { advice: this.advice(window, region.context, tooLarge) }
         : {}),
+      region,
+      replay: {
+        read: read.map(walk => walk.name),
+        windowOnly: read.filter(walk => walk.left).map(walk => walk.name),
+      },
     }
   }
 }

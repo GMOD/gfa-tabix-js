@@ -56,7 +56,7 @@ test.each(['attachmany.R', 'attach.GRCh38', 'ownends.R', 'farrejoin.R'])(
           { context: 5 },
           { context: 5, contained: true },
           { context: 0, attachBp: 5 },
-          { context: 20, contained: true, unabridged: true },
+          { context: 20, contained: true, unabridged: 'all' as const },
         ]) {
           await walks.getCutForRange(refName, start, start + width, options)
         }

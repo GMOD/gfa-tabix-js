@@ -1,8 +1,9 @@
 import { expect, test } from 'vitest'
 
+import { hollowWalks, missedWalks } from './abridgedWalks.ts'
 import { FillTookRoom, InFullChoice, InFullTries, askedOf } from './inFull.ts'
 
-import type { InFullOptions, InFullPiece } from './inFull.ts'
+import type { InFullOptions, InFullPiece, Overflow } from './inFull.ts'
 import type { WalkUnit } from './walkContainer.ts'
 
 const tile: WalkUnit = {
@@ -34,10 +35,16 @@ const choiceOf = (
   asked: InFullOptions['asked'],
   stepBudget: number,
   tries = new InFullTries(),
+  inFullSteps?: number,
 ) =>
   new InFullChoice({
     asked,
-    budgets: { stepBudget, byteBudget: Infinity, readPerKept: 8 },
+    budgets: {
+      stepBudget,
+      byteBudget: Infinity,
+      readPerKept: 8,
+      inFullSteps,
+    },
     fallback: { stepBudget, byteBudget: Infinity },
     drawn: { start: 0, end: 100 },
     baseOf: () => ({ tiles: [], read: 0 }),
@@ -46,12 +53,66 @@ const choiceOf = (
 
 const window = { start: 0, end: 100 }
 
-test('null, undefined and an empty list are auto', () => {
-  expect(askedOf(null)).toBe('auto')
+const region = {
+  refName: 'R#0#c',
+  ...window,
+  context: 0,
+  contained: false,
+  attachBp: 65_536,
+}
+
+const sameAs = (read: string[], windowOnly: string[] = []) => ({
+  sameAs: { replay: { read, windowOnly }, region },
+})
+
+test('undefined, null and an empty list are auto', () => {
   expect(askedOf(undefined)).toBe('auto')
+  expect(askedOf(null)).toBe('auto')
   expect(askedOf([])).toBe('auto')
   expect(askedOf(['A'])).toEqual(['A'])
-  expect(askedOf(false)).toBe(false)
+  expect(askedOf('none')).toBe('none')
+  expect(askedOf('all')).toBe('all')
+})
+
+test('a boolean is all or none, and an unknown string is refused', () => {
+  expect(askedOf(true)).toBe('all')
+  expect(askedOf(false)).toBe('none')
+  expect(() => askedOf('yes')).toThrow(TypeError)
+  expect(() => askedOf('yes')).toThrow(/unabridged is "auto", "all", "none"/)
+})
+
+test('sameAs reads its walks alone, and none where it lists none', () => {
+  const pieces = [piece('A#1#c', 6), piece('B#1#c', 6)]
+  expect([...choiceOf(sameAs([]), 100).choose(pieces)]).toEqual([])
+  expect([...choiceOf(sameAs(['B#1#c']), 100).choose(pieces)]).toEqual([
+    'B#1#c',
+  ])
+})
+
+test('sameAs reads a walk at every stage, and a walk the read left past its window at the first stage alone', () => {
+  const pieces = [piece('A#1#c', 6), piece('B#1#c', 6)]
+  const whole = choiceOf(sameAs(['B#1#c']), 100)
+  expect([...whole.choose(pieces)]).toEqual(['B#1#c'])
+  expect([...whole.choose([piece('B#1#c', 6)])]).toEqual(['B#1#c'])
+  const partly = choiceOf(sameAs(['B#1#c'], ['B#1#c']), 100)
+  expect([...partly.choose(pieces)]).toEqual(['B#1#c'])
+  expect([...partly.choose([piece('B#1#c', 6)])]).toEqual([])
+  expect(partly.result([], ['A#1#c', 'B#1#c'], region).replay).toEqual({
+    read: ['B#1#c'],
+    windowOnly: ['B#1#c'],
+  })
+})
+
+test('a value that is no unabridged is refused: only with no list, an object with neither key, and a sameAs that is no abridged', () => {
+  const given: unknown[] = [
+    { only: 'HG002' },
+    { names: ['HG002'] },
+    { sameAs: { abridged: {} } },
+    7,
+  ]
+  for (const value of given) {
+    expect(() => askedOf(value)).toThrow(TypeError)
+  }
 })
 
 test('loadable tests a hollow walk with the walks already named, not alone', () => {
@@ -60,10 +121,14 @@ test('loadable tests a hollow walk with the walks already named, not alone', () 
   const names = ['A#1#c', 'B#1#c']
   const named = choiceOf(['A'], 10)
   expect([...named.choose(pieces)]).toEqual(['A#1#c'])
-  expect(named.result(hollow, names, window, 0).hollow[0]?.loadable).toBe(false)
+  expect(hollowWalks(named.result(hollow, names, region))[0]?.status).toBe(
+    'tooLarge',
+  )
   const auto = choiceOf('auto', 10)
   expect([...auto.choose(pieces)]).toEqual(['A#1#c'])
-  expect(auto.result(hollow, names, window, 0).hollow[0]?.loadable).toBe(true)
+  expect(hollowWalks(auto.result(hollow, names, region))[0]?.status).toBe(
+    'loadable',
+  )
 })
 
 test('a named walk refused at a later stage for room the fill took earlier has the cut try again with less fill', () => {
@@ -90,14 +155,15 @@ test('a named walk refused at a later stage with no fill to give way is missed',
   const choice = choiceOf(['A'], 10)
   choice.choose([piece('A#1#c', 4)])
   expect([...choice.choose([{ name: 'A#1#c', steps: 8 }])]).toEqual([])
-  const { missed } = choice.result(
-    [{ name: 'A#1#c', bp: 5 }],
-    ['A#1#c'],
-    window,
-    0,
-  )
-  expect(missed?.names).toEqual([
-    { name: 'A', haplotypes: ['A#1'], reason: 'size' },
+  const abridged = choice.result([{ name: 'A#1#c', bp: 5 }], ['A#1#c'], region)
+  expect(missedWalks(abridged)).toMatchObject([
+    {
+      name: 'A#1#c',
+      haplotype: 'A#1',
+      bp: 5,
+      status: 'tooLarge',
+      requestedAs: 'A',
+    },
   ])
 })
 
@@ -152,15 +218,14 @@ test('a lone walk of the fill beside named walks that fit is too large, and the 
 test('the last try reads no walk in full', () => {
   const tries = new InFullTries()
   tries.count = 12
-  expect([...choiceOf(true, 100, tries).choose([piece('A#1#c', 1)])]).toEqual(
+  expect([...choiceOf('all', 100, tries).choose([piece('A#1#c', 1)])]).toEqual(
     [],
   )
 })
 
 test('a replay reads exactly the walks it names, whatever the budgets, and misses none', () => {
   const choice = new InFullChoice({
-    asked: 'auto',
-    exactly: ['B#1#c'],
+    asked: sameAs(['B#1#c']),
     budgets: { stepBudget: 1, byteBudget: 1, readPerKept: 8 },
     fallback: { stepBudget: 1, byteBudget: 1 },
     drawn: window,
@@ -170,7 +235,108 @@ test('a replay reads exactly the walks it names, whatever the budgets, and misse
     'B#1#c',
   ])
   expect(
-    choice.result([{ name: 'A#1#c', bp: 3 }], ['A#1#c', 'B#1#c'], window, 0)
-      .missed,
-  ).toBeUndefined()
+    missedWalks(
+      choice.result([{ name: 'A#1#c', bp: 3 }], ['A#1#c', 'B#1#c'], region),
+    ),
+  ).toEqual([])
+})
+
+test('requested is all under all, the names under a list or only, and none under auto, none and a replay', () => {
+  const requestedOf = (asked: InFullOptions['asked']) =>
+    choiceOf(asked, 100).result([], ['A#1#c', 'B#1#c'], region).requested
+  expect(requestedOf('all')).toBe('all')
+  expect(requestedOf(['B', 'A#1'])).toEqual(['B', 'A#1'])
+  expect(requestedOf({ only: ['B', 'A#1'] })).toEqual(['B', 'A#1'])
+  expect(requestedOf('auto')).toEqual([])
+  expect(requestedOf('none')).toEqual([])
+  expect(requestedOf(sameAs(['A#1#c']))).toEqual([])
+})
+
+test('unmatched lists the names that match no walk of the read, not one that matches a walk not abridged or read', () => {
+  const names = ['A#1#c', 'B#1#c', 'C#1#c']
+  const unmatchedOf = (asked: InFullOptions['asked']) => {
+    const choice = choiceOf(asked, 100)
+    choice.choose([piece('A#1#c', 2)])
+    return choice.result([{ name: 'B#1#c', bp: 5 }], names, region).unmatched
+  }
+  expect(unmatchedOf(['A', 'Z', 'B#1', 'C', 'Z', 'A#2'])).toEqual(['Z', 'A#2'])
+  expect(unmatchedOf({ only: ['Z', 'A'] })).toEqual(['Z'])
+  expect(unmatchedOf(['A', 'B', 'C'])).toEqual([])
+  expect(unmatchedOf('auto')).toEqual([])
+  expect(unmatchedOf('all')).toEqual([])
+  expect(unmatchedOf('none')).toEqual([])
+  expect(unmatchedOf(sameAs(['A#1#c']))).toEqual([])
+})
+
+test('a cap on the steps read in full leaves the fill the walk that does not fit, and is a named walk too large where the list names it', () => {
+  const pieces = [piece('A#1#c', 6), piece('B#1#c', 6)]
+  expect([...choiceOf('auto', 1000, undefined, 10).choose(pieces)]).toEqual([
+    'A#1#c',
+  ])
+  const named = choiceOf(['A', 'B'], 1000, undefined, 10)
+  expect([...named.choose(pieces)]).toEqual(['A#1#c'])
+  expect(
+    missedWalks(
+      named.result([{ name: 'B#1#c', bp: 5 }], ['A#1#c', 'B#1#c'], region),
+    ),
+  ).toMatchObject([
+    {
+      name: 'B#1#c',
+      haplotype: 'B#1',
+      bp: 5,
+      status: 'tooLarge',
+      requestedAs: 'B',
+    },
+  ])
+})
+
+test('a cap on the steps read in full is not applied to a replay', () => {
+  const pieces = [piece('A#1#c', 6), piece('B#1#c', 6)]
+  const replay = sameAs(['A#1#c', 'B#1#c'])
+  expect([...choiceOf(replay, 1000, undefined, 10).choose(pieces)]).toEqual([
+    'A#1#c',
+    'B#1#c',
+  ])
+})
+
+test('a hollow walk that alone is over the cap on the steps read in full is not loadable', () => {
+  const pieces = [piece('A#1#c', 6), piece('B#1#c', 6)]
+  const hollow = [{ name: 'B#1#c', bp: 5 }]
+  const statusesOf = (inFullSteps: number) => {
+    const choice = choiceOf('auto', 1000, undefined, inFullSteps)
+    choice.choose(pieces)
+    return hollowWalks(choice.result(hollow, ['A#1#c', 'B#1#c'], region)).map(
+      walk => walk.status,
+    )
+  }
+  expect(statusesOf(5)).toEqual(['tooLarge'])
+  expect(statusesOf(6)).toEqual(['loadable'])
+})
+
+// a named walk of 12 steps, tried once with 12 nodes against a limit of 6,
+// then missed on the next try: the region that reads it is the share of the
+// window that keeps to 6 nodes, at one node per likely step
+const adviceAfter = (overflow: Overflow, inFullSteps?: number) => {
+  const tries = new InFullTries()
+  const first = choiceOf(['A'], 1000, tries)
+  first.choose([piece('A#1#c', 12)])
+  first.overflowed(overflow)
+  const next = choiceOf(['A'], 1000, tries, inFullSteps)
+  next.choose([piece('A#1#c', 12)])
+  return next.result([{ name: 'A#1#c', bp: 5 }], ['A#1#c'], region).advice
+}
+
+test('the nodes and node limit of a try over its node limit narrow the advice for a walk it then misses', () => {
+  const without = adviceAfter({ over: 2, kept: 12 })
+  const limited = adviceAfter({ over: 2, kept: 12, nodes: 12, nodeLimit: 6 })
+  expect(without?.fitsBp).toBe(100)
+  expect(limited?.fitsBp).toBeLessThan(100)
+  expect(limited?.fitsBp).toBeGreaterThan(0)
+})
+
+test('the advice for a missed walk keeps to the cap on the steps read in full', () => {
+  const uncapped = adviceAfter({ over: 2, kept: 12 })
+  const capped = adviceAfter({ over: 2, kept: 12 }, 5)
+  expect(uncapped?.fitsBp).toBe(100)
+  expect(capped?.fitsBp).toBeLessThan(100)
 })

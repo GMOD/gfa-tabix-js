@@ -1,8 +1,11 @@
 # Structural forms
 
 A form is a group of haplotypes that make the same structural changes over a
-window. `getFormsForRange` reads each haplotype's departures from the reference,
-and `structuralForms` groups them.
+window. Use forms to show which structural changes the haplotypes of a region
+have, and how many haplotypes have each combination. Two calls make them:
+
+- `getFormsForRange` reads each haplotype's departures from the reference
+- `structuralForms` groups the haplotypes by those departures
 
 ```ts
 import { describeForm, formTag, structuralForms } from '@gmod/gfa-tabix'
@@ -20,17 +23,35 @@ result.forms.map(f => formTag(f, result))
 // ['del 18.4kb', 'ref']
 ```
 
-- `getFormsForRange` returns, for each haplotype, its departures with exact REF
-  span and ALT length, the bp it walks inverted, and the bp it walks again
-- `getFormsForRange` keeps to `FORMS_STEP_BUDGET` steps, or a larger
-  `stepBudget`, and takes `byteBudget`. It throws a `RegionTooLargeError` past
-  either
-- `getFormsForRange` reads no abridged walk in full, and returns the departures
-  a cut that reads every one in full gives
+| Term      | Meaning                                                                            |
+| --------- | ---------------------------------------------------------------------------------- |
+| Window    | The region the forms are made for                                                  |
+| Departure | A place where a walk leaves the reference at one breakpoint and rejoins at another |
+| Mark      | One structural change of one haplotype, made of one or more departures             |
+| Floor     | The smallest change a form tells apart, `floorBp`                                  |
+| Site      | A span of the reference where the haplotypes' marks overlap                        |
+| State     | One kind of change at one size at a site                                           |
+| Carrier   | A haplotype whose marks give a state                                               |
+| Call      | A haplotype has a call at a site where its walks span the site inside the window   |
+| Form      | A group of haplotypes that make the same structural changes over the window        |
+
+## Reading the departures
+
+- `getFormsForRange` returns, for each haplotype:
+  - Its departures, with exact REF span and ALT length
+  - The bp it walks inverted
+  - The bp it walks again
+- `getFormsForRange` keeps to `FORMS_STEP_BUDGET` steps, or to a larger
+  `stepBudget`
+- `getFormsForRange` also takes `byteBudget`, and throws a `RegionTooLargeError`
+  past either budget
+- Its other options are `departureByteBudget`, `referenceSample` and `signal`
+- `getFormsForRange` reads no abridged walk in full. It returns the departures
+  that a cut reading every abridged walk in full gives
 - `walkDepartures` reads the same departures from a cut you already have
-- A result is plain data, so a worker can post it. Grouping again at another
-  floor needs no new cut, and `structuralForms` took under 0.1 s in every window
-  we measured
+- The result of `getFormsForRange` is plain data, so a worker can post it
+- Grouping again at another floor needs no new cut
+- `structuralForms` took under 0.1 s in every window we measured
 
 ## Options
 
@@ -43,8 +64,15 @@ result.forms.map(f => formTag(f, result))
 | `exclude`       | Samples to leave out, such as a second reference stored as a haplotype             | none             |
 | `foldRareForms` | Fold states and forms under `minCarriers` into a common one they agree with        | true             |
 
-`floorBp: 'auto'` is 50 bp for a window under 25 kb, 1 kb from 25 to 300 kb and
-10 kb above. Forms that become identical at a higher floor merge.
+`floorBp: 'auto'` depends on the window's width:
+
+| Window width | Floor |
+| ------------ | ----- |
+| Under 25 kb  | 50 bp |
+| 25 to 300 kb | 1 kb  |
+| Above 300 kb | 10 kb |
+
+Forms that become identical at a higher floor merge.
 
 ## Result fields
 
@@ -57,13 +85,18 @@ result.forms.map(f => formTag(f, result))
 | `unplaced`     | The haplotypes with no call in the window and no form                                      |
 | `rareCarriers` | The haplotypes with a state or form under `minCarriers`                                    |
 
-- A mark has `kind`, `refStart`, `refEnd`, `refLength`, `altLength` and `delta`,
-  and in a result its `site` and its `state` key there
-- `formStateAt(result, form, site)` is a form's state key at any site.
-  `REFERENCE_STATE`, `NO_CALL_STATE` and `RARER_STATE` are the keys for no
-  change, no call and a rare change that agrees with no common state
+- A mark has `kind`, `refStart`, `refEnd`, `refLength`, `altLength` and `delta`
+- A mark in a result also has its `site` and its `state` key at that site
+- `formStateAt(result, form, site)` is a form's state key at any site
 - The last form can be `other`, with key `OTHER_STATE`. It holds the haplotypes
   no common form fits, and has no marks
+
+| State key constant | Meaning                                        |
+| ------------------ | ---------------------------------------------- |
+| `REFERENCE_STATE`  | No change                                      |
+| `NO_CALL_STATE`    | No call                                        |
+| `RARER_STATE`      | A rare change that agrees with no common state |
+| `OTHER_STATE`      | The key of the `other` form                    |
 
 ## Mark kinds
 
@@ -75,28 +108,35 @@ result.forms.map(f => formTag(f, result))
 | `inversion`   | Net change under the floor, with inverted bp at or over it                   | `inv 12kb`            |
 | `duplication` | A step back along the reference; `repeatedBp` and `copied` describe the copy | `dup 94.1kb`          |
 
-- `refLength` is the bp of reference the mark leaves out, `altLength` the bp of
-  the haplotype in their place, and `delta` their difference. A caller colours a
+- `refLength` is the bp of reference the mark leaves out
+- `altLength` is the bp of the haplotype in their place
+- `delta` is their difference, `altLength - refLength`. A caller colours a
   replacement as a loss or a gain by the sign of `delta`
-- No size threshold turns a replacement into a deletion or an insertion: GSTT1's
+- A replacement stays a replacement at any size on either side. GSTT1's
   departure of 37,159 bp of reference against 6 bp is `repl 37.2kb->6bp`
 - A deletion and an insertion elsewhere are two changes, however near they are
 - A mark is made of the departures that change the reference's length, walk it
-  backwards or walk it again, so a SNP beside a deletion neither widens the
-  deletion nor changes its label
+  backwards or walk it again. A SNP beside a deletion therefore neither widens
+  the deletion nor changes its label
 
 ## Labels
 
 - `markTag(mark)` is the label of one mark, as in the table above
-- `formTag(form, result)` names a form in about 20 characters for a row label:
-  its largest change, then ` +N` for the rest, as in `del 32.7kb +1`. It leaves
-  out the changes every form shares, and where two forms would get the same
-  label it names the changes that tell them apart, as in
-  `del 32.7kb, del 6.37kb`
+- `formTag(form, result)` labels a form in about 20 characters, for a row label
+  - It gives the form's largest change, then ` +N` for the rest, as in
+    `del 32.7kb +1`
+  - It leaves out the changes every form shares
+  - Where two forms would get the same label, it gives the changes that tell
+    them apart, as in `del 32.7kb, del 6.37kb`
 - `describeForm(form)` lists every change, largest first
 - `sizeTag` writes sizes to 3 significant figures: `94bp`, `6.46kb`, `1.2Mb`
-- A form with no change is `ref`, one with only shared changes is `shared`, and
-  the rare and no-call states are `rarer` and `no call`
+
+| Form or state                   | Label     |
+| ------------------------------- | --------- |
+| A form with no change           | `ref`     |
+| A form with only shared changes | `shared`  |
+| The rare state                  | `rarer`   |
+| The no-call state               | `no call` |
 
 ## Grouping rules
 
@@ -112,27 +152,30 @@ result.forms.map(f => formTag(f, result))
 | Edge sites   | A site where most haplotypes have no call is `edge` and left out of the form key                                                  |
 | Shared sites | A site where every form has the same state is `shared`, left out of the key and out of `formTag`                                  |
 
-Two marks are shared where each covers at least half of the other on the
-reference. Two changes agree where both are under the floor, or they differ by
-less than the floor or by less than a tenth of the larger.
-
-`foldRareForms: false` keeps every haplotype's state at every site, which a
-scorer comparing sizes wants.
+- Two marks are shared where each covers at least half of the other on the
+  reference
+- Two changes agree in any of three cases:
+  - Both are under the floor
+  - They differ by less than the floor
+  - They differ by less than a tenth of the larger
+- `foldRareForms: false` keeps every haplotype's state at every site. Use it for
+  a scorer that compares sizes
 
 ## Limits
 
-- A walk lying wholly inside an inverted block looks the same as a contig the
-  graph stores back to front, so a window inside an inversion reports the
-  inversion's haplotypes as reference. A window that reaches either flank by one
-  step tells the two apart
-- Whether an extra copy of a repeat is a `duplication` or an `insertion` depends
-  on how the graph collapsed the repeat. AMY1's copies are duplications, and
-  LPA's and MHC's are insertions
+- **A window inside an inversion.** A walk lying wholly inside an inverted block
+  looks the same as a contig the graph stores back to front
+  - A window inside an inversion therefore reports the haplotypes with the
+    inversion as reference
+  - A window that reaches either flank by one step tells the two apart
+- **Extra copies of a repeat.** Whether an extra copy of a repeat is a
+  `duplication` or an `insertion` depends on how the graph collapsed the repeat.
+  AMY1's copies are duplications, and LPA's and MHC's are insertions
 
 ## Validation
 
-Scored on the published HPRC v2.1 GRCh38 walk file against the assemblies, with
-462 haplotypes once GRCh38 and CHM13 are left out:
+We scored the forms on the published HPRC v2.1 GRCh38 walk file against the
+assemblies. The file has 462 haplotypes once GRCh38 and CHM13 are left out.
 
 | Window | Walk net = assembly | Forms at 50 bp / 1 kb |
 | ------ | ------------------- | --------------------- |

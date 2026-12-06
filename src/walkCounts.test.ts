@@ -193,7 +193,7 @@ test('an abridged file counts the reference exactly from its blocks rows, off it
   })
   expect(nodeCount(blocks, 9)).toBeUndefined()
   const expanded = await countsOf('countsabridged', region, {
-    unabridged: true,
+    unabridged: 'all',
   })
   expect(expanded).toEqual(twin)
 })
@@ -214,7 +214,7 @@ test('a step budget that stops expanding leaves the rest unloaded, and says so',
   const region = { start: 0, end: 80 }
   const twin = await countsOf('counts', region)
   const stopped = await countsOf('countsabridged', region, {
-    unabridged: true,
+    unabridged: 'all',
     stepBudget: 4,
   })
   expect(stopped.haplotypes.unloaded.length).toBeGreaterThan(0)
@@ -230,7 +230,7 @@ test('a step budget that stops expanding leaves the rest unloaded, and says so',
     )
   }
   const fits = await countsOf('countsabridged', region, {
-    unabridged: true,
+    unabridged: 'all',
     stepBudget: 1000,
   })
   expect(fits).toEqual(twin)
@@ -267,7 +267,7 @@ test('a contained count with context takes the piece before the drawn stretch th
     walksFilehandle: new LocalFile(path),
     idxFilehandle: new LocalFile(`${path}.idx`),
   })
-  const opts = { context: 3, contained: true, unabridged: true }
+  const opts = { context: 3, contained: true, unabridged: 'all' as const }
   const region = { start: 44, end: 61 }
   const cut = await reader.getCutForRange(
     'R#0#chrA',
@@ -323,7 +323,7 @@ test('counts that expand every walk read the bytes an expanded cut of every walk
   await reader.getUnits('R#0#c')
   const reads = readsOf(data)
   const region = { start: 20, end: 100 }
-  const opts = { context: 0, unabridged: true }
+  const opts = { context: 0, unabridged: 'all' as const }
   await reader.getCountsForRange('R#0#c', region.start, region.end, opts)
   const counted = reads.splice(0)
   reader.clearCache()

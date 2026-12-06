@@ -1,5 +1,6 @@
 import { BlobFile, LocalFile } from 'generic-filehandle2'
 
+import { missedWalks } from './abridgedWalks.ts'
 import { AmbiguousSequenceError, MissingSequenceError } from './refNames.ts'
 import {
   bgzf,
@@ -19,7 +20,6 @@ import { WalkContainer, WalkFormatError } from './walkContainer.ts'
 import { departureKind, placementChoice } from './walkDeparture.ts'
 import {
   DepartureReadError,
-  UnabridgedMissedError,
   WALK_BUDGETS,
   readInOrder,
   touchingRuns,
@@ -30,7 +30,12 @@ import type { GraphTables } from './util.ts'
 import type { AbridgedPiece, ChunkRef } from './walkChunk.ts'
 import type { WalkUnit } from './walkContainer.ts'
 import type { WalkDeparture } from './walkDeparture.ts'
-import type { CutForRange, WalkCutOptions, WalkFile } from './walkFile.ts'
+import type {
+  CutForRange,
+  CutForRangeOptions,
+  WalkCutOptions,
+  WalkFile,
+} from './walkFile.ts'
 import type { WalkGap } from './walkGaps.ts'
 import type { WalkFragment } from './walkRows.ts'
 
@@ -359,6 +364,25 @@ test('a cut keeps the reference and the haplotypes asked for', async () => {
     await gfa(reader('header.GRCh38'), 1000, 2600, ['HG002#2']),
   )
   expect(names).toEqual(['GRCh38#0#chr1', 'HG002#2#chr1'])
+})
+
+test('getCutForRange takes haplotypes as getGraphForRange does, and keep wins where both are given', async () => {
+  const cut = (opts: CutForRangeOptions) =>
+    reader('header.GRCh38')
+      .getCutForRange('GRCh38#0#chr1', 1000, 2600, { context: 0, ...opts })
+      .then(({ fragments }) =>
+        [...new Set(fragments.map(({ name }) => name))].toSorted(),
+      )
+  expect(await cut({ haplotypes: ['HG002#2'] })).toEqual([
+    'GRCh38#0#chr1',
+    'HG002#2#chr1',
+  ])
+  expect(
+    await cut({
+      haplotypes: ['HG002#2'],
+      keep: walksKept(['HG00097'], 'GRCh38#0#chr1'),
+    }),
+  ).toEqual(['GRCh38#0#chr1', 'HG00097#1#chr1'])
 })
 
 test('a cut lists each departure over the window, with the own steps it holds', async () => {
@@ -1365,7 +1389,7 @@ test('a window whose abridged pieces take it over the step budget is left to the
   expect(early.decoded).toBeGreaterThan(0)
   expect(early.error).toBeInstanceOf(RegionTooLargeError)
   expect(butFitsBp(early.error)).toEqual(butFitsBp(finished.error))
-  for (const unabridged of [true, ['H#1#h'], 'auto'] as const) {
+  for (const unabridged of ['all', ['H#1#h'], 'auto'] as const) {
     const asked = await earlyAndFinished(inline(threeAbridgedAt16), window, {
       context: 1,
       stepBudget: 18,
@@ -2007,7 +2031,7 @@ test('a cut over its node limit stops decoding at the tile that puts it over', a
 
 // gfa-to-tabix's walks-two-refs.gfa on R in 10 bp chunks, once as written and
 // once with --abridge-bytes 1, which abridges every walk in every chunk
-async function twoRefs(name: string, unabridged = false) {
+async function twoRefs(name: string, unabridged: 'all' | 'none' = 'none') {
   const { graph, kept, fragments, departures } = await reader(
     name,
   ).getCutForRange('R#0#chr', 0, 30, { unabridged })
@@ -2022,7 +2046,7 @@ async function twoRefs(name: string, unabridged = false) {
 // and >5 in tile 20
 test('an unloaded walk cuts to the fragment its loaded one does, a placeholder for its run of own steps, and lists the pieces it did not load', async () => {
   const { tables, fragments } = await twoRefs('abridged.R')
-  const loaded = await twoRefs('abridged.R', true)
+  const loaded = await twoRefs('abridged.R', 'all')
   const steps = (f: WalkFragment) =>
     [...f.ids].map((id, k) =>
       isPlaceholder(id) ? 'placeholder' : `${id}@${f.refStarts[k]}`,
@@ -2096,7 +2120,7 @@ test('an abridged piece starting where the drawn stretch ends is not cut', async
 })
 
 test('a walk read in full is read from its detail records as the unabridged file cuts it', async () => {
-  const expanded = await twoRefs('abridged.R', true)
+  const expanded = await twoRefs('abridged.R', 'all')
   const whole = await twoRefs('unabridged.R')
   expect(graphTablesGFA(expanded.tables)).toBe(graphTablesGFA(whole.tables))
   expect(expanded.departures.map(departure)).toEqual(
@@ -2119,7 +2143,7 @@ function gridCut(
 ) {
   return reader(name).getCutForRange(refName, span.start, span.end, {
     ...mode,
-    unabridged: true,
+    unabridged: 'all',
   })
 }
 
@@ -2257,7 +2281,7 @@ test('an unread stretch beside an abridged piece the cut did not build has no br
   const gapsOf = async (name: string) => {
     const { gaps } = await reader(name).getCutForRange('R#0#c', 0, 10, {
       context: 0,
-      unabridged: true,
+      unabridged: 'all',
     })
     return gaps.map(gap => [
       gap.name,
@@ -2311,7 +2335,7 @@ test.each([
           at.refName,
           at.span.start,
           at.span.end,
-          { ...at.mode, unabridged: true },
+          { ...at.mode, unabridged: 'all' },
         )
         for (const d of departures) {
           if (d.steps) {
@@ -2346,7 +2370,7 @@ async function placedOf(
 ) {
   const { graph, kept, fragments, departures } = await reader(
     name,
-  ).getCutForRange('R#0#c', start, end, { context: 0, unabridged: true })
+  ).getCutForRange('R#0#c', start, end, { context: 0, unabridged: 'all' })
   const { nodes } = graph.tables(kept, fragments, departures)
   const k = nodes.names.indexOf(node)
   return [nodes.refNames[nodes.refs[k]!], nodes.starts[k]]
@@ -2420,7 +2444,7 @@ async function expandedCut(walks: WalkFile, signal?: AbortSignal) {
     'R#0#chr',
     0,
     30,
-    { unabridged: true, signal },
+    { unabridged: 'all', signal },
   )
   return {
     gfa: graphTablesGFA(graph.tables(kept, fragments, departures)),
@@ -2509,7 +2533,7 @@ test('an expanding cut reads the detail units that touch in the file by one read
     const { tables } = await new HollowWalkFile({
       walksFilehandle: data,
       idxFilehandle: directory,
-    }).getGraphForRange('chr', 16, 32, { context: 1, unabridged: true })
+    }).getGraphForRange('chr', 16, 32, { context: 1, unabridged: 'all' })
     const details = units.filter(u => u.kind === 'detail')
     const detailReads = reads.filter(({ position, length }) =>
       details.some(u => u.offset >= position && u.offset < position + length),
@@ -2883,9 +2907,9 @@ test('a file past 4 GiB is read at its exact offsets', async () => {
 //   W R 0 c >1>2>3>4>5>6
 //   W X 1 c >1>2>11>12>13>5>6
 test.each([
-  { unabridged: false, steps: 1 },
+  { unabridged: 'none', steps: 1 },
   { unabridged: ['X#1#c'], steps: '>11>12>13' },
-])(
+] as const)(
   "an attach fetch reads an abridged piece's own steps where the cut reads the walk in full, and else holds a placeholder for them: $steps",
   async ({ unabridged, steps }) => {
     const { departures } = await reader('ownends.R').getCutForRange(
@@ -2961,9 +2985,9 @@ test.each([
 //   W R 0 chr >1>...>25
 //   W G 1 g   >5>6>7>8>9>10>11>200>13>14>15
 test.each([
-  { unabridged: false, own: 1 },
-  { unabridged: true, own: '>200' },
-])(
+  { unabridged: 'none', own: 1 },
+  { unabridged: 'all', own: '>200' },
+] as const)(
   'a departure inside one piece gets its own steps where it leaves on the window, and none where it jumps over it, read in full or not: $own',
   async ({ unabridged, own }) => {
     const g = async (start: number) => {
@@ -3288,7 +3312,7 @@ test('a node placed off the reference states no strand of the reference', async 
     'chr',
     0,
     9,
-    { context: 0, unabridged: true },
+    { context: 0, unabridged: 'all' },
   )
   expect(nodeStrands(tables)).toEqual([
     '<1@0 rank 0',
@@ -3415,7 +3439,7 @@ test("a cut's tables state the pass each step takes, NaN for a step off R", asyn
 test('a step between two on the window states its pass, off the window', async () => {
   const { graph, kept, fragments, departures } = await reader(
     'hairpin.R',
-  ).getCutForRange('R#0#c', 0, 6, { context: 0, unabridged: true })
+  ).getCutForRange('R#0#c', 0, 6, { context: 0, unabridged: 'all' })
   expect(walkPlaces(graph.tables(kept, fragments, departures))).toEqual([
     'R#0#c 1@0',
     'H#1#c 1@0 2@6 2@6 1@0',
@@ -3517,7 +3541,7 @@ test('a route naming no :k leaves from the first pass of its entry the walk reac
 //   W Y 1 y   >4>2>3
 //   W V 1 v   >1>2>3>6>7>8>4>2>3
 test("an abridged row's end takes the pass end@k names, else the one nearest its start", async () => {
-  const cut = (unabridged = false) =>
+  const cut = (unabridged: 'all' | 'none' = 'none') =>
     reader('copyends.R').getCutForRange('R#0#chr', 0, 60, {
       context: 0,
       unabridged,
@@ -3532,7 +3556,7 @@ test("an abridged row's end takes the pass end@k names, else the one nearest its
     'V#1#v 0-54 >1@0>2@6>3@12>6@18>7@24>8@30>4@36>2@42>3@48',
     'Y#1#y 0-18 >4@36>2@42>3@48',
   ])
-  const expanded = await cut(true)
+  const expanded = await cut('all')
   expect(
     expanded.fragments.map(f => `${f.name} ${placedSteps(f)}`).sort(),
   ).toEqual([
@@ -3687,7 +3711,7 @@ describe('the links at a departure record’s ends', () => {
   test('own steps that stop short of the rejoin node are not linked to it', async () => {
     const cut = await reader('adv.R').getCutForRange('R#0#c1', 84, 96, {
       context: 0,
-      unabridged: true,
+      unabridged: 'all',
     })
     expect(
       cut.departures.map(d => [d.name, [...(d.steps?.ids ?? [])]]),
@@ -3702,7 +3726,7 @@ describe('the links at a departure record’s ends', () => {
   test('the node a record leaves is linked to its first own step, and its last to the node it rejoins, where the cut holds them', async () => {
     const cut = await reader('adv.R').getCutForRange('R#0#c1', 0, 15, {
       context: 1000,
-      unabridged: true,
+      unabridged: 'all',
     })
     const links = linkNames(cut)
     expect(links).toContain('3+ 21+')
@@ -3726,8 +3750,11 @@ describe('the links at a departure record’s ends', () => {
   // abridged.R.gfa: H leaves R after node 3 for node 7, 3 bp, and rejoins at
   // node 4, inside one piece, so the cut computes the departure from H's steps
   test.each([
-    { unabridged: true, links: ['3+ 7+', '7+ 4+'] },
-    { unabridged: false, links: ['3+ H#1#h:118-121+', 'H#1#h:118-121+ 4+'] },
+    { unabridged: 'all' as const, links: ['3+ 7+', '7+ 4+'] },
+    {
+      unabridged: 'none' as const,
+      links: ['3+ H#1#h:118-121+', 'H#1#h:118-121+ 4+'],
+    },
   ])(
     'a departure inside a piece links its own steps to the steps either side: $links',
     async ({ unabridged, links }) => {
@@ -3742,13 +3769,13 @@ describe('the links at a departure record’s ends', () => {
   // the same departure in a window that ends before node 4: H's fragment
   // stops at node 3, and D's, which goes round by node 4, keeps that node
   test.each([
-    { unabridged: true, link: '3+ 7+', none: '7+ 4+' },
+    { unabridged: 'all', link: '3+ 7+', none: '7+ 4+' },
     {
-      unabridged: false,
+      unabridged: 'none',
       link: '3+ H#1#h:118-121+',
       none: 'H#1#h:118-121+ 4+',
     },
-  ])(
+  ] as const)(
     'own steps are not linked to a rejoin step their walk’s fragment lacks, though another walk keeps its node: $none',
     async ({ unabridged, link, none }) => {
       const cut = await reader('abridged.R').getCutForRange('R#0#chr', 10, 18, {
@@ -4301,7 +4328,7 @@ test('a file that states its graph and the lines it leaves out cuts as one that 
 // with 50 and 10 bp off R, as written (plain) and with one later addition
 // each: a tag on every row, a unit of a kind this reader does not know, and
 // a header line whose first word it does not know
-const extended = async (name: string, unabridged = false) => {
+const extended = async (name: string, unabridged: 'all' | 'none' = 'none') => {
   const walks = reader(`extension/${name}.R`)
   const cut = await walks.getCutForRange('R#0#c', 0, 36, {
     context: 0,
@@ -4321,8 +4348,8 @@ const extended = async (name: string, unabridged = false) => {
 
 test.each(
   ['tags', 'unit-kind', 'header-line'].flatMap(name => [
-    { name, cut: 'length only', unabridged: false },
-    { name, cut: 'in full', unabridged: true },
+    { name, cut: 'length only', unabridged: 'none' as const },
+    { name, cut: 'in full', unabridged: 'all' as const },
   ]),
 )(
   'a file with a later addition cuts as the file without it: $name, $cut',
@@ -4333,7 +4360,7 @@ test.each(
       'B#1#c',
       'R#0#c',
     ])
-    expect(plain.placeholders).toBe(unabridged ? 0 : 1)
+    expect(plain.placeholders).toBe(unabridged === 'all' ? 0 : 1)
     expect(await extended(name, unabridged)).toEqual(plain)
   },
 )
@@ -4356,14 +4383,17 @@ const everyKind = [
   'R#0#chr 0 10 20 blocks H#1#h 0 0 10+5,8,0+5',
   'R#0#chr 0 20 departure K#1#k 5 3 0 5 + 1 15 + 1 0',
 ]
-const everyKindCut = (lines: string[], unabridged = false) =>
+const everyKindCut = (lines: string[], unabridged: 'all' | 'none' = 'none') =>
   inline(lines).getCutForRange('R#0#chr', 0, 20, {
     context: 0,
     unabridged,
-    onMissed: 'throw',
   })
-const refusalOf = (error: unknown) =>
-  error instanceof UnabridgedMissedError ? error.cause : error
+const refusalOf = (lines: string[], unabridged: 'all' | 'none' = 'none') =>
+  everyKindCut(lines, unabridged).then(
+    cut =>
+      missedWalks(cut.abridged).find(walk => walk.error !== undefined)?.error,
+    (error: unknown) => error,
+  )
 const withRow = (kind: string, edit: (line: string) => string, from = 0) =>
   everyKind.map((line, k) =>
     k === everyKind.findIndex((l, i) => i >= from && l.includes(` ${kind} `))
@@ -4373,7 +4403,12 @@ const withRow = (kind: string, edit: (line: string) => string, from = 0) =>
 const withColumn = (kind: string, column: string, from = 0) =>
   withRow(kind, line => `${line} ${column}`, from)
 
-const rowKinds = [
+const rowKinds: {
+  kind: string
+  unit: string
+  from?: number
+  unabridged?: 'all'
+}[] = [
   { kind: 'ref', unit: 'tile' },
   { kind: 'nodes', unit: 'tile' },
   { kind: 'route', unit: 'tile' },
@@ -4381,9 +4416,9 @@ const rowKinds = [
   { kind: 'abridged', unit: 'tile' },
   { kind: 'blocks', unit: 'blocks' },
   { kind: 'departure', unit: 'departures' },
-  { kind: 'nodes', unit: 'detail', from: 9, unabridged: true },
-  { kind: 'route', unit: 'detail', from: 9, unabridged: true },
-  { kind: 'walk', unit: 'detail', from: 9, unabridged: true },
+  { kind: 'nodes', unit: 'detail', from: 9, unabridged: 'all' },
+  { kind: 'route', unit: 'detail', from: 9, unabridged: 'all' },
+  { kind: 'walk', unit: 'detail', from: 9, unabridged: 'all' },
 ]
 
 test.each(rowKinds)(
@@ -4396,11 +4431,7 @@ test.each(rowKinds)(
     )
     expect(withTag.fragments).toEqual(plain.fragments)
     expect(withTag.departures).toEqual(plain.departures)
-    const refused = refusalOf(
-      await everyKindCut(withColumn(kind, 'junk', from), unabridged).catch(
-        (e: unknown) => e,
-      ),
-    )
+    const refused = await refusalOf(withColumn(kind, 'junk', from), unabridged)
     expect(refused).toBeInstanceOf(WalkFormatError)
     expect(refused).toHaveProperty(
       'message',
@@ -4421,9 +4452,7 @@ test.each(rowKinds)(
       line => line.slice(0, line.lastIndexOf(' ')),
       from,
     )
-    const refused = refusalOf(
-      await everyKindCut(short, unabridged).catch((e: unknown) => e),
-    )
+    const refused = await refusalOf(short, unabridged)
     expect(refused).toBeInstanceOf(WalkRowError)
     expect(refused).toHaveProperty(
       'message',

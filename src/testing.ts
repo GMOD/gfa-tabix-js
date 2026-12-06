@@ -35,7 +35,7 @@ export class HollowWalkFile extends WalkFile {
   ) {
     return super.getCutForRange(refName, start, end, {
       ...opts,
-      unabridged: opts.unabridged === undefined ? false : opts.unabridged,
+      unabridged: opts.unabridged ?? 'none',
     })
   }
 
@@ -47,7 +47,7 @@ export class HollowWalkFile extends WalkFile {
   ) {
     return super.getGraphForRange(refName, start, end, {
       ...opts,
-      unabridged: opts.unabridged === undefined ? false : opts.unabridged,
+      unabridged: opts.unabridged ?? 'none',
     })
   }
 
@@ -59,7 +59,7 @@ export class HollowWalkFile extends WalkFile {
   ) {
     return super.getCountsForRange(refName, start, end, {
       ...opts,
-      unabridged: opts.unabridged === undefined ? false : opts.unabridged,
+      unabridged: opts.unabridged ?? 'none',
     })
   }
 
@@ -71,7 +71,7 @@ export class HollowWalkFile extends WalkFile {
   ) {
     return super.getRunsForRange(refName, start, end, {
       ...opts,
-      unabridged: opts.unabridged === undefined ? false : opts.unabridged,
+      unabridged: opts.unabridged ?? 'none',
     })
   }
 }

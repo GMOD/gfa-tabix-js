@@ -146,7 +146,7 @@ test('own steps in a piece the cut did not load have no bases, and reading it in
   ])
   const whole = await departuresOf('ownbases.R')
   const expanded = await departuresOf('ownbasesabridged.R', {
-    unabridged: true,
+    unabridged: 'all',
   })
   expect(reads(expanded.tables, expanded.sequences)).toEqual(
     reads(whole.tables, whole.sequences),

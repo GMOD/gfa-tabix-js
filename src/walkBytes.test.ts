@@ -117,7 +117,7 @@ test.each(FIXTURES)(
 test.each(FIXTURES)(
   'a cut that expands every walk reads its detail units, no blocks unit, and else what bytesFor counts but the blocks units, on %s',
   async fixture => {
-    const cuts = await eachCut(fixture, () => ({ unabridged: true }))
+    const cuts = await eachCut(fixture, () => ({ unabridged: 'all' }))
     expect(
       cuts.filter(
         cut =>

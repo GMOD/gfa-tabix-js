@@ -1,8 +1,18 @@
 # @gmod/gfa-tabix
 
-The reader for [gfa-to-tabix](https://github.com/GMOD/gfa-to-tabix)'s files, the
-GFA tabix file and the walk file, as [@gmod/bam](https://github.com/GMOD/bam-js)
-is for BAM.
+@gmod/gfa-tabix reads a region of a pangenome graph from the files
+[gfa-to-tabix](https://github.com/GMOD/gfa-to-tabix) writes, as
+[@gmod/bam](https://github.com/GMOD/bam-js) reads a region of a BAM file. You
+give it a range on a reference, such as `chr6:160,614,798-160,647,758`. It
+returns the nodes and links of the graph over that range, and each haplotype's
+walk through them.
+
+The package reads two kinds of file, in node and the browser:
+
+- **The walk file** holds each haplotype's route through the graph. `WalkFile`
+  reads it
+- **The GFA tabix file** holds the graph's segments and links with no walks.
+  `GfaTabixFile` reads it
 
 ![A stretch of chromosome 6 zooms out into each genome's route through it, as colored lines through shared pieces of DNA, one detouring through extra DNA and one skipping a part](docs/hero.svg)
 
@@ -14,7 +24,7 @@ npm install @gmod/gfa-tabix
 
 ## Quick start
 
-`WalkFile` reads the walk file, which holds each haplotype's route:
+Open a walk file by URL and read a range:
 
 ```ts
 import { WalkFile } from '@gmod/gfa-tabix'
@@ -33,8 +43,10 @@ const { tables } = await walks.getGraphForRange(
 
 - `tables` holds the reference over the range, each haplotype's walk through it,
   and the nodes and links they visit, as typed arrays
-- A URL is read by range requests in node and the browser, and `walksPath` reads
-  a local file. The directory is the walk file plus `.idx`
+- A URL is read by range requests in node and the browser
+- `walksPath` reads a local file
+- The reader also needs the walk file's directory, which is the walk file's name
+  plus `.idx`
 - Coordinates are 0-based half-open, as in BED, so the samtools-style region
   `chr6:160,614,798-160,647,758` is `160_614_797, 160_647_758`
 - `gfa-to-tabix --walks` writes the walk file, `<prefix>.<sample>.walks.gz`, and
@@ -42,13 +54,17 @@ const { tables } = await walks.getGraphForRange(
 
 ## Large regions
 
-A read throws a `RegionTooLargeError` where the range is over its budgets, and
-the error's `fitsBp` is about how wide a range would fit.
+A read throws a `RegionTooLargeError` where the range is over its budgets. The
+error's `fitsBp` is about how wide a range would fit.
 
 Some haplotypes have long extra sequence, such as the KIV-2 repeat array in the
-range above, and the file stores those stretches apart from the rest. By default
-a read returns as many of those haplotypes in full as fit its budgets, and
-returns the others with the length of each stretch and without its nodes.
+range above. The file stores those stretches apart from the rest, and their
+walks are called abridged walks.
+
+- By default a read returns as many of those haplotypes in full as fit its
+  budgets
+- A read returns the other haplotypes with the length of each stretch and
+  without its nodes
 
 ```ts
 const { tables, abridged } = await walks.getGraphForRange('chr6', start, end, {
@@ -57,22 +73,26 @@ const { tables, abridged } = await walks.getGraphForRange('chr6', start, end, {
 ```
 
 - `unabridged` lists the haplotypes to read in full first
-- `abridged.hollow` in the result lists the haplotypes returned with lengths
-  alone
+- `abridged.walks` in the result lists each abridged walk with a `status`
+- The status is `'full'` for a walk read in full. For a walk returned with
+  lengths alone it is `'loadable'`, `'tooLarge'` or `'failed'`
 - [Large genomic regions and abridged walks](docs/reads.md) has the limits and
   the other values of `unabridged`
 
 ## The GFA tabix file
 
-The GFA tabix file holds the graph alone, segments and links with no walks.
-`GfaTabixFile` reads it as GFA text, for a viewer that draws the graph itself,
-and needs `@gmod/tabix`. Its use is in the
-[API reference](docs/api.md#the-gfa-tabix-file).
+`GfaTabixFile` reads the GFA tabix file as GFA text, for a viewer that draws the
+graph itself. It needs `@gmod/tabix`. The
+[API reference](docs/api.md#the-gfa-tabix-file) shows how to use it.
 
 ## Docs
 
 - [API reference](docs/api.md)
 - [Large genomic regions and abridged walks](docs/reads.md)
+- [Cut objects](docs/cut.md)
+- [Runs](docs/runs.md)
+- [Counts](docs/counts.md)
+- [Structural forms](docs/structural-forms.md)
 - [Caching](docs/caching.md)
 
 ## See also

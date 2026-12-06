@@ -9,7 +9,7 @@ import { COUNT_REASONS } from './walkCounts.ts'
 import { walksKept } from './walkRows.ts'
 
 import type { CountColumns, WalkCounts } from './walkCounts.ts'
-import type { CutForRange, WalkCountOptions, WalkFile } from './walkFile.ts'
+import type { CutForRange, CutForRangeOptions, WalkFile } from './walkFile.ts'
 
 const DATA = new URL('../test_data/', import.meta.url).pathname
 
@@ -39,10 +39,10 @@ const gfaOf = (fixture: string) =>
     ? 'extension/follow'
     : (TWINS.get(fixture) ?? fixture)
 
-const SETTINGS: [string, WalkCountOptions][] = [
+const SETTINGS: [string, CutForRangeOptions][] = [
   ['unexpanded', {}],
-  ['expanded', { unabridged: true }],
-  ['expanded within 3 steps', { unabridged: true, stepBudget: 3 }],
+  ['expanded', { unabridged: 'all' }],
+  ['expanded within 3 steps', { unabridged: 'all', stepBudget: 3 }],
 ]
 
 const linkName = (a: number, b: number) => {
@@ -335,7 +335,7 @@ async function uncounted(
   reader: WalkFile,
   refName: string,
   region: { start: number; end: number },
-  opts: WalkCountOptions,
+  opts: CutForRangeOptions,
   counts: WalkCounts,
 ) {
   const cut = await reader.getCutForRange(
@@ -430,7 +430,7 @@ test.each(FIXTURES)(
                     found.push(problem)
                   }
                   if (
-                    more.unabridged === true &&
+                    more.unabridged === 'all' &&
                     JSON.stringify(rangesRead(counted)) !==
                       JSON.stringify(rangesRead(reads))
                   ) {

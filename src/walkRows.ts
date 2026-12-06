@@ -1433,17 +1433,19 @@ export class WalkGraph {
   // outranks it
   placeNode(id: number, node: Omit<WalkNode, 'onWindow'>) {
     const { window } = this
-    const placed = {
-      ...node,
-      onWindow:
-        node.rank === 0 &&
-        node.refName === window.refName &&
-        node.end > window.start - window.context &&
-        node.start < window.end + window.context,
-    }
     const held = this.nodes.get(id)
-    if (!held || outranks(placed, held)) {
-      this.nodes.set(id, placed)
+    if (!held || node.rank === 0) {
+      const placed = {
+        ...node,
+        onWindow:
+          node.rank === 0 &&
+          node.refName === window.refName &&
+          node.end > window.start - window.context &&
+          node.start < window.end + window.context,
+      }
+      if (!held || outranks(placed, held)) {
+        this.nodes.set(id, placed)
+      }
     }
   }
 
