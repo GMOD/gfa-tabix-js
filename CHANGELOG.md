@@ -1,3 +1,53 @@
+## [13.2.2](https://github.com/GMOD/gfa-tabix-js/compare/v13.2.1...v13.2.2) (2026-12-06)
+
+### Bug Fixes
+
+- A hollow walk is `'tooLarge'` only where the read knows it ([6088499](https://github.com/GMOD/gfa-tabix-js/commit/608849944fde49682b8049465bd5401129b302e7))
+
+  - A hollow walk is one a read returns with its length alone. Its `status`
+    was `'tooLarge'` wherever an estimate had it not fit, and under
+    `nodeLimit` or `unabridgedNodeLimit` that estimate gives every walk of a
+    read the same nodes for each step. A walk whose steps revisit nodes, or
+    share them with walks already read, was called `'tooLarge'` with advice to
+    zoom in, and naming it read it in full where it was. At KIV-2 on the HPRC
+    GRCh38 file with eight haplotypes and `unabridgedNodeLimit: 20000`,
+    `"none"` called HG00133#1 and HG00128#1 too large, and a list or `only`
+    naming either read it
+  - `'tooLarge'` now needs a refusal or a count of the read itself. A try, one
+    attempt of a read that reads fewer walks in full after it proves too
+    large, took the walk with no other in full and was over a limit; or the
+    walk's stated steps or bytes are over what the budgets allow a walk read
+    alone; or a try that read it beside the walks the read took counted more
+    nodes than the read by enough that the walk alone is over the node limit;
+    or a try kept more steps of it than `stepBudget`; or the read with no walk
+    in full is already over `unabridgedNodeLimit`; or it was asked for and
+    stayed hollow with no other walk in full
+  - Every other hollow walk is `'loadable'`, or `'crowded'` where the read
+    took another walk in full, and has no `advice`. The estimate only chooses
+    between those two. Under `"none"` a read takes no try, so a walk that is
+    in fact too large for a node limit is `'loadable'` there, and a load of it
+    comes back `'tooLarge'` with its advice. An app can offer the load and say
+    why it missed, where a walk wrongly called too large had no load to try
+  - Under `"auto"` a walk that a try read alone over the limit is `'tooLarge'`
+    as it is where it is named. A walk the tries of the read did not single
+    out is `'crowded'` beside the walks read in full, where it was
+    `'tooLarge'`
+  - A walk that a try read in full and the read then left hollow beside a
+    named walk, such as one a load pushed out, is `'crowded'`. It was
+    `'loadable'` where the estimate had it fit beside the named walk alone
+  - The `advice` of a walk known to be over a node limit counts the nodes the
+    walk is known to keep alone, so it never says the region already fits
+  - `hollowDetailsBodyText('loadable')` reads `Only the length of this stretch
+    has been read so far.` It said `to keep the region quick to open`, which
+    is not why a walk is hollow under `"none"` or `only`. The `'crowded'`
+    sentence ends `Read alone, this haplotype may fit here.`, where it said
+    `would likely fit`
+  - No status, option or signature changes
+
+### Tests
+
+- Test_data/build.sh names gfa-to-tabix 5.3.0 for the lengths fixture, the first release to write #length lines; 5.3.0 rebuilds it byte for byte ([bd30384](https://github.com/GMOD/gfa-tabix-js/commit/bd303847f30961869cb5e0bc5674010f24c4ad04))
+
 ## [13.2.1](https://github.com/GMOD/gfa-tabix-js/compare/v13.2.0...v13.2.1) (2026-12-06)
 
 ### Bug Fixes
