@@ -180,20 +180,17 @@ const walks = new WalkFile({ walksUrl, cacheBudget })
 
 ## A filehandle that caches ranges
 
-A `WalkFile` opened with `walksUrl` reads its data through
-`RemoteFileWithRangeCache` from
-[`@gmod/range-cache-filehandle`](https://github.com/GMOD/range-cache-filehandle),
-as JBrowse's `openLocation` does.
+JBrowse's `openLocation` returns a handle that already caches byte ranges, as
+`RemoteFileWithRangeCache` does.
 
-- The handle merges the reads one call makes that lie within 64 KiB of each
-  other into one request, and reads from other calls too
-- It says what to check when a request gets no response, such as CORS
-- It keeps the byte ranges it fetched, shared by every such handle in the worker
-  and bounded by its own limit, 256 MiB, which `setCacheLimit` changes
-- So the handle and the `WalkFile` each keep a unit's compressed bytes. The
-  `WalkFile` keeps up to `maxCacheBytes`
-- To keep one copy, pass a plain generic-filehandle2 `RemoteFile` as
-  `walksFilehandle`, with `idxFilehandle`
-- A `WalkFile` opened with `walksPath` reads through a plain `LocalFile` and
-  keeps the one copy
-- The directory, read once in full, is read through a plain `RemoteFile`
+- Passed as `walksFilehandle`, that handle and the `WalkFile` each keep a unit's
+  compressed bytes. The `WalkFile` keeps up to `maxCacheBytes`
+- A `WalkFile` opened with `walksUrl` or `walksPath` reads through a plain
+  handle and keeps the one copy
+- We measured `walksUrl` through `RemoteFileWithRangeCache` on the HPRC GRCh38
+  file at KIV-2, in Node and in a production browser build. A cold cut made 7
+  requests where the plain handle made 9, with 5% more bytes and no difference
+  in time. A load, a move and a move back made no request with either, since the
+  `WalkFile` keeps its units and merges the reads of units that touch. So the
+  default stays plain, and a host passes its own handle where it has a reason,
+  as the JBrowse plugin passes `openLocation`'s

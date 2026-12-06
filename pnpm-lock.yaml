@@ -11,15 +11,12 @@ importers:
       '@gmod/bgzf-filehandle':
         specifier: ^6.8.5
         version: 6.8.5
-      '@gmod/range-cache-filehandle':
-        specifier: ^2.1.0
-        version: 2.1.0
       '@gmod/shared-read-cache':
         specifier: ^2.1.0
         version: 2.1.0
       generic-filehandle2:
-        specifier: ^2.5.1
-        version: 2.5.1
+        specifier: ^2.7.1
+        version: 2.7.1
     devDependencies:
       '@gmod/tabix':
         specifier: ^3.13.1
@@ -50,9 +47,6 @@ packages:
 
   '@gmod/bgzf-filehandle@6.8.5':
     resolution: {integrity: sha512-kVM/7/OSMkUba9PEokm7kZ3jZqXxZdtYNFjZe6S2a48Xpci7SL74dTBwyFAYCoLm5/ynd8Pr9S2Ycy7Fbvjs2A==}
-
-  '@gmod/range-cache-filehandle@2.1.0':
-    resolution: {integrity: sha512-GkiMdN1n/bGhvyNPKEVL3256ZKcZgq+EWPQIBGubKJgP7E5dMQ/1M/DoLoflRLhHsmEmEKFrdyRU9WLYviGAag==}
 
   '@gmod/shared-read-cache@2.1.0':
     resolution: {integrity: sha512-AyiUt0hiEGl7lWc1fuigbXR/RToIw3h72dalaRoSNau9WL9ux9rEfkcsXDYTgSDudehfAEQac1jTvn2zrfnELQ==}
@@ -673,11 +667,11 @@ packages:
     engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
     os: [darwin]
 
-  generic-filehandle2@2.5.1:
-    resolution: {integrity: sha512-+0F0k0xH4erZEB3xOVBdrlJi0hyURYb/CygF8QyqAjLsitmoZYl86pMfTZ91/w2Z1CPK610mBy93bxyiby1CHA==}
-
   generic-filehandle2@2.7.0:
     resolution: {integrity: sha512-3OIiNm2XM7CC4k6AcS6LA/EINyU2dm0Qc3Pqqs8BFRum8G6LINrS19p6Cf102o5D4BeoChms3GJ2Yk5iOUyZrA==}
+
+  generic-filehandle2@2.7.1:
+    resolution: {integrity: sha512-hz3T5fzPiZy3geYrGVqeEo17USv+dGmz8uore4PvsLnm/xDZos/RTYZqy1URirdyn0feto8HrV1xt/7ODrmmhQ==}
 
   get-stream@9.0.1:
     resolution: {integrity: sha512-kVCxPF3vQM/N0B1PmoqVUqgHP+EeVjmZSQn+1oCRPxd2P21P2F19lIgbR3HBosbB1PUhOAoctJnfEn2GbN2eZA==}
@@ -1049,12 +1043,8 @@ snapshots:
 
   '@gmod/bgzf-filehandle@6.8.5':
     dependencies:
-      generic-filehandle2: 2.5.1
-      pako-esm2: 2.0.2
-
-  '@gmod/range-cache-filehandle@2.1.0':
-    dependencies:
       generic-filehandle2: 2.7.0
+      pako-esm2: 2.0.2
 
   '@gmod/shared-read-cache@2.1.0': {}
 
@@ -1063,7 +1053,7 @@ snapshots:
       '@gmod/bgzf-filehandle': 6.8.5
       '@gmod/shared-read-cache': 2.1.0
       '@jbrowse/quick-lru': 8.0.0
-      generic-filehandle2: 2.5.1
+      generic-filehandle2: 2.7.0
 
   '@jbrowse/quick-lru@8.0.0': {}
 
@@ -1397,9 +1387,9 @@ snapshots:
   fsevents@2.3.3:
     optional: true
 
-  generic-filehandle2@2.5.1: {}
-
   generic-filehandle2@2.7.0: {}
+
+  generic-filehandle2@2.7.1: {}
 
   get-stream@9.0.1:
     dependencies:

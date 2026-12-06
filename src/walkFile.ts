@@ -1,4 +1,3 @@
-import { RemoteFileWithRangeCache } from '@gmod/range-cache-filehandle'
 import { LocalFile, RemoteFile } from 'generic-filehandle2'
 
 import { abridgedRuns } from './abridgedWalks.ts'
@@ -693,7 +692,7 @@ function openWalkFile(opts: WalkFileOptions) {
     opts.walksFilehandle ??
     (opts.walksPath !== undefined
       ? new LocalFile(opts.walksPath)
-      : new RemoteFileWithRangeCache(opts.walksUrl))
+      : new RemoteFile(opts.walksUrl))
   const idx =
     opts.idxFilehandle ??
     (opts.idxPath !== undefined
