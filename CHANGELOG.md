@@ -1,3 +1,45 @@
+## [12.2.0](https://github.com/GMOD/gfa-tabix-js/compare/v12.1.0...v12.2.0) (2026-12-06)
+
+### Bug Fixes
+
+- A cut surely over unabridgedNodeLimit reads none in full at once ([3109cb3](https://github.com/GMOD/gfa-tabix-js/commit/3109cb357086917bbd6ba826905fbf6d209b48fc))
+
+  - Before a cut chooses its walks to read in full, it counts the nodes and
+    placeholders a cut with no walk in full surely keeps. Where that count is
+    over `unabridgedNodeLimit`, it reads none in full on its first try. It
+    made up to 12 tries before, each reading fewer walks in full and refused
+  - At KIV-2 (chr6:160,614,798-160,647,758, every HPRC haplotype) with
+    `unabridgedNodeLimit` 20,000, the cut takes one try and about 1 s, where
+    it took 11 tries and about 13 s, and returns the same cut
+  - Where the count is under the limit, the cut chooses as before
+
+### Documentation
+
+- Why one fill budget does not suit every region ([6f260c9](https://github.com/GMOD/gfa-tabix-js/commit/6f260c928ab8872d767e669ccb9c174d8cdb3a10))
+
+  - A stated step has no fixed relation to a kept step: on the HPRC GRCh38
+    file it became 2.7 to 2.9 kept steps at KIV-2 and about 0.01 at HLA class
+    II, so one `unabridgedStepBudget` can leave a region hollow that would read
+    whole
+  - Under `unabridgedNodeLimit`, reading fewer walks in full can keep more
+    nodes and placeholders, where a walk's placeholders outnumber the nodes
+    its steps add
+
+### Features
+
+- Each abridged walk says how much of its hollow bp lies on fragments ([30de119](https://github.com/GMOD/gfa-tabix-js/commit/30de11939abb016dba3195ddb3b32563486a1b46))
+
+  - Each entry of `abridged.walks`, and each stretch `abridgedWalks(tables)`
+    returns, has `fragmentBp`: the hollow bp that lie on the walk's fragments.
+    A walk's fragments are its runs along the reference; the rest of its hollow
+    bp lie only on its departures, the stretches where it leaves the reference
+    and rejoins it
+  - A drawing of the fragments alone, such as a tube map, cannot place a walk
+    hollow only on a departure; it counts the walks with `fragmentBp` above 0
+  - A runs read has every hollow bp on its runs, so `fragmentBp` is `bp`
+  - An `AbridgedWalk` or `HollowStretch` built by hand, as in a test, needs
+    `fragmentBp`
+
 ## [12.1.0](https://github.com/GMOD/gfa-tabix-js/compare/v12.0.1...v12.1.0) (2026-12-06)
 
 ### Features
