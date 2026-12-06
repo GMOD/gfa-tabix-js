@@ -210,9 +210,9 @@ that are hollow, `fragmentBp`, those of them on the walk's fragments, and a
 | `status`     | Meaning                                                                         |
 | ------------ | ------------------------------------------------------------------------------- |
 | `'full'`     | The read has every step, and `bp` is 0                                          |
-| `'loadable'` | Hollow, and naming its haplotype in `unabridged` is likely to read it here      |
-| `'crowded'`  | Hollow, to make room for the walks read in full; read alone, it likely fits     |
-| `'tooLarge'` | Hollow, to keep the read within its budgets                                     |
+| `'loadable'` | Hollow, and nothing the read knows says naming its haplotype would not read it  |
+| `'crowded'`  | Hollow, to make room for the walks read in full; read alone, it may fit         |
+| `'tooLarge'` | Hollow, and known not to fit this region even with no other walk in full        |
 | `'failed'`   | Hollow, because its detail unit could not be read; `error` has the read's error |
 
 ```ts
@@ -234,7 +234,8 @@ missedWalks(cut.abridged) // the walks of HG002 that stayed hollow
   walks with `fragmentBp` above 0. A runs read has every hollow bp on its runs
 - A `'tooLarge'` walk has `advice` of its own, asked for or not: how wide a
   region would read that walk alone, and whether a narrower region helps. A
-  `'crowded'` walk has none, since read alone it likely fits the region
+  `'crowded'` or `'loadable'` walk has none, since the read does not know it to
+  be too large for the region
 - `hollowWalks(abridged)` is the entries with hollow bp, and
   `missedWalks(abridged)` those of them that were asked for. A walk whose detail
   could not be read and that has no hollow bp in the read is in `walks` as
@@ -243,18 +244,40 @@ missedWalks(cut.abridged) // the walks of HG002 that stayed hollow
   with one row a haplotype. A haplotype is `'failed'` where every hollow walk of
   it is, `'loadable'` where every one is, `'crowded'` where one is and none is
   `'tooLarge'`, and `'tooLarge'` otherwise
-- `'loadable'` is an estimate, made before the reads, that the walks of the
-  haplotype fit the budgets beside the named walks the read took. A walk that
-  was asked for and stayed hollow is never `'loadable'`
-- `'crowded'` is the same estimate with no other walk in full, made only where
-  the read took another walk in full. Under `"all"`, or for a list that names
-  more than fit, a walk that likely fits the region alone stays hollow for the
-  room the walks read before it took, and is `'crowded'`. So is a walk under
-  `"auto"` that likely fits alone but not beside the named walks
-- A walk that a try of the read took alone and found too large is `'tooLarge'`.
-  So is every hollow walk of a read that took none in full. Where a try placed
-  the walk in full, it is `'crowded'` only if the advice from where that try
-  kept its steps fits the region
+- A walk is `'tooLarge'` only where the read knows that naming it would leave it
+  hollow:
+  - A try of the read took it with no other walk in full and was over a limit
+  - Its pieces have no detail unit, or state more steps or bytes than the
+    budgets allow a walk read alone, so a read refuses it before reading it
+  - A try that read it beside the walks the read took counted more nodes than
+    the read by enough that the walk alone is over the node limit. A walk adds
+    no fewer nodes alone than beside others
+  - A try kept more steps of it in full, with the steps of the walks left
+    hollow, than `stepBudget`
+  - The read with no walk in full is already over `unabridgedNodeLimit`
+  - It was asked for and stayed hollow, and the read took no other walk in full
+- `'loadable'` and `'crowded'` are what is left, and both mean a load is worth
+  offering. An estimate chooses between them: whether the walks of the haplotype
+  fit the budgets beside the named walks the read took, from the steps their
+  pieces state. A walk that was asked for and stayed hollow is never
+  `'loadable'`
+- A walk the estimate has not fit is `'crowded'` where the read took another
+  walk in full, and `'loadable'` where it took none. So is a walk under a list
+  that a try read in full and the read then left hollow beside a named walk,
+  such as one a load pushed out. Under `"all"`, or for a list that names more
+  than fit, a walk left for the room the walks before it took is `'crowded'`
+- Where the read has a node limit, `nodeLimit` or `unabridgedNodeLimit`, the
+  estimate also keeps to it, from the most nodes the read or a try of it kept
+  for each step. That share is one for every walk of a read, and the nodes a
+  walk adds depend on which walks are read beside it, so it can err both ways.
+  It only chooses between `'loadable'` and `'crowded'`, and never makes a walk
+  `'tooLarge'`
+- So `'loadable'` and `'crowded'` can be wrong, where `'tooLarge'` rests on a
+  refusal or a count of this read. A read that took no try with a walk cannot
+  tell whether it fits a node limit: under `"none"` every hollow walk is
+  `'loadable'` unless its stated steps or bytes rule it out, and a load of one
+  too large comes back `'tooLarge'` with its advice. An app can then say why in
+  one click, where a walk wrongly called `'tooLarge'` would have no load to try
 - `advice.fitsBp` is about how wide a region reads the walks asked for that are
   too large, with no other walk in full. The region is centred on the middle of
   the read's, as a viewer zooms
@@ -262,12 +285,9 @@ missedWalks(cut.abridged) // the walks of HG002 that stayed hollow
   refused, the advice counts where on the reference that cut kept their steps,
   so a region that wide reads them. Otherwise it estimates from the steps their
   pieces state
-- Where the read has a node limit, `nodeLimit` or `unabridgedNodeLimit`, the
-  advice and `'loadable'` also keep to it, from the most nodes the read or a try
-  of it kept for each step. That share is one for every walk, so a walk whose
-  steps keep more nodes than the read's average can still be called
-  `'loadable'`, and one whose steps keep fewer can be called `'tooLarge'` after
-  a try with a denser walk
+- Where the read has a node limit, the advice keeps to it from the most nodes
+  the read or a try of it kept for each step, or from the nodes the walk is
+  known to keep alone where that is more
 - `advice.zoomHelps` is false where the region already fits, or where the region
   that would fit is narrower than `MIN_REGION_BP`, 1 kb. There the advice is to
   show fewer haplotypes. `abridged.advice` counts the `'tooLarge'` walks asked
@@ -293,9 +313,9 @@ if (missed.length > 0) {
 
 - `missedWalks` is empty under `"auto"`, which asks for no walk by name
 - A missed walk with `'tooLarge'` comes with `abridged.advice`. One with
-  `'crowded'` likely fits alone, so reading fewer haplotypes in full is likely
-  to read it. One with `'failed'` has the read's error as `error`, and a
-  narrower region does not help it
+  `'crowded'` may fit alone, so reading fewer haplotypes in full may read it.
+  One with `'failed'` has the read's error as `error`, and a narrower region
+  does not help it
 - `missedErrorText(abridged)` names the walks and, where one is too large, says
   to use a smaller region or to show fewer haplotypes, and where one was crowded
   out, to read fewer haplotypes in full
@@ -347,7 +367,7 @@ such as `11 bp` or `106 kb`.
 | `hollowHoverText(label, bp, status, 'print')` | `IAI39#1: 11 bp here, not read`                                               |
 | `hollowHoverActionText(label, app)`           | `Click for details and Load IAI39#1 in full`                                  |
 | `hollowDetailsTitleText(label, bp, status)`   | `IAI39#1: 11 bp not read yet`                                                 |
-| `hollowDetailsBodyText(status)`               | `Only the length of this stretch was read, to keep the region quick to open.` |
+| `hollowDetailsBodyText(status)`               | `Only the length of this stretch has been read so far.`                       |
 | `hollowTotalText(bp, status)`                 | `106 kb not read yet across the region`, a haplotype's total                  |
 | `loadInFullText(label)`                       | `Load IAI39#1 in full`                                                        |
 | `loadAllInFullText(n)`                        | `Load all 4 in full`                                                          |
@@ -375,7 +395,9 @@ such as `11 bp` or `106 kb`.
 
 - A function that takes a `status` words each status its own way. Pass the
   walk's or the haplotype's status, so a walk crowded out or too large is not
-  described as one left hollow to keep the region quick
+  described as one not read yet. The `'loadable'` words give no reason, since a
+  walk can be hollow for speed, because `unabridged` asked for none, or because
+  the read could not tell whether it fits
 - A stretch's hover and title give that stretch's bp. `hollowTotalText` gives a
   haplotype's bp summed over its stretches in the region, for a list or a menu,
   and says so

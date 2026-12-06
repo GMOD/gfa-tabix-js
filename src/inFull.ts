@@ -61,7 +61,19 @@ export interface Overflow {
   // where on the reference lie the steps it kept of each walk, where it
   // built its cut
   placed?: Placed
+  // the nodes it had counted when it stopped, no more than it would keep
+  counted?: NodesKept
 }
+
+// The nodes a cut keeps, and `held` those with its placeholders
+export interface NodesKept {
+  nodes: number
+  held: number
+}
+
+const NO_NODES: NodesKept = { nodes: 0, held: 0 }
+
+const COUNTS = ['nodes', 'held'] satisfies (keyof NodesKept)[]
 
 const BINS = 512
 
@@ -208,6 +220,12 @@ export class InFullTries {
   // of those it left hollow
   readonly inFull: Placed = new Map()
   readonly hollow: Placed = new Map()
+  // the walks a try too large read in full
+  readonly gaveWay = new Set<string>()
+  // the nodes each try too large had counted, by the walks it read in full
+  readonly counted: { reading: string; counted: NodesKept }[] = []
+  // the fewest nodes the cut with no walk in full keeps
+  hollowCounted: NodesKept | undefined
   lowered: number | undefined
   scaled = 0
   count = 0
@@ -404,6 +422,7 @@ export class InFullChoice {
   private readonly filled: Use = { likely: 0, read: 0, bytes: 0 }
   private readonly named: Walk[] = []
   private stages = 0
+  private final: { counted: NodesKept; limits: NodesKept } | undefined
 
   constructor(options: InFullOptions) {
     const { budgets, fallback } = options
@@ -527,10 +546,15 @@ export class InFullChoice {
 
   // whether reading `pieces` in full keeps to the cap on steps read in full
   // and, as far as the read measured, to its node limits
-  private withinOwn(pieces: InFullPiece[], need: Use, drawn: Span) {
+  private withinOwn(
+    pieces: InFullPiece[],
+    need: Use,
+    drawn: Span,
+    nodeShare = this.tries.nodeShare,
+  ) {
     return (
       this.likelyOf(pieces, drawn) <= this.inFullCap &&
-      need.likely * this.tries.nodeShare <= 1
+      need.likely * nodeShare <= 1
     )
   }
 
@@ -545,6 +569,19 @@ export class InFullChoice {
           !walk.left &&
           !this.tries.tooLarge.has(walk.name) &&
           !this.tries.crowded.has(walk.name))
+    )
+  }
+
+  // the walks this try reads in full, each as far as it reads it, and `more`
+  // read whole with them
+  private readingWith(more: string[] = []) {
+    return JSON.stringify(
+      [
+        ...[...this.walks.values()]
+          .filter(walk => walk.read)
+          .map(walk => (walk.left ? `${walk.name} in part` : walk.name)),
+        ...more,
+      ].sort(),
     )
   }
 
@@ -684,7 +721,7 @@ export class InFullChoice {
    * step it was likely to keep took, so the walks it calls loadable keep to
    * the limit as the walks it read did
    */
-  keptNodes(nodes: number, nodeLimit: number) {
+  private keptNodes(nodes: number, nodeLimit: number) {
     if (Number.isFinite(nodeLimit)) {
       const likely =
         this.baseLikely(this.drawn) + this.namedLikely + this.filled.likely
@@ -694,6 +731,17 @@ export class InFullChoice {
           nodes / nodeLimit / likely,
         )
       }
+    }
+  }
+
+  /**
+   * The read kept `counted` nodes against `limits`, those on a cut that
+   * reads walks in full
+   */
+  kept(counted: NodesKept, limits: NodesKept) {
+    this.final = { counted, limits }
+    for (const count of COUNTS) {
+      this.keptNodes(counted[count], limits[count])
     }
   }
 
@@ -708,7 +756,8 @@ export class InFullChoice {
    * is too large, with `fill` kept, so the next of its size can take its
    * place. With no fill, `named` drops to the room for the walks asked for
    * after the first, or the first, read alone, is too large, and the fill
-   * goes back to what it was before them.
+   * goes back to what it was before them. A lone walk of the fill with no
+   * walk asked for beside it is too large, as the first asked for is.
    */
   overflowed({
     over,
@@ -719,13 +768,21 @@ export class InFullChoice {
     nodes,
     nodeLimit,
     placed,
+    counted,
   }: Overflow) {
     for (const [name, places] of placed ?? []) {
       const walk = this.walks.get(name)
-      ;(walk && this.readWhole(walk)
-        ? this.tries.inFull
-        : this.tries.hollow
-      ).set(name, places)
+      if (walk?.read !== true) {
+        this.tries.hollow.set(name, places)
+      } else if (this.readWhole(walk)) {
+        this.tries.inFull.set(name, places)
+      }
+    }
+    for (const name of this.reading) {
+      this.tries.gaveWay.add(name)
+    }
+    if (counted) {
+      this.tries.counted.push({ reading: this.readingWith(), counted })
     }
     const base = this.baseLikely(this.drawn)
     const named = this.namedLikely
@@ -758,7 +815,9 @@ export class InFullChoice {
       kept === undefined ? 1 : kept / (base + total),
     )
     const [sole, second] = filling
-    if (sole && second === undefined && capped > named) {
+    if (sole && second === undefined && this.named.length === 0) {
+      this.tries.tooLarge.add(sole.name)
+    } else if (sole && second === undefined && capped > named) {
       this.tries.crowded.add(sole.name)
     } else if (sole) {
       const stalled =
@@ -798,36 +857,106 @@ export class InFullChoice {
         : panSNHaplotypeOrSample(name)
   }
 
-  private loadable(
-    haplotype: string,
-    missed: ReadonlySet<string>,
-    alone: boolean,
-  ) {
+  // whether the estimate has the walks of `haplotype` fit beside the walks
+  // asked for that the read took: none was asked for and missed, left for
+  // room, or read by a try too large and then left beside a walk asked for,
+  // and their stated steps keep to the budgets and, by the read's share for
+  // each step, to its node limits
+  private loadable(haplotype: string, missed: ReadonlySet<string>) {
     const walks = [...this.walks.values()].filter(
       walk => panSNHaplotypeOrSample(walk.name) === haplotype,
     )
     const pieces = walks.flatMap(walk => walk.pieces)
-    const named = alone
-      ? []
-      : this.named
-          .filter(walk => this.readWhole(walk) && !walks.includes(walk))
-          .flatMap(walk => walk.pieces)
-    const together = [...named, ...pieces]
+    const together = [
+      ...this.named
+        .filter(walk => this.readWhole(walk) && !walks.includes(walk))
+        .flatMap(walk => walk.pieces),
+      ...pieces,
+    ]
     const need = () => this.need(together, this.drawn)
-    const besideNamed = alone && this.named.some(other => this.readWhole(other))
+    const besideNamed = this.named.some(walk => this.readWhole(walk))
     return (
       walks.every(
         walk =>
-          !this.tries.unread.has(walk.name) &&
-          !this.tries.tooLarge.has(walk.name) &&
-          (alone || !missed.has(walk.name)) &&
-          (besideNamed || !this.tries.crowded.has(walk.name)),
+          !missed.has(walk.name) &&
+          !this.tries.crowded.has(walk.name) &&
+          !(besideNamed && this.tries.gaveWay.has(walk.name)),
       ) &&
       pieces.length > 0 &&
       pieces.every(piece => piece.detail !== undefined) &&
       (!this.bounded ||
         (this.within(need(), need().likely * this.tries.kept) &&
           this.withinOwn(together, need(), this.drawn)))
+    )
+  }
+
+  // whether a cut that names `walk` alone leaves it hollow before it reads
+  // it: it has a piece with no detail unit, or its stated steps, read alone,
+  // are over a budget
+  private refusedAlone(walk: Walk) {
+    return (
+      walk.pieces.length === 0 ||
+      walk.pieces.some(piece => piece.detail === undefined) ||
+      (this.bounded &&
+        !(
+          this.within(this.need(walk.pieces, this.drawn)) &&
+          this.likelyOf(walk.pieces, this.drawn) <= this.inFullCap
+        ))
+    )
+  }
+
+  // The most of a node limit `walk` read alone is known to take, over 1
+  // where it is over the limit: by how many more nodes than this read a try
+  // counted that read the walk beside the walks this read took, since a walk
+  // adds no fewer nodes alone than beside others
+  private aloneNodes(walk: Walk) {
+    const { final } = this
+    const reading = this.readingWith([walk.name])
+    const base =
+      final && this.reading.size === 0
+        ? final.counted
+        : (this.tries.hollowCounted ?? NO_NODES)
+    return final === undefined || walk.read
+      ? 0
+      : this.tries.counted
+          .filter(tried => tried.reading === reading)
+          .flatMap(tried =>
+            COUNTS.map(
+              count =>
+                (base[count] + tried.counted[count] - final.counted[count]) /
+                final.limits[count],
+            ),
+          )
+          .reduce((most, share) => Math.max(most, share), 0)
+  }
+
+  // the share of a node limit each likely step of `walks` read alone takes,
+  // the read's or what is known of a walk where that is more
+  private nodeShareOf(walks: Walk[]) {
+    return walks.reduce((most, walk) => {
+      const { likely } = this.need(walk.pieces, this.drawn)
+      const alone = this.aloneNodes(walk)
+      return alone > 0 && likely > 0 ? Math.max(most, alone / likely) : most
+    }, this.tries.nodeShare)
+  }
+
+  // whether the steps a try kept of `walk` in full, with those this read or
+  // a try kept of every walk it left hollow, are over the step budget
+  private overStepBudget(walk: Walk, kept: () => Placed) {
+    const own = this.tries.inFull.get(walk.name)
+    const hollow = new Map(this.tries.hollow)
+    for (const [name, places] of own ? kept() : []) {
+      if (this.walks.get(name)?.read !== true) {
+        hollow.set(name, places)
+      }
+    }
+    hollow.delete(walk.name)
+    return (
+      own !== undefined &&
+      [...hollow.values()].reduce(
+        (sum, places) => sum + totalOf(places),
+        totalOf(own),
+      ) > this.certain.steps
     )
   }
 
@@ -895,6 +1024,7 @@ export class InFullChoice {
     const pieces = missed.flatMap(walk => walk.pieces)
     const middle = (window.start + window.end) / 2
     const placed = this.placedAlone(missed, hollow)
+    const nodeShare = this.nodeShareOf(missed)
     const fitsAt = (bp: number) => {
       const drawn = drawnOver(
         { start: middle - bp / 2, end: middle + bp / 2 },
@@ -904,7 +1034,10 @@ export class InFullChoice {
       const likely = placed
         ? placedWithin(placed, this.drawn, drawn) / CAP_MARGIN
         : need.likely * this.tries.kept
-      return this.within(need, likely) && this.withinOwn(pieces, need, drawn)
+      return (
+        this.within(need, likely) &&
+        this.withinOwn(pieces, need, drawn, nodeShare)
+      )
     }
     const windowBp = window.end - window.start
     const search = () => {
@@ -962,34 +1095,40 @@ export class InFullChoice {
         .map(walk => walk.name)
         .filter(name => this.requestedAs(name) !== undefined),
     )
-    const fits = (alone: boolean) =>
-      new Map(
-        haplotypesOf(hollowNames).map(haplotype => [
-          haplotype,
-          this.loadable(haplotype, missed, alone),
-        ]),
-      )
-    const loadable = fits(false)
-    const fitsAlone = fits(true)
+    const loadable = new Map(
+      haplotypesOf(hollowNames).map(haplotype => [
+        haplotype,
+        this.loadable(haplotype, missed),
+      ]),
+    )
     const alone = (name: string) => {
       const walk = this.walks.get(name)
       return walk ? [walk] : []
     }
     const others = !this.tries.none && read.some(walk => this.readWhole(walk))
-    const placedFits = (name: string) =>
-      !this.tries.inFull.has(name) ||
-      this.advice(window, region.context, alone(name), placed()).fitsBp >=
-        window.end - window.start
+    const knownTooLarge = (name: string) => {
+      const walk = this.walks.get(name)
+      return (
+        this.tries.noneFit ||
+        this.tries.tooLarge.has(name) ||
+        walk === undefined ||
+        this.refusedAlone(walk) ||
+        this.aloneNodes(walk) > 1 ||
+        this.overStepBudget(walk, () => kept?.() ?? new Map())
+      )
+    }
     const statusOf = (name: string) =>
       this.tries.unread.has(name)
         ? 'failed'
-        : loadable.get(panSNHaplotypeOrSample(name)) === true
-          ? 'loadable'
-          : others &&
-              fitsAlone.get(panSNHaplotypeOrSample(name)) === true &&
-              placedFits(name)
-            ? 'crowded'
-            : 'tooLarge'
+        : knownTooLarge(name)
+          ? 'tooLarge'
+          : loadable.get(panSNHaplotypeOrSample(name)) === true
+            ? 'loadable'
+            : others
+              ? 'crowded'
+              : missed.has(name)
+                ? 'tooLarge'
+                : 'loadable'
     const walkOf = (
       name: string,
       bp: number,

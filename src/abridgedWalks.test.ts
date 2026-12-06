@@ -1268,10 +1268,10 @@ test('the key, mark, hover and details strings', () => {
     'IAI39#1: 1.5 kb not read, to make room for the others',
   )
   expect(hollowDetailsBodyText('loadable')).toBe(
-    'Only the length of this stretch was read, to keep the region quick to open.',
+    'Only the length of this stretch has been read so far.',
   )
   expect(hollowDetailsBodyText('crowded')).toBe(
-    'Only the length of this stretch was read, to make room for the haplotypes read in full. Read alone, this haplotype would likely fit here.',
+    'Only the length of this stretch was read, to make room for the haplotypes read in full. Read alone, this haplotype may fit here.',
   )
   expect(hollowDetailsBodyText('tooLarge')).toBe(
     'Only the length of this stretch was read: it is too large to read in this region.',
@@ -1589,6 +1589,75 @@ test('auto calls no walk loadable that unabridgedNodeLimit refuses where the wal
   const over = await statusesAt(5)
   expect(over.length).toBeGreaterThan(0)
   expect(over).toEqual(over.map(() => ['tooLarge', false]))
+})
+
+// repeat.R over 0-6000 keeps 8 nodes and placeholders with no walk in full.
+// Y#1 steps 5 nodes 20 times over and read alone keeps 12; Z#1 steps 40
+// nodes once and read alone keeps 47
+const REPEAT = { start: 0, end: 6000 }
+
+const repeatOf = async (opts: WalkCutOptions) => {
+  const { cut } = await cutOf('repeat.R', 'R#0#c', REPEAT, {
+    context: 0,
+    unabridgedNodeLimit: 20,
+    ...opts,
+  })
+  return {
+    kept: cut.kept.size,
+    walks: cut.abridged.walks.map(({ haplotype, status, advice }) => ({
+      haplotype,
+      status,
+      advice,
+    })),
+  }
+}
+
+test('a hollow walk is too large under a node limit only where a try read it over the limit, so a walk whose steps keep few nodes offers its load', async () => {
+  expect(await repeatOf({ unabridged: 'none' })).toEqual({
+    kept: 8,
+    walks: [
+      { haplotype: 'Y#1', status: 'loadable', advice: undefined },
+      { haplotype: 'Z#1', status: 'loadable', advice: undefined },
+    ],
+  })
+  expect(await repeatOf({ unabridged: { only: ['Y#1'] } })).toEqual({
+    kept: 12,
+    walks: [
+      { haplotype: 'Z#1', status: 'loadable', advice: undefined },
+      { haplotype: 'Y#1', status: 'full', advice: undefined },
+    ],
+  })
+})
+
+test('a walk a try read beside the walks the read took, over the node limit by more than those walks add, is too large', async () => {
+  expect(await repeatOf({ unabridged: ['Y#1'] })).toEqual({
+    kept: 12,
+    walks: [
+      {
+        haplotype: 'Z#1',
+        status: 'tooLarge',
+        advice: { fitsBp: 2553, zoomHelps: true },
+      },
+      { haplotype: 'Y#1', status: 'full', advice: undefined },
+    ],
+  })
+})
+
+test('a walk a try read alone over the node limit is too large, under auto as where it is named', async () => {
+  const tooLarge = {
+    haplotype: 'Z#1',
+    status: 'tooLarge',
+    advice: { fitsBp: 1730, zoomHelps: true },
+  }
+  const loadable = { haplotype: 'Y#1', status: 'loadable', advice: undefined }
+  expect(await repeatOf({ unabridged: 'auto' })).toEqual({
+    kept: 8,
+    walks: [loadable, tooLarge],
+  })
+  expect(await repeatOf({ unabridged: { only: ['Z#1'] } })).toEqual({
+    kept: 8,
+    walks: [loadable, tooLarge],
+  })
 })
 
 test("a walk's own advice is never narrower than the advice for the walks missed together", async () => {

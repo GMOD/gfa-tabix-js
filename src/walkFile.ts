@@ -1291,12 +1291,14 @@ export class WalkFile {
           ) ??
           keptNodesError(surelyHeld(), tableLimit, region, filtered, readTo)
         if (tooMany) {
-          overNodes =
-            surely.size > nodeLimit
+          overNodes = {
+            ...(surely.size > nodeLimit
               ? { nodes: surely.size, nodeLimit }
               : surelyHeld() > tableLimit
                 ? { nodes: surelyHeld(), nodeLimit: tableLimit }
-                : undefined
+                : {}),
+            counted: { nodes: surely.size, held: surelyHeld() },
+          }
           throw tooMany
         }
       }
@@ -1612,6 +1614,10 @@ export class WalkFile {
         let placeholders = heldPlaceholders.size
         for (const { blocks } of (await blocksOf(built, false)).values()) {
           placeholders += blocksPlaceholders(blocks, drawn)
+        }
+        tries.hollowCounted = {
+          nodes: held.size,
+          held: held.size + placeholders,
         }
         tries.noneFit = held.size + placeholders > unabridgedNodeLimit
       }
@@ -2088,6 +2094,7 @@ export class WalkFile {
       throw tooLarge(tooMany, {
         over: ratio,
         kept: steps.all,
+        counted: { nodes, held: cut.kept.size },
         ...(read.size > 0
           ? { placed: placedSteps(cut.fragments, cut.departures, drawn) }
           : {}),
@@ -2103,10 +2110,12 @@ export class WalkFile {
     }
     addLinks(cut.links)
     addLinks(piecesJoined(pieceEnds))
-    choice.keptNodes(nodes, nodeLimit)
-    choice.keptNodes(
-      cut.kept.size,
-      Math.min(tableNodeLimit, unabridgedNodeLimit),
+    choice.kept(
+      { nodes, held: cut.kept.size },
+      {
+        nodes: nodeLimit,
+        held: Math.min(tableNodeLimit, unabridgedNodeLimit),
+      },
     )
     const { kept, fragments, departures } = cut
     const abridged = choice.result(

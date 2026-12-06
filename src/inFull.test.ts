@@ -240,7 +240,7 @@ test('a try too large gives way first with the fill, a lone walk of it at a time
   expect(tryOnce(1.2)).toEqual(['B#1#c', 'C#1#c', 'D#1#c'])
 })
 
-test('a lone walk of the fill beside named walks that fit is too large, and the fill keeps its cap', () => {
+test('a lone walk of the fill with no walk asked for beside it is too large, and the fill keeps its cap', () => {
   const tries = new InFullTries()
   tries.fill = 5
   const choice = choiceOf('auto', 100, tries)
@@ -248,7 +248,7 @@ test('a lone walk of the fill beside named walks that fit is too large, and the 
     'X#1#c',
   ])
   choice.overflowed({ over: 1.1 })
-  expect([...tries.crowded]).toEqual(['X#1#c'])
+  expect([...tries.tooLarge]).toEqual(['X#1#c'])
   expect(tries.fill).toBe(5)
   const next = choiceOf('auto', 100, tries)
   expect([...next.choose([piece('X#1#c', 4), piece('S#1#c', 4)])]).toEqual([
@@ -382,6 +382,57 @@ const adviceAfter = (overflow: Overflow, inFullSteps?: number) => {
     region,
   ).advice
 }
+
+test('a walk a try read beside the walks the read took is too large where that try counted enough more nodes than the read, and is not where it counted fewer', () => {
+  const statusCounted = (held: number) => {
+    const tries = new InFullTries()
+    tries.hollowCounted = { nodes: 8, held: 8 }
+    const pieces = [piece('A#1#c', 4), piece('B#1#c', 6)]
+    const first = choiceOf('auto', 100, tries)
+    expect([...first.choose(pieces)]).toEqual(['A#1#c', 'B#1#c'])
+    first.overflowed({
+      over: 1.5,
+      nodes: held,
+      nodeLimit: 20,
+      counted: { nodes: held, held },
+    })
+    tries.fill = 5
+    const next = choiceOf('auto', 100, tries)
+    expect([...next.choose(pieces)]).toEqual(['A#1#c'])
+    next.kept({ nodes: 12, held: 12 }, { nodes: Infinity, held: 20 })
+    return hollowWalks(
+      next.result(
+        [{ name: 'B#1#c', bp: 5, fragmentBp: 5 }],
+        ['A#1#c', 'B#1#c'],
+        region,
+      ),
+    )[0]?.status
+  }
+  expect(statusCounted(30)).toBe('tooLarge')
+  expect(statusCounted(24)).toBe('loadable')
+})
+
+test('a walk a try read in full and the read then left beside a walk asked for is crowded, and loadable where none was asked for', () => {
+  const statusAfter = (asked: InFullOptions['asked']) => {
+    const tries = new InFullTries()
+    const pieces = [piece('A#1#c', 4), piece('B#1#c', 4), piece('C#1#c', 4)]
+    const first = choiceOf(asked, 100, tries)
+    expect([...first.choose(pieces)]).toHaveLength(3)
+    first.overflowed({ over: 1.1 })
+    tries.fill = asked === 'auto' ? 8 : 4
+    const next = choiceOf(asked, 100, tries)
+    expect([...next.choose(pieces)]).toEqual(['A#1#c', 'B#1#c'])
+    return hollowWalks(
+      next.result(
+        [{ name: 'C#1#c', bp: 5, fragmentBp: 5 }],
+        ['A#1#c', 'B#1#c', 'C#1#c'],
+        region,
+      ),
+    )[0]?.status
+  }
+  expect(statusAfter(['A'])).toBe('crowded')
+  expect(statusAfter('auto')).toBe('loadable')
+})
 
 test('a walk a try placed in full is crowded only where those placed steps fit the window alone', () => {
   const statusPlaced = (stepsPerBin: number) => {

@@ -39,11 +39,12 @@ export interface HollowStretch {
 
 /**
  * What a read did with an abridged walk: 'full', it read every step;
- * 'loadable', it left the walk hollow and naming its haplotype in
- * `unabridged` is likely to read it here; 'crowded', it left the walk
+ * 'loadable', it left the walk hollow and knows nothing against naming its
+ * haplotype in `unabridged` reading it here; 'crowded', it left the walk
  * hollow to make room for the walks it read in full, and read alone the walk
- * likely fits the region; 'tooLarge', it left the walk hollow to keep within
- * its budgets; 'failed', the walk's detail could not be read.
+ * may fit the region; 'tooLarge', it knows the walk does not fit the region
+ * even with no other walk in full; 'failed', the walk's detail could not be
+ * read.
  */
 export type WalkStatus = 'full' | 'loadable' | 'crowded' | 'tooLarge' | 'failed'
 

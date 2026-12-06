@@ -38,9 +38,9 @@ const FOR_ROOM = 'to make room for the others'
 
 export const hollowDetailsBodyText = (status: HollowStatus) =>
   status === 'loadable'
-    ? 'Only the length of this stretch was read, to keep the region quick to open.'
+    ? 'Only the length of this stretch has been read so far.'
     : status === 'crowded'
-      ? 'Only the length of this stretch was read, to make room for the haplotypes read in full. Read alone, this haplotype would likely fit here.'
+      ? 'Only the length of this stretch was read, to make room for the haplotypes read in full. Read alone, this haplotype may fit here.'
       : status === 'tooLarge'
         ? 'Only the length of this stretch was read: it is too large to read in this region.'
         : 'Only the length of this stretch is drawn: its sequence could not be read.'
