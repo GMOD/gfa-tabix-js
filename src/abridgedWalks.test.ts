@@ -45,6 +45,7 @@ import {
   regionTooLargeText,
   tooLargeAdviceText,
   tooLargeHereText,
+  unmatchedText,
   unreadErrorText,
 } from './text.ts'
 import { RegionTooLargeError } from './util.ts'
@@ -524,6 +525,20 @@ test('a cut lists as unmatched the names that match no walk of the read, not one
   for (const unabridged of ['auto', 'all', 'none'] as const) {
     expect((await hollowOf({ unabridged })).unmatched).toEqual([])
   }
+})
+
+test('unmatchedText says which names match no haplotype and how to name one, from a walk of the read', async () => {
+  const two = await hollowOf({ unabridged: { only: ['Nope', 'Y#2', 'S'] } })
+  expect(unmatchedText(two)).toBe(
+    'No haplotype here matches Nope or Y#2. Name a sample, such as Y, a haplotype, such as Y#1, or a sequence, such as Y#1#c.',
+  )
+  expect(unmatchedText(two, 'print', 'c:1-30')).toBe(
+    'No haplotype over c:1-30 matches "Nope" or "Y#2" in unabridged: name each by sample ("Y"), haplotype ("Y#1") or sequence ("Y#1#c")',
+  )
+  expect(unmatchedText(await hollowOf({ unabridged: ['S'] }))).toBeUndefined()
+  expect(unmatchedText({ unmatched: ['A', 'B', 'C', 'D'], walks: [] })).toBe(
+    'No haplotype here matches A or 3 others. Name a sample, such as HG002, a haplotype, such as HG002#1, or a sequence, such as HG002#1#chr6.',
+  )
 })
 
 test('unabridgedStepBudget caps the steps the walks read in full add, whatever the step budget, and none at 0', async () => {

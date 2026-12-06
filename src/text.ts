@@ -1,5 +1,5 @@
 import { groupedBy, hollowByHaplotype, missedWalks } from './abridgedWalks.ts'
-import { panSNMatchesPrefix } from './util.ts'
+import { panSNHaplotype, panSNMatchesPrefix, panSNSample } from './util.ts'
 
 import type { AbridgedCut, FitAdvice, HollowStatus } from './abridgedWalks.ts'
 
@@ -259,6 +259,45 @@ export const missedErrorText = (abridged: Missing, label = asNamed) =>
         : 'Show fewer haplotypes.',
     unreadSentence(abridged, label),
   )
+
+const eitherOf = (names: readonly string[]) =>
+  names.length <= 1
+    ? (names[0] ?? '')
+    : names.length <= 3
+      ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`
+      : `${names[0]} or ${others(names.length - 1)}`
+
+// A sample, haplotype and sequence to name, from a walk of the read where one
+// has all three
+function namingExamples(abridged: Pick<AbridgedCut, 'walks'>) {
+  const walk = abridged.walks.find(
+    ({ name }) => panSNHaplotype(name) !== undefined,
+  )
+  const sequence = walk?.name ?? 'HG002#1#chr6'
+  return {
+    sample: panSNSample(sequence),
+    haplotype: panSNHaplotype(sequence) ?? 'HG002#1',
+    sequence,
+  }
+}
+
+// The names `unabridged` asked for that match no walk of the read, such as a
+// misspelt sample, and how to name one; `region` is where the print form
+// says the read was, such as `chr6:1-30`
+export function unmatchedText(
+  abridged: Pick<AbridgedCut, 'unmatched' | 'walks'>,
+  medium: 'app' | 'print' = 'app',
+  region = 'here',
+) {
+  const { unmatched } = abridged
+  const n = unmatched.length
+  const { sample, haplotype, sequence } = namingExamples(abridged)
+  return n === 0
+    ? undefined
+    : medium === 'print'
+      ? `No haplotype over ${region} matches ${eitherOf(unmatched.map(name => `"${name}"`))} in unabridged: name each by sample ("${sample}"), haplotype ("${haplotype}") or sequence ("${sequence}")`
+      : `No haplotype here matches ${eitherOf(unmatched)}. Name a sample, such as ${sample}, a haplotype, such as ${haplotype}, or a sequence, such as ${sequence}.`
+}
 
 export function hollowMessageText(
   abridged: Hollow,

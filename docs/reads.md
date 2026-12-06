@@ -326,6 +326,8 @@ such as `11 bp` or `106 kb`.
 | `ALL_ASKED_TEXT`, `REMOVE_ALL_ASKED_TEXT`     | `every haplotype`, `Read as many haplotypes in full as fit`                   |
 | `missedText(abridged, app, label)`            | `IAI39#1 is too large to read in full here, so it stays length only. …`       |
 | `missedErrorText(abridged, label)`            | The missed sentence, then `Use a smaller region.` or `Show fewer haplotypes.` |
+| `unmatchedText(abridged)`                     | `No haplotype here matches Nope. Name a sample, such as IAI39, …`             |
+| `unmatchedText(abridged, 'print', region)`    | `No haplotype over c:1-30 matches "Nope" in unabridged: name each by …`       |
 | `hollowMessageText(abridged, region, label)`  | The R message, with no "yet"                                                  |
 | `hollowNoteText(abridged, label)`             | The CLI note, with no "yet"                                                   |
 | `docsFirstMentionText(label)`                 | The first mention in an app's docs                                            |
@@ -344,6 +346,10 @@ such as `11 bp` or `106 kb`.
 - The hover, the details title, the key row and the asked-for list say
   `sequence could not be read` in place of `too large` where `status` is
   `'failed'`; a key row says so where every hollow walk in it failed
+- `unmatchedText` is undefined where `abridged.unmatched` is empty. Its examples
+  are the first walk of the read with a haplotype field, or `HG002#1#chr6` where
+  none has one. `region` is the print form's name for the read, such as
+  `chr6:1-30`
 
 ```ts
 const cut = await walks.getCutForRange('R#0#c', 0, 30, {
