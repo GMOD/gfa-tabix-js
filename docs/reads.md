@@ -127,6 +127,12 @@ missedWalks(cut.abridged) // the walks of HG002 that did not fit
   read, as their pieces state, whatever `unabridged` asks. It has no limit by
   default. A host with a limit on what it draws sets it without lowering
   `stepBudget`, and a walk asked for that does not fit it is missed
+- The steps a piece states have no fixed relation to the steps the read keeps.
+  On the HPRC GRCh38 file a stated step became 2.7 to 2.9 kept steps at the
+  KIV-2 repeat (chr6:160.56-160.68 Mb) and about 0.01 at HLA class II
+  (chr6:32.60-32.62 Mb). So one `unabridgedStepBudget` that suits one region can
+  leave another hollow that would read whole. A viewer that serves every region
+  passes none, or sets it only after a read proves too large to draw
 - `unabridgedNodeLimit` is the most nodes and placeholders a read that reads
   walks in full may keep. It reads fewer walks in full to keep to it, down to
   none, and a read that reads none is never refused for it. A host that draws a
@@ -136,6 +142,10 @@ missedWalks(cut.abridged) // the walks of HG002 that did not fit
   walk in full surely keeps. Where that count is over `unabridgedNodeLimit`, it
   reads none in full on its first try, since reading fewer in full cannot bring
   it under
+- Reading a walk in full can lower the count, where its placeholders outnumber
+  the nodes its steps add. In a region of many hollow walks, as at KIV-2, a read
+  under `unabridgedNodeLimit` that reads fewer in full can keep more nodes and
+  placeholders than one that reads more
 - A named walk, or one under `"all"`, that does not fit is missed, and
   `missedWalks` lists it:
   [A walk asked for that stays hollow](#a-walk-asked-for-that-stays-hollow)
