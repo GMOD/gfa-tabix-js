@@ -101,6 +101,7 @@ const manyHollow: AbridgedWalk[] = ['A', 'B', 'C', 'D', 'E', 'F', 'G'].map(
   (sample, k) => ({
     name: `${sample}#1#chr6`,
     bp: 1000 * (k + 1),
+    fragmentBp: 1000 * (k + 1),
     haplotype: `${sample}#1`,
     status: 'loadable',
   }),
@@ -128,8 +129,8 @@ test('each walk of abridged.R with a stretch off the reference the cut did not l
     end: 100,
   })
   expect(abridgedWalks(tables)).toEqual([
-    { name: 'H#1#h', bp: 3 },
-    { name: 'Q#0#chr', bp: 6 },
+    { name: 'H#1#h', bp: 3, fragmentBp: 3 },
+    { name: 'Q#0#chr', bp: 6, fragmentBp: 6 },
   ])
 })
 
@@ -155,7 +156,7 @@ test('a walk counts the placeholders only its departure steps on', async () => {
     }
   })
   expect(onWalks.size).toBe(0)
-  expect(v).toEqual({ name: 'V#1#c', bp: 20 })
+  expect(v).toEqual({ name: 'V#1#c', bp: 20, fragmentBp: 0 })
 })
 
 const SWEPT = [
@@ -193,9 +194,14 @@ test.each(SWEPT)(
         const tables = cut.graph.tables(cut.kept, cut.fragments, cut.departures)
         const found = abridgedWalks(tables)
         listed += found.length
-        expect(found.toSorted((a, b) => a.name.localeCompare(b.name))).toEqual(
-          placeholderBp(cut),
-        )
+        expect(
+          found
+            .map(({ name, bp }) => ({ name, bp }))
+            .toSorted((a, b) => a.name.localeCompare(b.name)),
+        ).toEqual(placeholderBp(cut))
+        for (const walk of found) {
+          expect(walk.fragmentBp).toBeLessThanOrEqual(walk.bp)
+        }
       }
     }
     expect(listed > 0).toBe(lists)
@@ -217,11 +223,11 @@ test('ownends.R lists the walks with a stretch off the reference not loaded on t
   const { tables } = await cutOf('ownends.R', 'R#0#c', window, { context: 0 })
   const twin = await cutOf('ownendswhole.R', 'R#0#c', window, { context: 0 })
   expect(abridgedWalks(tables)).toEqual([
-    { name: 'S#1#c', bp: 70_010 },
-    { name: 'V#1#c', bp: 20 },
-    { name: 'X#1#c', bp: 30 },
-    { name: 'Y#1#c', bp: 40 },
-    { name: 'Z#1#c', bp: 10 },
+    { name: 'S#1#c', bp: 70_010, fragmentBp: 70_010 },
+    { name: 'V#1#c', bp: 20, fragmentBp: 0 },
+    { name: 'X#1#c', bp: 30, fragmentBp: 30 },
+    { name: 'Y#1#c', bp: 40, fragmentBp: 40 },
+    { name: 'Z#1#c', bp: 10, fragmentBp: 10 },
   ])
   expect(abridgedWalks(twin.tables)).toEqual([])
 })
@@ -300,11 +306,35 @@ test('unabridged auto reads walks in full one by one, fewest stated steps first 
 test('a cut counts the haplotypes with a hollow stretch and those in it, the reference aside, says which it could read alone and why each is hollow, and lists the walks it read in full', async () => {
   expect(await hollowOf({ unabridged: 'auto', stepBudget: 55 })).toEqual({
     walks: [
-      { name: 'Y#1#c', bp: 40, haplotype: 'Y#1', status: 'loadable' },
-      { name: 'S#1#c', bp: 70_010, haplotype: 'S#1', status: 'loadable' },
-      { name: 'Z#1#c', bp: 10, haplotype: 'Z#1', status: 'loadable' },
-      { name: 'V#1#c', bp: 20, haplotype: 'V#1', status: 'loadable' },
-      { name: 'X#1#c', bp: 0, haplotype: 'X#1', status: 'full' },
+      {
+        name: 'Y#1#c',
+        bp: 40,
+        fragmentBp: 40,
+        haplotype: 'Y#1',
+        status: 'loadable',
+      },
+      {
+        name: 'S#1#c',
+        bp: 70_010,
+        fragmentBp: 70_010,
+        haplotype: 'S#1',
+        status: 'loadable',
+      },
+      {
+        name: 'Z#1#c',
+        bp: 10,
+        fragmentBp: 10,
+        haplotype: 'Z#1',
+        status: 'loadable',
+      },
+      {
+        name: 'V#1#c',
+        bp: 20,
+        fragmentBp: 0,
+        haplotype: 'V#1',
+        status: 'loadable',
+      },
+      { name: 'X#1#c', bp: 0, fragmentBp: 0, haplotype: 'X#1', status: 'full' },
     ],
     haplotypes: 8,
     requested: [],
@@ -843,6 +873,7 @@ test('a walk whose detail unit cannot be read stays hollow alone, and the cut na
     {
       name: 'X#1#c',
       bp: 30,
+      fragmentBp: 30,
       haplotype: 'X#1',
       status: 'failed',
       error: down,
@@ -1237,6 +1268,7 @@ const missedOf = (
     name: `${name}#c`,
     haplotype: name,
     bp: 10,
+    fragmentBp: 10,
     status,
     requestedAs: name,
   })),
@@ -1322,6 +1354,7 @@ test('a missed walk whose sequence could not be read says so with the error, apa
         name: 'T#1#c',
         haplotype: 'T#1',
         bp: 10,
+        fragmentBp: 10,
         status: 'tooLarge' as const,
         requestedAs: 'T#1',
       },
@@ -1329,6 +1362,7 @@ test('a missed walk whose sequence could not be read says so with the error, apa
         name: 'V#1#c',
         haplotype: 'V#1',
         bp: 10,
+        fragmentBp: 10,
         status: 'failed' as const,
         requestedAs: 'V#1',
         error: down,
@@ -1371,9 +1405,27 @@ test('the docs first mention', () => {
 
 test('hollowHaplotypes sums each haplotype’s walks and loads it only where every walk loads', () => {
   const walks: AbridgedWalk[] = [
-    { name: 'A#1#c1', bp: 10, haplotype: 'A#1', status: 'loadable' },
-    { name: 'A#1#c2', bp: 5, haplotype: 'A#1', status: 'failed' },
-    { name: 'B#2#c1', bp: 7, haplotype: 'B#2', status: 'failed' },
+    {
+      name: 'A#1#c1',
+      bp: 10,
+      fragmentBp: 10,
+      haplotype: 'A#1',
+      status: 'loadable',
+    },
+    {
+      name: 'A#1#c2',
+      bp: 5,
+      fragmentBp: 5,
+      haplotype: 'A#1',
+      status: 'failed',
+    },
+    {
+      name: 'B#2#c1',
+      bp: 7,
+      fragmentBp: 7,
+      haplotype: 'B#2',
+      status: 'failed',
+    },
   ]
   expect(hollowByHaplotype({ walks })).toEqual([
     {
@@ -1384,4 +1436,35 @@ test('hollowHaplotypes sums each haplotype’s walks and loads it only where eve
     },
     { haplotype: 'B#2', bp: 7, status: 'failed', walks: [walks[2]] },
   ])
+})
+
+test("fragmentBp is the hollow bp on a walk's fragments, 0 for a walk hollow only on a departure; the tables agree, and a runs read has all of it on its runs", async () => {
+  const { cut, tables } = await cutOf('ownends.R', 'R#0#c', OWN_ENDS, {
+    context: 0,
+    unabridged: 'none',
+  })
+  const byName = (walks: { name: string; bp: number; fragmentBp: number }[]) =>
+    Object.fromEntries(
+      walks.map(walk => [walk.name, [walk.bp, walk.fragmentBp]]),
+    )
+  expect(byName(hollowWalks(cut.abridged))).toEqual({
+    'S#1#c': [70_010, 70_010],
+    'V#1#c': [20, 0],
+    'X#1#c': [30, 30],
+    'Y#1#c': [40, 40],
+    'Z#1#c': [10, 10],
+  })
+  expect(byName(abridgedWalks(tables))).toEqual(
+    byName(hollowWalks(cut.abridged)),
+  )
+  const runs = await open('ownends.R').getRunsForRange(
+    'R#0#c',
+    OWN_ENDS.start,
+    OWN_ENDS.end,
+    { context: 0, unabridged: 'none' },
+  )
+  expect(hollowWalks(runs.abridged).length).toBeGreaterThan(0)
+  for (const walk of hollowWalks(runs.abridged)) {
+    expect(walk.fragmentBp).toBe(walk.bp)
+  }
 })

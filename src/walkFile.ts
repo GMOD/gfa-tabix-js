@@ -77,7 +77,11 @@ import {
   windowRuns,
 } from './walkRuns.ts'
 
-import type { Unabridged, UnabridgedSameAs } from './abridgedWalks.ts'
+import type {
+  HollowStretch,
+  Unabridged,
+  UnabridgedSameAs,
+} from './abridgedWalks.ts'
 import type { InFullPiece, Overflow } from './inFull.ts'
 import type {
   AbridgedPiece,
@@ -787,37 +791,50 @@ async function withTries<T>(
   }
 }
 
+// Adds the placeholders among `ids` to those `into` holds for `name`
+function addPlaceholders(
+  into: Map<string, Set<number>>,
+  name: string,
+  ids: Int32Array | undefined,
+) {
+  for (const id of ids ?? []) {
+    if (isPlaceholder(id)) {
+      const own = into.get(name) ?? new Set<number>()
+      into.set(name, own)
+      own.add(id)
+    }
+  }
+}
+
 // The walks of a cut with a stretch it holds as placeholders, each with the
-// bp of them
+// bp of them and of those on its fragments
 function hollowWalks(
   fragments: WalkFragment[],
   departures: WalkDeparture[],
   nodes: Map<number, WalkNode>,
-) {
+): HollowStretch[] {
   const held = new Map<string, Set<number>>()
-  const add = (name: string, ids: Int32Array | undefined) => {
-    for (const id of ids ?? []) {
-      if (isPlaceholder(id)) {
-        const own = held.get(name) ?? new Set<number>()
-        held.set(name, own)
-        own.add(id)
-      }
-    }
-  }
+  const onFragments = new Map<string, Set<number>>()
   for (const fragment of fragments) {
-    add(fragment.name, fragment.ids)
+    addPlaceholders(held, fragment.name, fragment.ids)
+    addPlaceholders(onFragments, fragment.name, fragment.ids)
   }
   for (const departure of departures) {
-    add(departure.name, departure.steps?.ids)
+    addPlaceholders(held, departure.name, departure.steps?.ids)
   }
-  return Array.from(held, ([name, ids]) => {
+  const bpOf = (ids: Set<number> | undefined) => {
     let bp = 0
-    for (const id of ids) {
+    for (const id of ids ?? []) {
       const node = nodes.get(id)
       bp += node ? node.end - node.start : 0
     }
-    return { name, bp }
-  }).filter(walk => walk.bp > 0)
+    return bp
+  }
+  return Array.from(held, ([name, ids]) => ({
+    name,
+    bp: bpOf(ids),
+    fragmentBp: bpOf(onFragments.get(name)),
+  })).filter(walk => walk.bp > 0)
 }
 
 /**

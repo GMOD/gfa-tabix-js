@@ -123,7 +123,7 @@ test('a value that is no unabridged is refused: only with no list, an object wit
 
 test('loadable tests a hollow walk with the walks already named, not alone', () => {
   const pieces = [piece('A#1#c', 6), piece('B#1#c', 6)]
-  const hollow = [{ name: 'B#1#c', bp: 10 }]
+  const hollow = [{ name: 'B#1#c', bp: 10, fragmentBp: 10 }]
   const names = ['A#1#c', 'B#1#c']
   const named = choiceOf(['A'], 10)
   expect([...named.choose(pieces)]).toEqual(['A#1#c'])
@@ -161,7 +161,11 @@ test('a named walk refused at a later stage with no fill to give way is missed',
   const choice = choiceOf(['A'], 10)
   choice.choose([piece('A#1#c', 4)])
   expect([...choice.choose([{ name: 'A#1#c', steps: 8 }])]).toEqual([])
-  const abridged = choice.result([{ name: 'A#1#c', bp: 5 }], ['A#1#c'], region)
+  const abridged = choice.result(
+    [{ name: 'A#1#c', bp: 5, fragmentBp: 5 }],
+    ['A#1#c'],
+    region,
+  )
   expect(missedWalks(abridged)).toMatchObject([
     {
       name: 'A#1#c',
@@ -242,7 +246,11 @@ test('a replay reads exactly the walks it names, whatever the budgets, and misse
   ])
   expect(
     missedWalks(
-      choice.result([{ name: 'A#1#c', bp: 3 }], ['A#1#c', 'B#1#c'], region),
+      choice.result(
+        [{ name: 'A#1#c', bp: 3, fragmentBp: 3 }],
+        ['A#1#c', 'B#1#c'],
+        region,
+      ),
     ),
   ).toEqual([])
 })
@@ -263,7 +271,11 @@ test('unmatched lists the names that match no walk of the read, not one that mat
   const unmatchedOf = (asked: InFullOptions['asked']) => {
     const choice = choiceOf(asked, 100)
     choice.choose([piece('A#1#c', 2)])
-    return choice.result([{ name: 'B#1#c', bp: 5 }], names, region).unmatched
+    return choice.result(
+      [{ name: 'B#1#c', bp: 5, fragmentBp: 5 }],
+      names,
+      region,
+    ).unmatched
   }
   expect(unmatchedOf(['A', 'Z', 'B#1', 'C', 'Z', 'A#2'])).toEqual(['Z', 'A#2'])
   expect(unmatchedOf({ only: ['Z', 'A'] })).toEqual(['Z'])
@@ -283,7 +295,11 @@ test('a cap on the steps read in full leaves the fill the walk that does not fit
   expect([...named.choose(pieces)]).toEqual(['A#1#c'])
   expect(
     missedWalks(
-      named.result([{ name: 'B#1#c', bp: 5 }], ['A#1#c', 'B#1#c'], region),
+      named.result(
+        [{ name: 'B#1#c', bp: 5, fragmentBp: 5 }],
+        ['A#1#c', 'B#1#c'],
+        region,
+      ),
     ),
   ).toMatchObject([
     {
@@ -307,7 +323,7 @@ test('a cap on the steps read in full is not applied to a replay', () => {
 
 test('a hollow walk that alone is over the cap on the steps read in full is not loadable', () => {
   const pieces = [piece('A#1#c', 6), piece('B#1#c', 6)]
-  const hollow = [{ name: 'B#1#c', bp: 5 }]
+  const hollow = [{ name: 'B#1#c', bp: 5, fragmentBp: 5 }]
   const statusesOf = (inFullSteps: number) => {
     const choice = choiceOf('auto', 1000, undefined, inFullSteps)
     choice.choose(pieces)
@@ -329,7 +345,11 @@ const adviceAfter = (overflow: Overflow, inFullSteps?: number) => {
   first.overflowed(overflow)
   const next = choiceOf(['A'], 1000, tries, inFullSteps)
   next.choose([piece('A#1#c', 12)])
-  return next.result([{ name: 'A#1#c', bp: 5 }], ['A#1#c'], region).advice
+  return next.result(
+    [{ name: 'A#1#c', bp: 5, fragmentBp: 5 }],
+    ['A#1#c'],
+    region,
+  ).advice
 }
 
 test('the nodes and node limit of a try over its node limit narrow the advice for a walk it then misses', () => {

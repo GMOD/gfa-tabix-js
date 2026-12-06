@@ -190,7 +190,8 @@ The result of a cut, a graph read or a runs read has `abridged`, an
 | `replay`     | What `unabridged: { sameAs }` reads: `read`, the walks the read took, and `windowOnly`, those it took at the region's tiles and left at the tiles it fetched to attach |
 
 Each entry of `walks` has the walk's `name`, its `haplotype`, the `bp` of it
-that are hollow, and a `status`:
+that are hollow, `fragmentBp`, those of them on the walk's fragments, and a
+`status`:
 
 | `status`     | Meaning                                                                         |
 | ------------ | ------------------------------------------------------------------------------- |
@@ -213,6 +214,9 @@ missedWalks(cut.abridged) // the walks of HG002 that stayed hollow
 
 - A walk asked for has `requestedAs`: the name as the list gave it, or the
   walk's haplotype under `"all"`
+- The hollow bp beyond `fragmentBp` lie only on the walk's departures. A drawing
+  of the fragments alone, such as a tube map, cannot place them, and counts the
+  walks with `fragmentBp` above 0. A runs read has every hollow bp on its runs
 - A `'tooLarge'` walk has `advice` of its own, asked for or not: how wide a
   region would read that walk alone, and whether a narrower region helps
 - `hollowWalks(abridged)` is the entries with hollow bp, and

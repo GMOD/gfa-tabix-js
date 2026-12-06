@@ -957,12 +957,14 @@ export class InFullChoice {
       name: string,
       bp: number,
       status: WalkStatus,
+      fragmentBp = 0,
     ): AbridgedWalk => {
       const requestedAs = this.requestedAs(name)
       return {
         name,
         haplotype: panSNHaplotypeOrSample(name),
         bp,
+        fragmentBp,
         status,
         ...(requestedAs === undefined ? {} : { requestedAs }),
         ...(status === 'failed' ? { error: this.tries.unread.get(name) } : {}),
@@ -984,7 +986,9 @@ export class InFullChoice {
     })
     return {
       walks: [
-        ...hollow.map(walk => walkOf(walk.name, walk.bp, statusOf(walk.name))),
+        ...hollow.map(walk =>
+          walkOf(walk.name, walk.bp, statusOf(walk.name), walk.fragmentBp),
+        ),
         ...[...this.walks.values()]
           .filter(walk => this.readWhole(walk) && !hollowNames.has(walk.name))
           .map(walk => walkOf(walk.name, 0, 'full')),

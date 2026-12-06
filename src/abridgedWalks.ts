@@ -28,9 +28,13 @@ export interface UnabridgedSameAs {
 }
 
 // A walk's bp a read left hollow
+// A walk with a stretch a read holds as placeholders: `bp` of them, of which
+// `fragmentBp` lie on the walk's fragments and the rest only on its
+// departures
 export interface HollowStretch {
   name: string
   bp: number
+  fragmentBp: number
 }
 
 /**
@@ -53,7 +57,9 @@ export interface FitAdvice {
 
 /**
  * An abridged walk of a read: `bp` of it are hollow, 0 where it was read in
- * full; `requestedAs` is the name in `unabridged` that asked for it, or its
+ * full, and `fragmentBp` of those lie on its fragments, the rest only on its
+ * departures, which a drawing of the fragments alone cannot place;
+ * `requestedAs` is the name in `unabridged` that asked for it, or its
  * haplotype under "all"; `error` is why a 'failed' walk could not be read;
  * and `advice` is for a 'tooLarge' walk read alone, asked for or not.
  */
@@ -61,6 +67,7 @@ export interface AbridgedWalk {
   name: string
   haplotype: string
   bp: number
+  fragmentBp: number
   status: WalkStatus
   requestedAs?: string
   error?: unknown
@@ -169,20 +176,28 @@ export function displacedSince(
 
 export function abridgedWalks({ nodes, walks, departures }: GraphTables) {
   const byName = new Map<string, Set<number>>()
-  const add = (name: string, steps: Int32Array) => {
-    const held = byName.get(name) ?? new Set<number>()
+  const onWalks = new Map<string, Set<number>>()
+  const add = (
+    into: Map<string, Set<number>>,
+    name: string,
+    steps: Int32Array,
+  ) => {
+    const held = into.get(name) ?? new Set<number>()
     for (const i of steps) {
       if (nodes.placeholders?.[i] === 1) {
         held.add(i)
       }
     }
-    byName.set(name, held)
+    into.set(name, held)
   }
   walks.names.forEach((name, p) => {
-    add(name, walks.steps.subarray(walks.offsets[p], walks.offsets[p + 1]))
+    const steps = walks.steps.subarray(walks.offsets[p], walks.offsets[p + 1])
+    add(byName, name, steps)
+    add(onWalks, name, steps)
   })
   departures.names.forEach((name, k) => {
     add(
+      byName,
       name,
       departures.steps.subarray(
         departures.offsets[k],
@@ -190,14 +205,18 @@ export function abridgedWalks({ nodes, walks, departures }: GraphTables) {
       ),
     )
   })
-  const found: HollowStretch[] = []
-  for (const [name, held] of byName) {
+  const bpOf = (held: Set<number> | undefined) => {
     let bp = 0
-    for (const i of held) {
+    for (const i of held ?? []) {
       bp += nodes.lengths[i]!
     }
+    return bp
+  }
+  const found: HollowStretch[] = []
+  for (const [name, held] of byName) {
+    const bp = bpOf(held)
     if (bp > 0) {
-      found.push({ name, bp })
+      found.push({ name, bp, fragmentBp: bpOf(onWalks.get(name)) })
     }
   }
   return found
@@ -217,6 +236,7 @@ export function abridgedRuns({ walks, stretches }: WalkRuns) {
   return Array.from(byName, ([name, bp]): HollowStretch => ({
     name,
     bp,
+    fragmentBp: bp,
   })).filter(walk => walk.bp > 0)
 }
 
