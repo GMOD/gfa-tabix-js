@@ -1,3 +1,28 @@
+## [12.1.0](https://github.com/GMOD/gfa-tabix-js/compare/v12.0.1...v12.1.0) (2026-12-06)
+
+### Features
+
+- A node limit that lowers only the walks read in full ([50cf630](https://github.com/GMOD/gfa-tabix-js/commit/50cf630881b0a0be40f66c8be018ecc09c337a11))
+
+  - `unabridgedNodeLimit` is the most nodes and placeholders a cut that reads
+    walks in full may keep. The cut reads fewer walks in full to keep to it,
+    down to none
+  - A cut that reads no walk in full is never refused for it, so a host that
+    draws a cut too large to show in full folded still gets the cut. Pass it in
+    place of `tableNodeLimit`, which refuses that cut with a
+    `RegionTooLargeError`
+- A sentence for the names unabridged matched to no walk ([5126aa2](https://github.com/GMOD/gfa-tabix-js/commit/5126aa2f76fa2c992c910ddc381b2e1bae4d3ff9))
+
+  - `unmatchedText(abridged, medium, region)` in `@gmod/gfa-tabix/text` says
+    which names in `abridged.unmatched` match no haplotype of the read, such as
+    a misspelt sample, and how to name one by sample, haplotype or sequence.
+    `abridged.unmatched` lists the names `unabridged` asked for that match no
+    walk of the read
+  - The app form reads `No haplotype here matches Nope. Name a sample, such
+    as …`, and the print form `No haplotype over c:1-30 matches "Nope" in
+    unabridged: name each by …`. Its examples come from a walk of the read
+  - It is undefined where every name matched
+
 ## [12.0.1](https://github.com/GMOD/gfa-tabix-js/compare/v12.0.0...v12.0.1) (2026-12-06)
 
 ### Bug Fixes
