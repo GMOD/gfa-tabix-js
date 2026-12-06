@@ -1,3 +1,95 @@
+## [12.0.0](https://github.com/GMOD/gfa-tabix-js/compare/v11.0.0...v12.0.0) (2026-12-06)
+
+### Documentation
+
+- Plainer abridged-walk docs and release notes ([d4c80a3](https://github.com/GMOD/gfa-tabix-js/commit/d4c80a379f00a437c669bacceab2869cc717682c))
+
+  - reads.md defines abridged, hollow, placeholder and missed before it uses
+    them, and separates the values of `unabridged` from the rules a cut
+    chooses by
+  - The README has a Large regions section with an `unabridged` example
+  - The 11.0.0 and 10.3.0 sections of CHANGELOG.md are rewritten as short
+    bullets under Breaking changes, Added and Changed
+  - git-cliff writes a commit's body under its subject, and CLAUDE.md asks
+    for a short subject with the details as body bullets
+- Link the changelog to docs by URL, for the GitHub release page ([a3b9b1a](https://github.com/GMOD/gfa-tabix-js/commit/a3b9b1a60479d62a7c2da6d85cee767ecee8aecb))
+- Changelog entries of 10.2.0 to 6.0.0 as a lead line and sub-bullets ([5808062](https://github.com/GMOD/gfa-tabix-js/commit/58080623623bc6eb1dc5775cf10875dd9e483ace))
+
+  - 56 entries that ran several sentences on one line are now a short lead
+    sentence with its facts as sub-bullets
+  - The entries that only named a version are removed
+
+### Features
+
+- **BREAKING** Unabridged values, one status per abridged walk, no missed errors ([3b5a0cf](https://github.com/GMOD/gfa-tabix-js/commit/3b5a0cf247495ffe5500ed427739dc069a737228))
+
+  The option `unabridged`:
+
+  - `true` is now `'all'` and `false` is `'none'`. `null` is out of the type;
+    leaving the option out and an empty list still mean `'auto'`
+  - `{ only: names }` is new: it reads the named walks and no others. A list
+    still reads its names first and then as many others as fit
+  - Counts and runs take `{ sameAs: cut.abridged }` in place of the `inFull`
+    option, to read the walks that cut read. It throws a `TypeError` where the
+    sequence, region, `context`, `contained` or `attachBp` is not the cut's
+  - `readUnabridged` returns `'all'` for `true` and `'none'` for `false`, and
+    accepts `all` and `none`. The option itself reads a boolean or `null` the
+    same way at run time, for a value passed from R or JSON, and throws a
+    `TypeError` for any other value that is not in its type
+
+  New options:
+
+  - `unabridgedStepBudget` is the most steps the walks read in full may add,
+    apart from `stepBudget`, for a host with a limit on what it draws
+  - `tableNodeLimit` is the most nodes and placeholders a cut keeps together.
+    `nodeLimit` and `placeholderLimit` still count each alone
+  - `getCutForRange` takes `haplotypes` as the other reads do. `keep` still
+    works, and wins where both are given
+
+  The result `abridged`:
+
+  - `walks` has one entry for each abridged walk, with a `status`: `'full'`,
+    `'loadable'`, `'tooLarge'` or `'failed'`. It replaces `loadable` and
+    `reason`, and the lists `hollow`, `inFull`, `unread` and `missed.names`
+  - `hollowWalks(abridged)` gives the walks left hollow, and
+    `missedWalks(abridged)` those of them that `unabridged` asked for. A walk
+    asked for has `requestedAs`
+  - `missed.fitsBp` and `missed.zoomHelps` are now `advice.fitsBp` and
+    `advice.zoomHelps`, set where a walk asked for is too large. Each
+    `'tooLarge'` walk also has `advice` of its own, asked for or not, and the
+    advice keeps to a node limit that a try of the read was over
+  - `requested` is what `unabridged` asked for, `'all'` or the names, in place
+    of `missed.all`. `unmatched` lists the names that match no walk of the
+    read, such as a misspelt sample
+  - The count `hollowHaplotypes` is removed; use
+    `hollowByHaplotype(abridged).length`. The function of that name was
+    `hollowHaplotypes`, and its rows now have `status` and `walks`
+  - `region` has the sequence, range and options of the read, and `replay` the
+    walks it read, which `sameAs` takes
+  - `abridgedWalks(tables)` returns `HollowStretch[]`; `AbridgedWalk` is now an
+    entry of `abridged.walks`
+
+  Errors and text:
+
+  - `onMissed` and `UnabridgedMissedError` are removed. A read returns whether
+    or not the walks asked for were read in full; check
+    `missedWalks(abridged)`, and `missedErrorText(abridged)` gives the sentence
+    the error had. `CUT_PRESETS` no longer set `onMissed`
+  - The text functions, `bpReadout` and `WalkApp` move to
+    `@gmod/gfa-tabix/text`. `hollowKeyText`, `hollowHoverText` and
+    `hollowDetailsTitleText` take a status, and `askedForText` takes
+    `'tooLarge'` or `'failed'`
+  - New text: `tooLargeAdviceText` for one walk's advice, `regionTooLargeText`
+    for a `RegionTooLargeError` worded by app, `ALL_ASKED_TEXT` and
+    `REMOVE_ALL_ASKED_TEXT` for the entry of `'all'` in a list of walks asked
+    for, and a `'print'` form of `hollowHoverText`
+
+  Speed and docs:
+
+  - A cut that reads walks in full places their nodes about a tenth faster
+  - Each page of `docs/` opens with what it covers, defines its terms in a
+    table, and has one fact to a bullet
+
 ## [11.0.0](https://github.com/GMOD/gfa-tabix-js/compare/v10.3.0...v11.0.0) (2026-12-05)
 
 A walk file stores the longest stretches of some haplotypes apart from the rest,
