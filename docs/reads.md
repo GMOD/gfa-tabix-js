@@ -262,8 +262,12 @@ missedWalks(cut.abridged) // the walks of HG002 that stayed hollow
   refused, the advice counts where on the reference that cut kept their steps,
   so a region that wide reads them. Otherwise it estimates from the steps their
   pieces state
-- Where a try of the read was over `nodeLimit`, the advice also keeps to that
-  limit, from the nodes that try kept for each step
+- Where the read has a node limit, `nodeLimit` or `unabridgedNodeLimit`, the
+  advice and `'loadable'` also keep to it, from the most nodes the read or a try
+  of it kept for each step. That share is one for every walk, so a walk whose
+  steps keep more nodes than the read's average can still be called
+  `'loadable'`, and one whose steps keep fewer can be called `'tooLarge'` after
+  a try with a denser walk
 - `advice.zoomHelps` is false where the region already fits, or where the region
   that would fit is narrower than `MIN_REGION_BP`, 1 kb. There the advice is to
   show fewer haplotypes. `abridged.advice` counts the `'tooLarge'` walks asked

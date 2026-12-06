@@ -2103,6 +2103,11 @@ export class WalkFile {
     }
     addLinks(cut.links)
     addLinks(piecesJoined(pieceEnds))
+    choice.keptNodes(nodes, nodeLimit)
+    choice.keptNodes(
+      cut.kept.size,
+      Math.min(tableNodeLimit, unabridgedNodeLimit),
+    )
     const { kept, fragments, departures } = cut
     const abridged = choice.result(
       hollowWalks(fragments, departures, graph.nodes),

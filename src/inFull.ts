@@ -201,8 +201,8 @@ export class InFullTries {
   fill = Infinity
   named = Infinity
   kept = 1
-  // the most of its node limit a try over that limit used for each step it
-  // was likely to keep
+  // the most of its node limit a try of the read, or the read itself, used
+  // for each step it was likely to keep
   nodeShare = 0
   // where a try too large kept each step of the walks it read in full, and
   // of those it left hollow
@@ -526,7 +526,7 @@ export class InFullChoice {
   }
 
   // whether reading `pieces` in full keeps to the cap on steps read in full
-  // and, as far as a try over its node limit measured, to that limit
+  // and, as far as the read measured, to its node limits
   private withinOwn(pieces: InFullPiece[], need: Use, drawn: Span) {
     return (
       this.likelyOf(pieces, drawn) <= this.inFullCap &&
@@ -680,6 +680,24 @@ export class InFullChoice {
   }
 
   /**
+   * The read kept `nodes` against `nodeLimit`: the share of that limit each
+   * step it was likely to keep took, so the walks it calls loadable keep to
+   * the limit as the walks it read did
+   */
+  keptNodes(nodes: number, nodeLimit: number) {
+    if (Number.isFinite(nodeLimit)) {
+      const likely =
+        this.baseLikely(this.drawn) + this.namedLikely + this.filled.likely
+      if (likely > 0) {
+        this.tries.nodeShare = Math.max(
+          this.tries.nodeShare,
+          nodes / nodeLimit / likely,
+        )
+      }
+    }
+  }
+
+  /**
    * Sets what the next try reads after this one proved too large once it had
    * read the walks chosen. The fill yields first: `fill` drops to the room
    * left beside the walks asked for, the lesser of what the steps the walks
@@ -712,11 +730,8 @@ export class InFullChoice {
     const base = this.baseLikely(this.drawn)
     const named = this.namedLikely
     const total = named + this.filled.likely
-    if (nodes !== undefined && nodeLimit !== undefined && base + total > 0) {
-      this.tries.nodeShare = Math.max(
-        this.tries.nodeShare,
-        nodes / nodeLimit / (base + total),
-      )
+    if (nodes !== undefined && nodeLimit !== undefined) {
+      this.keptNodes(nodes, nodeLimit)
     }
     const measured =
       kept !== undefined &&

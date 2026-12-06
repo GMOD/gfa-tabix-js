@@ -1572,3 +1572,49 @@ test('a cut whose walks left hollow are surely over unabridgedNodeLimit reads no
   expect(cut.kept).toEqual(none.cut.kept)
   overflows.mockRestore()
 })
+
+test('auto calls no walk loadable that unabridgedNodeLimit refuses where the walk is named', async () => {
+  const statusesAt = async (unabridgedNodeLimit: number) => {
+    const auto = await hollowOf({ unabridged: 'auto', unabridgedNodeLimit })
+    return Promise.all(
+      hollowWalks(auto).map(async walk => {
+        const named = await hollowOf({
+          unabridged: { only: [walk.haplotype] },
+          unabridgedNodeLimit,
+        })
+        return [walk.status, missedWalks(named).length === 0]
+      }),
+    )
+  }
+  const over = await statusesAt(5)
+  expect(over.length).toBeGreaterThan(0)
+  expect(over).toEqual(over.map(() => ['tooLarge', false]))
+})
+
+test("a walk's own advice is never narrower than the advice for the walks missed together", async () => {
+  let compared = 0
+  for (const [name, limits] of [
+    ['ownends.R', [5]],
+    ['dense.R', [5, 12, 40]],
+  ] as const) {
+    for (const unabridgedNodeLimit of limits) {
+      const { cut } = await cutOf(
+        name,
+        'R#0#c',
+        { start: 0, end: 30 },
+        { context: 0, unabridged: 'all', unabridgedNodeLimit },
+      )
+      const together = cut.abridged.advice
+      expect(together).toBeDefined()
+      for (const walk of missedWalks(cut.abridged).filter(
+        missed => missed.status === 'tooLarge',
+      )) {
+        compared += 1
+        expect(walk.advice?.fitsBp ?? 0).toBeGreaterThanOrEqual(
+          together?.fitsBp ?? Infinity,
+        )
+      }
+    }
+  }
+  expect(compared).toBeGreaterThan(0)
+})
