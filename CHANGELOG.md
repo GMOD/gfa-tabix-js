@@ -4,7 +4,7 @@ A walk file stores the longest stretches of some haplotypes apart from the rest,
 as abridged walks. This release changes how a read chooses which abridged walks
 to read in full. A walk it does not read in full is hollow: the result has its
 length and none of its nodes, and a viewer draws it as length only.
-[Abridged walks](docs/reads.md#abridged-walks) has the details.
+[Abridged walks](https://github.com/GMOD/gfa-tabix-js/blob/main/docs/reads.md#abridged-walks) has the details.
 
 ### Breaking changes
 
@@ -18,7 +18,7 @@ length and none of its nodes, and a viewer draws it as length only.
 - The result's `unabridged` boolean is removed. `abridged.hollow` lists the
   hollow walks, and is empty where every walk was read in full
 - `abridgedText` is removed. `hollowHoverText` and the other functions under
-  [Words for hollow walks](docs/reads.md#words-for-hollow-walks) replace it
+  [Words for hollow walks](https://github.com/GMOD/gfa-tabix-js/blob/main/docs/reads.md#words-for-hollow-walks) replace it
 
 ### The values of `unabridged`
 
@@ -81,7 +81,7 @@ Commits: [b11b0aa](https://github.com/GMOD/gfa-tabix-js/commit/b11b0aa01d965843d
     `cacheBudget` bound the cache, and `clearCache()` empties it
   - Reads running at once share a unit's request, and the request stops once
     every read waiting on it has aborted
-  - [docs/caching.md](docs/caching.md) has the measurements behind the defaults
+  - [docs/caching.md](https://github.com/GMOD/gfa-tabix-js/blob/main/docs/caching.md) has the measurements behind the defaults
 - **The `unabridged` option,** which chooses the abridged walks to read in full: `true`, `false`, a list of PanSN prefixes, or `"auto"`.
   ([3ab9f3e](https://github.com/GMOD/gfa-tabix-js/commit/3ab9f3e87269ae7d931d82c09e9e423d74e5f5e2),
   [68b4130](https://github.com/GMOD/gfa-tabix-js/commit/68b4130d7cc9e4caf2cb11039ecec38154c19b23))
