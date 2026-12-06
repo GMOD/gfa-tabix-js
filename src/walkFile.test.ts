@@ -325,6 +325,7 @@ const entryPoints: [string, (walks: WalkFile) => Promise<unknown>][] = [
   ['sequenceFor', walks => walks.getSequenceName('GRCh38', 'chr1')],
   ['units', walks => walks.getUnits('GRCh38#0#chr1')],
   ['sequenceLength', walks => walks.getSequenceLength('GRCh38#0#chr1')],
+  ['sequenceLengths', walks => walks.getSequenceLengths()],
   [
     'bytesFor',
     walks => walks.getBytesForRange('GRCh38#0#chr1', region.start, region.end),
@@ -358,6 +359,135 @@ test.each(entryPoints)(
     await expect(run(await edited(d => d))).resolves.toBeDefined()
   },
 )
+
+// ownends.R with its directory changed by `edit`, and every read of its data
+async function ownends(edit = (directory: string) => directory) {
+  const path = `${DATA}ownends.R.walks.gz`
+  const data = new LocalFile(path)
+  const directory = await new LocalFile(`${path}.idx`).readFile('utf8')
+  return {
+    walks: new HollowWalkFile({
+      walksFilehandle: data,
+      idxFilehandle: new BlobFile(new Blob([edit(directory)])),
+    }),
+    reads: readsOf(data),
+  }
+}
+
+const withLengths = (c: number, d: number) => (directory: string) =>
+  directory.replace(
+    /^R#0#([cd])\t.*$/gm,
+    (line, seq: string) =>
+      `${line}\n#length\tR#0#${seq}\t${seq === 'c' ? c : d}`,
+  )
+
+test('getSequenceLengths reads the tables near each other in one request, and getUnits then reads none', async () => {
+  const { walks, reads } = await ownends()
+  expect(await walks.getSequenceLengths()).toEqual(
+    new Map([
+      ['R#0#c', 36],
+      ['R#0#d', 100],
+    ]),
+  )
+  expect(reads.map(r => r.position)).toEqual([0, 4373])
+  expect(await walks.getSequenceLength('R#0#d')).toBe(100)
+  expect(await walks.getUnits('R#0#c')).not.toHaveLength(0)
+  expect(reads).toHaveLength(2)
+})
+
+test('a table read again after the read it shared failed reads only its own bytes', async () => {
+  const path = `${DATA}ownends.R.walks.gz`
+  const data = new LocalFile(path)
+  const read = data.read.bind(data)
+  let tableReads = 0
+  data.read = (length, position, opts) => {
+    tableReads += position === 4373 ? 1 : 0
+    return tableReads === 1 && position === 4373
+      ? Promise.reject(new Error('dropped'))
+      : read(length, position, opts)
+  }
+  const reads = readsOf(data)
+  const walks = new HollowWalkFile({
+    walksFilehandle: data,
+    idxFilehandle: new LocalFile(`${path}.idx`),
+  })
+  await expect(walks.getSequenceLengths()).rejects.toThrow('dropped')
+  expect(await walks.getSequenceLengths()).toEqual(
+    new Map([
+      ['R#0#c', 36],
+      ['R#0#d', 100],
+    ]),
+  )
+  expect(reads.map(r => [r.position, r.length])).toEqual([
+    [0, 170],
+    [4373, 796],
+    [4373, 403],
+    [5057, 112],
+  ])
+})
+
+test("a directory's #length lines give the lengths with no table read", async () => {
+  const { walks, reads } = await ownends(withLengths(36, 100))
+  expect([...(await walks.getSequenceLengths()).values()]).toEqual([36, 100])
+  expect(await walks.getSequenceLength('R#0#c')).toBe(36)
+  expect(reads.map(r => r.position)).toEqual([0])
+})
+
+test('a file gfa-to-tabix wrote with #length lines gives its lengths with no table read, as its table states them', async () => {
+  const path = `${DATA}lengths.GRCh38.walks.gz`
+  const data = new LocalFile(path)
+  const walks = new HollowWalkFile({
+    walksFilehandle: data,
+    idxFilehandle: new LocalFile(`${path}.idx`),
+  })
+  const reads = readsOf(data)
+  expect(await walks.getSequenceLengths()).toEqual(
+    new Map([['GRCh38#0#chr', 30]]),
+  )
+  expect(reads.map(r => r.position)).toEqual([0])
+  expect(await walks.getUnits('GRCh38#0#chr')).not.toHaveLength(0)
+})
+
+test("gfa-to-tabix's planted file whose #length its table contradicts is refused once the table is read", async () => {
+  const path = `${DATA}planted/length-disagrees.walks.gz`
+  const walks = new HollowWalkFile({ walksPath: path })
+  expect(await walks.getSequenceLength('GRCh38#0#chr')).toBe(31)
+  await expect(walks.getUnits('GRCh38#0#chr')).rejects.toThrow(
+    "The walk file's directory does not match its data: the directory states GRCh38#0#chr is 31 bp, its table 30 bp",
+  )
+})
+
+test('a #length line the table contradicts is refused once the table is read', async () => {
+  const { walks } = await ownends(withLengths(36, 99))
+  expect(await walks.getSequenceLength('R#0#d')).toBe(99)
+  await expect(walks.getUnits('R#0#d')).rejects.toThrow(
+    "The walk file's directory does not match its data: the directory states R#0#d is 99 bp, its table 100 bp",
+  )
+})
+
+test.each([
+  '#length\tR#0#c',
+  '#length\tR#0#c\t',
+  '#length\tR#0#c\t-5',
+  '#length\tR#0#c\t1e3',
+  '#length\tR#0#c\t36\t36',
+  '#length\t\t36',
+])('the #length line %j is refused', async line => {
+  await expect(
+    (await ownends(d => `${d}${line}\n`)).walks.getSequenceLengths(),
+  ).rejects.toThrow(
+    `A walk file directory #length line holds other than a sequence and its length in decimal: ${line}`,
+  )
+})
+
+test('a #length line for a sequence the directory does not list gives no length', async () => {
+  const { walks } = await ownends(d => `${d}#length\tR#0#e\t5\n`)
+  expect(await walks.getSequenceLength('R#0#e')).toBe(0)
+  expect([...(await walks.getSequenceLengths()).keys()]).toEqual([
+    'R#0#c',
+    'R#0#d',
+  ])
+})
 
 test('a cut keeps the reference and the haplotypes asked for', async () => {
   const names = walkNames(

@@ -306,8 +306,16 @@ The GFA tabix file holds the graph's segments and links with no walks.
 | `getHeader()`                     | The reference sample, every haplotype with rows, and the tile size    |
 | `getReferenceSequences()`         | The sequences a range can be on, in full PanSN: `GRCh38#0#chr6`       |
 | `getSequenceName(sample, contig)` | The file's name for a contig on a sample, undefined where it has none |
-| `getSequenceLength(refName)`      | Where the sequence's reference ends, 0 for a sequence the file lacks  |
+| `getSequenceLength(refName)`      | The sequence's length, 0 for a sequence the file lacks                |
+| `getSequenceLengths()`            | Every sequence's length, by name, in few requests                     |
 | `getUnits(refName)`               | The sequence's unit table, empty for a sequence the file lacks        |
+
+A list of contigs with lengths should call `getSequenceLengths()` once. A
+sequence's length is in the walk file's directory when gfa-to-tabix wrote
+`#length` lines there. For a file without them, it is in the sequence's unit
+table, and calling `getSequenceLength` for each sequence costs one range request
+per table. `getSequenceLengths()` reads the tables together, so on the HPRC
+GRCh38 file all 195 lengths take 25 requests in place of 196.
 
 ## Going further
 

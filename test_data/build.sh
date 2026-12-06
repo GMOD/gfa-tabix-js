@@ -63,6 +63,7 @@ build countsabridged counts.R.gfa --refs R --tile 20 --abridge-steps 4
 build twocontigs twocontigs.R.gfa --refs R --tile 20
 build contained contained.R.gfa --refs R --tile 40 --abridge-bytes 1
 build dip dip.HG002.gfa --refs HG002 --tile 20
+build lengths lengths.GRCh38.gfa --refs GRCh38 --tile 10
 for twin in twinmidlineA twinmidlineB twinotherseqA twinotherseqB twinown690 twinown700 pickwrong twopieces twopiecesonetile; do
   build "$twin" "$twin.R.gfa" --refs R --tile 12 --stay 0 --abridge-bytes 1
 done
@@ -95,8 +96,9 @@ addition unit-kind $'#unit\tR#0#c\t0\t36\ttable\t.\n' $'#unit\tR#0#c\t0\t36\tfut
 addition header-line $'#reference\tR\n' $'#reference\tR\n#future\tx\n'
 # planted/: files that checkout's broken.sh breaks by hand, as they are: three
 # with a step on a node the reference passes once filed away from its pass,
-# and entry-dropped, whose table leaves out a unit's entry
-for planted in other-sequence-as-interior other-tile-as-interior other-sequence-as-interior-revisited entry-dropped; do
+# entry-dropped, whose table leaves out a unit's entry, and length-disagrees,
+# whose directory states a length its table does not
+for planted in other-sequence-as-interior other-tile-as-interior other-sequence-as-interior-revisited entry-dropped length-disagrees; do
   cp "$BROKEN/$planted.walks.gz" "$BROKEN/$planted.walks.gz.idx" planted/
 done
 cp "$BROKEN/far.gfa" "$BROKEN/shared.gfa" planted/

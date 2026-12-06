@@ -919,17 +919,29 @@ export class WalkFile {
     return raceAbort(this.container.units(refName), opts.signal)
   }
 
-  // Where the reference's last node on `refName`, the file's name for it,
-  // ends, from the extents of its tiles; 0 for a sequence the file lacks
+  // The length of `refName`, the file's name for it, as the directory or
+  // the sequence's table states it; 0 for a sequence the file lacks
   async getSequenceLength(
     refName: string,
     opts: { signal?: AbortSignal } = {},
   ) {
-    const units = await this.getUnits(refName, opts)
-    return units.reduce(
-      (end, u) => (u.kind === 'tile' ? Math.max(end, u.end) : end),
-      0,
+    const [length = 0] = await raceAbort(
+      this.container.lengths([refName]),
+      opts.signal,
     )
+    return length
+  }
+
+  /**
+   * Each reference sequence's length, by the file's name for it, in the
+   * directory's order. A directory with `#length` lines states them; for
+   * one without, the tables are read together, those near each other by
+   * one range request
+   */
+  async getSequenceLengths(opts: { signal?: AbortSignal } = {}) {
+    const names = await this.getReferenceSequences(opts)
+    const lengths = await raceAbort(this.container.lengths(names), opts.signal)
+    return new Map(names.map((name, k) => [name, lengths[k] ?? 0]))
   }
 
   // The file's name for `refName` and the reference sample it was read on
