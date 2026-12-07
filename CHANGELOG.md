@@ -1,3 +1,26 @@
+## [13.2.3](https://github.com/GMOD/gfa-tabix-js/compare/v13.2.2...v13.2.3) (2026-12-07)
+
+### Bug Fixes
+
+- A departure running past a window edge states no change, and its haplotype has no call under it ([fb40185](https://github.com/GMOD/gfa-tabix-js/commit/fb401859b2e1c0485535a6bc36ff73dc9933aa8d))
+
+  - structuralForms named any piece touching the window by its two sides, so a
+    departure that leaves R before the window and rejoins after it with none of
+    the haplotype's own bp was a deletion, though what the haplotype runs past
+    the edge, unread, can undo it. On the HPRC GRCh38 file the 29 kb AMY1A
+    window, chr1:103,645,519-103,674,554, called 195 of 276 haplotypes a
+    94.2 kb deletion; the raw vg-deconstruct VCF has 52 of them about 94 kb
+    shorter, and 132 at GRCh38's length or longer, their AMY1 copies walked
+    again at 103,732,624, past the window's end
+  - A joined piece running past either window edge now makes no mark, and the
+    R under it is no call for that haplotype: a site there states `.` for it,
+    and a haplotype whose walks in the window lie wholly under such a piece is
+    unplaced. At AMY1A the 195 are unplaced and the 80 haplotypes placed are
+    all GRCh38's structure; the 150 kb window, which holds both ends, still
+    calls exactly the VCF's 52 deletions
+  - formContradictions states the same rule: such a piece is no change of the
+    member's, and the R under it no call
+
 ## [13.2.2](https://github.com/GMOD/gfa-tabix-js/compare/v13.2.1...v13.2.2) (2026-12-06)
 
 ### Bug Fixes
