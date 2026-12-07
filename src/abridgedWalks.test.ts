@@ -1550,7 +1550,7 @@ test("fragmentBp is the hollow bp on a walk's fragments, 0 for a walk hollow onl
   }
 })
 
-test('a cut whose walks left hollow are surely over unabridgedNodeLimit reads none in full on its first try', async () => {
+test('a cut whose nodes with no walk in full are surely over unabridgedNodeLimit, before the marks of its hollow walks, reads none in full on its first try', async () => {
   const overflows = vi.spyOn(InFullChoice.prototype, 'overflowed')
   const window = { start: 0, end: 20 }
   const none = await cutOf('abridged.R', 'R#0#chr', window, {
@@ -1561,7 +1561,7 @@ test('a cut whose walks left hollow are surely over unabridgedNodeLimit reads no
   const { cut } = await cutOf('abridged.R', 'R#0#chr', window, {
     context: 0,
     unabridged: 'auto',
-    unabridgedNodeLimit: Math.floor(none.cut.kept.size * 0.7),
+    unabridgedNodeLimit: [...none.cut.kept].filter(id => id >= 0).length - 1,
   })
   expect(overflows).not.toHaveBeenCalled()
   expect(fullOf(cut.abridged)).toEqual([])
@@ -1569,7 +1569,33 @@ test('a cut whose walks left hollow are surely over unabridgedNodeLimit reads no
   overflows.mockRestore()
 })
 
-test('auto calls no walk loadable that unabridgedNodeLimit refuses where the walk is named', async () => {
+// sortsfirst.R over 0-100 keeps 6 nodes and placeholders with no walk in
+// full, 2 of them the marks of its two hollow walks, and 5 with both in full
+test('a cut over unabridgedNodeLimit only by the marks of its hollow walks reads them in full where they fit, and calls none too large', async () => {
+  const sortsFirst = async (opts: WalkCutOptions) =>
+    (
+      await cutOf(
+        'sortsfirst.R',
+        'R#0#c',
+        { start: 0, end: 100 },
+        {
+          context: 0,
+          ...opts,
+        },
+      )
+    ).cut
+  const none = await sortsFirst({ unabridged: 'none' })
+  const all = await sortsFirst({ unabridged: 'all' })
+  expect([none.kept.size, all.kept.size]).toEqual([6, 5])
+  const { abridged, kept } = await sortsFirst({
+    unabridged: 'auto',
+    unabridgedNodeLimit: all.kept.size,
+  })
+  expect(kept.size).toBe(all.kept.size)
+  expect(abridged.walks.map(walk => walk.status)).toEqual(['full', 'full'])
+})
+
+test('auto calls no walk loadable that unabridgedNodeLimit refuses where the walk is named, where the nodes of the cut with no walk in full are over it', async () => {
   const statusesAt = async (unabridgedNodeLimit: number) => {
     const auto = await hollowOf({ unabridged: 'auto', unabridgedNodeLimit })
     return Promise.all(
@@ -1582,7 +1608,13 @@ test('auto calls no walk loadable that unabridgedNodeLimit refuses where the wal
       }),
     )
   }
-  const over = await statusesAt(5)
+  const none = await cutOf('ownends.R', 'R#0#c', OWN_ENDS, {
+    context: 0,
+    unabridged: 'none',
+  })
+  const over = await statusesAt(
+    [...none.cut.kept].filter(id => id >= 0).length - 1,
+  )
   expect(over.length).toBeGreaterThan(0)
   expect(over).toEqual(over.map(() => ['tooLarge', false]))
 })

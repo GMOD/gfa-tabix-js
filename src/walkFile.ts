@@ -1619,7 +1619,7 @@ export class WalkFile {
           nodes: held.size,
           held: held.size + placeholders,
         }
-        tries.noneFit = held.size + placeholders > unabridgedNodeLimit
+        tries.noneFit = held.size + heldPlaceholders.size > unabridgedNodeLimit
       }
       const reading = choice.choose(
         built.map(item => inFullPiece(item, attaching)),

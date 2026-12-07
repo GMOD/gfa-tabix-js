@@ -138,10 +138,11 @@ missedWalks(cut.abridged) // the walks of HG002 that did not fit
   none, and a read that reads none is never refused for it. A host that draws a
   read too large to show in full folded passes it in place of `tableNodeLimit`,
   so the read still returns
-- Before a read chooses, it counts the nodes and placeholders a read with no
-  walk in full surely keeps. Where that count is over `unabridgedNodeLimit`, it
-  reads none in full on its first try, since reading fewer in full cannot bring
-  it under
+- Before a read chooses, it counts the nodes and placeholders a read keeps
+  whichever walks it reads in full: those of the read with no walk in full, less
+  the placeholders of its hollow walks. Where that count is over
+  `unabridgedNodeLimit`, it reads none in full on its first try, since no choice
+  of walks can bring it under
 - Reading a walk in full can lower the count, where its placeholders outnumber
   the nodes its steps add. In a region of many hollow walks, as at KIV-2, a read
   under `unabridgedNodeLimit` that reads fewer in full can keep more nodes and
@@ -254,7 +255,10 @@ missedWalks(cut.abridged) // the walks of HG002 that stayed hollow
     no fewer nodes alone than beside others
   - A try kept more steps of it in full, with the steps of the walks left
     hollow, than `stepBudget`
-  - The read with no walk in full is already over `unabridgedNodeLimit`
+  - The nodes and placeholders the read keeps whichever walks it reads in full
+    are already over `unabridgedNodeLimit`. The read with no walk in full can be
+    over it by the placeholders of its hollow walks alone, and a walk is not
+    `'tooLarge'` for those
   - It was asked for and stayed hollow, and the read took no other walk in full
 - `'loadable'` and `'crowded'` are what is left, and both mean a load is worth
   offering. An estimate chooses between them: whether the walks of the haplotype
