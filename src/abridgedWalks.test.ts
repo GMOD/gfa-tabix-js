@@ -1281,22 +1281,18 @@ test('the key, mark, hover and details strings', () => {
   )
 })
 
-test("a haplotype's total says it is over the region, where a stretch's text gives one stretch", () => {
-  expect(hollowTotalText(105_814, 'loadable')).toBe(
-    '106 kb not read yet across the region',
-  )
+test("a haplotype's total names no stretch, since it sums the read with its context, where a stretch's text gives one stretch", () => {
+  expect(hollowTotalText(105_814, 'loadable')).toBe('106 kb not read yet')
   expect(hollowTotalText(105_814, 'crowded')).toBe(
-    '106 kb not read across the region, to make room for the others',
+    '106 kb not read, to make room for the others',
   )
   expect(hollowTotalText(105_814, 'tooLarge')).toBe(
-    '106 kb not read across the region: too large to read here',
+    '106 kb not read: too large to read here',
   )
   expect(hollowTotalText(105_814, 'failed')).toBe(
-    '106 kb not read across the region: its sequence could not be read',
+    '106 kb not read: its sequence could not be read',
   )
-  expect(hollowTotalText(105_814, 'loadable', 'print')).toBe(
-    '106 kb not read across the region',
-  )
+  expect(hollowTotalText(105_814, 'loadable', 'print')).toBe('106 kb not read')
   expect(crowdedHereText('IAI39#1')).toBe(
     'IAI39#1 was not read here, to make room for the others',
   )

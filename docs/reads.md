@@ -368,7 +368,7 @@ such as `11 bp` or `106 kb`.
 | `hollowHoverActionText(label, app)`           | `Click for details and Load IAI39#1 in full`                                  |
 | `hollowDetailsTitleText(label, bp, status)`   | `IAI39#1: 11 bp not read yet`                                                 |
 | `hollowDetailsBodyText(status)`               | `Only the length of this stretch has been read so far.`                       |
-| `hollowTotalText(bp, status)`                 | `106 kb not read yet across the region`, a haplotype's total                  |
+| `hollowTotalText(bp, status)`                 | `106 kb not read yet`, a haplotype's total                                    |
 | `loadInFullText(label)`                       | `Load IAI39#1 in full`                                                        |
 | `loadAllInFullText(n)`                        | `Load all 4 in full`                                                          |
 | `loadingText(label)`                          | `Loading IAI39#1…`                                                            |
@@ -399,8 +399,9 @@ such as `11 bp` or `106 kb`.
   walk can be hollow for speed, because `unabridged` asked for none, or because
   the read could not tell whether it fits
 - A stretch's hover and title give that stretch's bp. `hollowTotalText` gives a
-  haplotype's bp summed over its stretches in the region, for a list or a menu,
-  and says so
+  haplotype's bp summed over its stretches in the read, for a list or a menu.
+  The read is the region with its context, so the total can pass what lies in
+  the region alone, and the text names no stretch
 - `tooLargeAdviceText` takes a walk's `advice`, and `regionTooLargeText` the
   `fitsBp` and `zoomHelps` of a `RegionTooLargeError`. Both word the advice by
   app as `missedText` does

@@ -114,14 +114,14 @@ export const hollowTotalText = (
 ) =>
   `${bpReadout(bp)} not read${
     medium === 'print'
-      ? ' across the region'
+      ? ''
       : status === 'loadable'
-        ? ' yet across the region'
+        ? ' yet'
         : status === 'crowded'
-          ? ` across the region, ${FOR_ROOM}`
+          ? `, ${FOR_ROOM}`
           : status === 'failed'
-            ? ' across the region: its sequence could not be read'
-            : ' across the region: too large to read here'
+            ? ': its sequence could not be read'
+            : ': too large to read here'
   }`
 
 export const loadInFullText = (label: string) => `Load ${label} in full`
