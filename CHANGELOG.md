@@ -1,3 +1,44 @@
+## [13.2.4](https://github.com/GMOD/gfa-tabix-js/compare/v13.2.3...v13.2.4) (2026-12-07)
+
+### Bug Fixes
+
+- A haplotype's hollow total names no stretch it is summed over ([5785170](https://github.com/GMOD/gfa-tabix-js/commit/5785170024be1d2d2cf5a56b1ef5016363715e1f))
+
+  - `hollowTotalText(bp, status, medium)` reads `106 kb not read yet`,
+    `106 kb not read, to make room for the others`, `106 kb not read: too
+    large to read here`, `106 kb not read: its sequence could not be read`,
+    and `106 kb not read` for print. Each said `across the region`, but the bp
+    is a haplotype's hollow bp over the whole read, the region with its
+    context, so the total could pass what lies in the region. At
+    chrY:11,572,837-11,592,837 on the HPRC GRCh38 file it said `1.1 Mb not
+    read yet across the region` for HG03225#1, where the region read with no
+    context holds 1.0 Mb; at chr15:21,474,653-21,574,653 it said 75 bp for
+    HG00099#2 against 69 bp
+  - Dropping the phrase makes the sentence true with no new count. Clipping
+    the bp to the region would need each stretch's bp split at the region's
+    edges
+  - No status, option or signature changes
+- A read over unabridgedNodeLimit only by its hollow walks' placeholders reads them in full where they fit ([18ab468](https://github.com/GMOD/gfa-tabix-js/commit/18ab468e83581a4def077a5bbdf02c061e41344c))
+
+  - Before a read chooses, it counts what the read with no walk in full keeps,
+    and where that count was over `unabridgedNodeLimit` it read none in full
+    and called every hollow walk `'tooLarge'`. That count held the
+    placeholders of the hollow walks, which reading those walks in full
+    replaces, so a read that fit with walks in full could be refused them. At
+    MHC class II, chr6:32,510,000-32,600,000 with eight haplotypes on the HPRC
+    GRCh38 file, the count was 71,494 against 37,233 for the read in full, and
+    under a limit between them every walk was called too large
+  - The count now leaves out the placeholders of hollow walks, so it holds only
+    what every read keeps whichever walks it reads in full. Only where that is
+    over the limit does a read skip its tries and call its hollow walks
+    `'tooLarge'`, which is then true of every walk. Elsewhere the read tries
+    walks in full as under any other limit, and a walk is `'tooLarge'` only by
+    the other rules of 13.2.2
+  - A test reads sortsfirst.R over 0-100, which keeps 6 nodes and placeholders
+    with no walk in full and 5 with both walks in full, under a limit of 5: both
+    walks are read in full. Before the fix both were `'tooLarge'`
+  - No status, option or signature changes
+
 ## [13.2.3](https://github.com/GMOD/gfa-tabix-js/compare/v13.2.2...v13.2.3) (2026-12-07)
 
 ### Bug Fixes
