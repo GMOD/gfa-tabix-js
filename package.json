@@ -50,7 +50,7 @@
     "format:check": "oxfmt --check",
     "test": "vitest run",
     "prepack": "pnpm build",
-    "preversion": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm build",
+    "preversion": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm build && scripts/claims-gate.sh",
     "version": "scripts/version.sh",
     "postversion": "git push --follow-tags",
     "release-check": "vitest run --config release-check/vitest.config.ts",
