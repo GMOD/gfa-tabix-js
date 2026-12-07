@@ -164,7 +164,8 @@ function joined(departures: Departure[], joinBp: number) {
  * length by floorBp or more changes it, and one that does not but walks
  * floorBp of R against it inverts that span. `plain` lists the pieces a
  * summed site adds up: those making no change other than an insertion,
- * deletion or replacement.
+ * deletion or replacement. `unread` lists the pieces running past a window
+ * edge, which change nothing and leave the R under them uncalled.
  */
 function haplotypeChanges(
   departures: Departure[],
@@ -172,9 +173,13 @@ function haplotypeChanges(
   joinBp: number,
   window: { start: number; end: number },
 ) {
-  const pieces = joined(departures, joinBp).filter(p =>
+  const touching = joined(departures, joinBp).filter(p =>
     touches(p, window.start, window.end),
   )
+  const unread = touching.filter(
+    p => p.refStart < window.start || p.refEnd > window.end,
+  )
+  const pieces = touching.filter(p => !unread.includes(p))
   const changes: Change[] = []
   const plain: Piece[] = []
   for (const p of pieces) {
@@ -202,7 +207,7 @@ function haplotypeChanges(
       plain.push(p)
     }
   }
-  return { changes, plain }
+  return { changes, plain, unread }
 }
 
 // A state's marks as changes, sized as a member's are
@@ -275,10 +280,13 @@ export function formContradictions(
   const { floorBp, sites } = result
   const byName = new Map(input.map(h => [h.haplotype, h]))
   const out: Contradiction[] = []
-  const covers = (h: HaplotypeDepartures, site: Site) => {
+  const covers = (h: HaplotypeDepartures, unread: Piece[], site: Site) => {
     const start = Math.max(site.refStart, window.start)
     const end = Math.min(site.refEnd, window.end)
-    return h.covered.some(([a, b]) => a <= start && b >= end)
+    return (
+      h.covered.some(([a, b]) => a <= start && b >= end) &&
+      !unread.some(p => p.refStart < end && p.refEnd > start)
+    )
   }
   const netAgrees = (a: Change, b: Change) =>
     halfCover(a, b) &&
@@ -290,7 +298,7 @@ export function formContradictions(
   for (const form of result.forms) {
     for (const name of form.members) {
       const h = byName.get(name)
-      const { changes, plain } = haplotypeChanges(
+      const { changes, plain, unread } = haplotypeChanges(
         h?.departures ?? [],
         floorBp,
         joinBp,
@@ -312,7 +320,7 @@ export function formContradictions(
       sites.forEach((site, i) => {
         const key = statedKey(result, form, i)
         if (key !== undefined) {
-          const called = h !== undefined && covers(h, site)
+          const called = h !== undefined && covers(h, unread, site)
           const summed = site.refEnd - site.refStart <= SUMMED_SITE_BP
           const at = changes.filter(c => touches(c, site.refStart, site.refEnd))
           const plainHere = plain.filter(p =>

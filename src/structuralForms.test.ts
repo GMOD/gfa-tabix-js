@@ -1285,3 +1285,44 @@ test('a GSTM1-like window is two forms, and other holds a rare insertion', () =>
     },
   ])
 })
+
+// AMY1 in a 29 kb window: most haplotypes leave R before the window and
+// rejoin after it with none of their own bp, their AMY1 copies walked again
+// past the window's end, so the skip alone is no deletion. Others delete a
+// stretch inside the window, and some leave R inside it and rejoin past it
+test('a departure running past a window edge states no change and is no call', () => {
+  const amy1Window = { start: 40_000, end: 70_000 }
+  const wide: [number, number][] = [[0, 200_000]]
+  const skipping = [
+    dep(20_000, 110_000, 0),
+    dep(130_000, 130_000, 90_000, {
+      repeatedBp: 90_000,
+      copied: [40_000, 130_000],
+    }),
+  ]
+  const input = [
+    ...Array.from({ length: 20 }, (_, i) => hap(`R${i}#1`, [], wide)),
+    ...Array.from({ length: 30 }, (_, i) => hap(`S${i}#1`, skipping, wide)),
+    ...Array.from({ length: 10 }, (_, i) =>
+      hap(`D${i}#1`, [dep(50_000, 52_000, 0)], wide),
+    ),
+    ...Array.from({ length: 10 }, (_, i) =>
+      hap(`E${i}#1`, [dep(60_000, 90_000, 0)], wide),
+    ),
+  ]
+  const result = structuralForms(input, { window: amy1Window, floorBp: 50 })
+  expect(result.unplaced).toEqual(input.slice(20, 50).map(h => h.haplotype))
+  expect(result.forms.map(f => [f.members.length, describeForm(f)])).toEqual([
+    [30, 'ref'],
+    [10, 'del 2kb'],
+  ])
+  expect(result.forms[0]!.members).toEqual([
+    ...input.slice(0, 20).map(h => h.haplotype),
+    ...input.slice(60).map(h => h.haplotype),
+  ])
+  expect(
+    result.forms.flatMap(f => f.marks).filter(m => m.refEnd > amy1Window.end),
+  ).toEqual([])
+  expect(haplotypeMarks(skipping, { window: amy1Window })).toEqual([])
+  expect(formContradictions(input, result, { window: amy1Window })).toEqual([])
+})
