@@ -3,6 +3,7 @@ export {
   DepartureReadError,
   WALK_BUDGETS,
   WALK_CONTEXT,
+  WHOLE_FORMS_BP,
   WalkFile,
 } from './walkFile.ts'
 export type {
@@ -18,6 +19,8 @@ export type {
   WalkCountOptions,
   WalkCutOptions,
   WalkFileHeader,
+  WholeFormsForRange,
+  WholeFormsOptions,
   WalkFileOptions,
 } from './walkFile.ts'
 export { GfaTabixFile } from './gfaTabixFile.ts'
@@ -89,6 +92,7 @@ export {
   REFERENCE_STATE,
   STRUCTURAL_BP,
   changeKind,
+  crossedSpan,
   describeForm,
   formStateAt,
   formTag,

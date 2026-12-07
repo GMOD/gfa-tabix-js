@@ -14,8 +14,13 @@ import {
   refNameLookup,
   resolveRefName,
 } from './refNames.ts'
+import { crossedSpan } from './structuralForms.ts'
 import { checkRange } from './tabixSource.ts'
-import { RegionTooLargeError, panSNHaplotypeOrSample } from './util.ts'
+import {
+  RegionTooLargeError,
+  panSNHaplotypeOrSample,
+  panSNMatchesPrefix,
+} from './util.ts'
 import {
   blockLinks,
   blocksOver,
@@ -99,7 +104,8 @@ import type {
   WalkUnit,
 } from './walkContainer.ts'
 import type { CountUnit, CountWalk } from './walkCounts.ts'
-import type { WalkDeparture } from './walkDeparture.ts'
+import type { DepartureRecord, WalkDeparture } from './walkDeparture.ts'
+import type { HaplotypeDepartures } from './walkDepartures.ts'
 import type {
   BudgetNames,
   WalkFragment,
@@ -400,6 +406,58 @@ export interface FormsForRangeOptions extends OnReference {
   departureByteBudget?: number
   signal?: AbortSignal
 }
+
+export interface WholeFormsOptions extends FormsForRangeOptions {
+  // the widest window the read widens to, WHOLE_FORMS_BP by default
+  maxBp?: number
+  // samples or `sample#haplotype`s whose changes widen nothing, as
+  // structuralForms' `exclude` takes them
+  exclude?: string[]
+}
+
+// The widest window getWholeFormsForRange reads by default: AMY1's
+// copy-number changes read whole in 178 kb
+export const WHOLE_FORMS_BP = 300_000
+
+// The most reads getWholeFormsForRange makes to close a window
+const WHOLE_FORMS_READS = 8
+
+// bp a widening read takes past a change's far end, so one ending within them
+// on a departure the records did not show, or joined to one there, needs no
+// further read: HLA class II's records end 53 bp short of its read's
+const WHOLE_FORMS_PAD_BP = 1000
+
+const spanOf = (d: DepartureRecord) => ({
+  start: Math.min(d.leavePos, d.rejoinPos),
+  end: Math.max(d.leavePos, d.rejoinPos),
+})
+
+// `to` past each edge of `from` it runs past, and WHOLE_FORMS_PAD_BP more
+const padded = (
+  to: { start: number; end: number },
+  from: { start: number; end: number },
+) => ({
+  start:
+    to.start < from.start
+      ? Math.max(0, to.start - WHOLE_FORMS_PAD_BP)
+      : from.start,
+  end: to.end > from.end ? to.end + WHOLE_FORMS_PAD_BP : from.end,
+})
+
+const within = (
+  a: { start: number; end: number },
+  b: { start: number; end: number },
+) => a.start >= b.start && a.end <= b.end
+
+interface WholeForms {
+  start: number
+  end: number
+  whole: boolean
+  haplotypes: HaplotypeDepartures[]
+}
+
+const budgetError = (e: unknown) =>
+  e instanceof RegionTooLargeError || e instanceof DepartureReadError
 
 export type WalkFileHeader = WalkHeader & { tile: number }
 
@@ -2968,9 +3026,123 @@ export class WalkFile {
     }
     return haplotypes
   }
+
+  /**
+   * getFormsForRange's departures over a window that holds whole every change
+   * touching the range: past an edge a haplotype's change crosses, the read
+   * widens to the change's far end and WHOLE_FORMS_PAD_BP more, its departures
+   * joined as structuralForms joins them (crossedSpan), and on until no
+   * change crosses either edge. The departure records' ends give the first
+   * widening and each read's departures confirm it. `start` and `end` are
+   * the window read, to pass structuralForms as its `window`. Where that
+   * window would be wider than `maxBp`, or past a budget, the read is the
+   * range alone and `whole` is false: a change running past its edge states
+   * nothing there.
+   */
+  async getWholeFormsForRange(
+    refName: string,
+    start: number,
+    end: number,
+    opts: WholeFormsOptions = {},
+  ) {
+    const { maxBp = WHOLE_FORMS_BP, exclude = [], ...formsOpts } = opts
+    const sequence = await this.resolve(refName, opts)
+    const reference = panSNHaplotypeOrSample(sequence.refName)
+    const widens = (name: string) => {
+      const haplotype = panSNHaplotypeOrSample(name)
+      return (
+        haplotype !== reference &&
+        name !== sequence.refName &&
+        !exclude.some(prefix => panSNMatchesPrefix(haplotype, prefix))
+      )
+    }
+    const fits = (w: { start: number; end: number }) => w.end - w.start <= maxBp
+    const read = (w: { start: number; end: number }) =>
+      this.getFormsForRange(refName, w.start, w.end, formsOpts)
+    const asked = { start, end }
+    let askedRead: HaplotypeDepartures[] | undefined
+    const close = async (
+      window: { start: number; end: number },
+      reads: number,
+    ): Promise<WholeForms | undefined> => {
+      const haplotypes = await read(window)
+      askedRead = window === asked ? haplotypes : askedRead
+      const crossed = crossedSpan(haplotypes, window, { exclude })
+      const next = padded(crossed, window)
+      return within(crossed, window)
+        ? { ...window, whole: true, haplotypes }
+        : fits(next) && reads < WHOLE_FORMS_READS
+          ? close(next, reads + 1)
+          : undefined
+    }
+    const hinted = async (hint: {
+      start: number
+      end: number
+    }): Promise<{ start: number; end: number }> => {
+      const next = await this.recordsSpan(sequence.refName, hint, widens, opts)
+      return !fits(next)
+        ? asked
+        : within(next, hint)
+          ? hint
+          : hinted(padded(next, hint))
+    }
+    const whole = await hinted(asked)
+      .then(hint => close(hint, 1))
+      .catch((e: unknown) => {
+        if (!budgetError(e)) {
+          throw e
+        }
+        return undefined
+      })
+    return (
+      whole ?? {
+        ...asked,
+        whole: false,
+        haplotypes: askedRead ?? (await read(asked)),
+      }
+    )
+  }
+
+  // `window` widened to the far ends of the departure records touching it
+  // of the paths `widens` keeps
+  private async recordsSpan(
+    refName: string,
+    window: { start: number; end: number },
+    widens: (name: string) => boolean,
+    opts: WholeFormsOptions,
+  ) {
+    const { signal, departureByteBudget = WALK_BUDGETS.departureByteBudget } =
+      opts
+    const units = await this.getUnits(refName, { signal })
+    const { departureBlocks } = windowUnits(units, window)
+    checkDepartureBytes(departureBlocks, departureByteBudget)
+    const { records } = departureRecords(
+      (await this.container.read(departureBlocks, signal)).flat(),
+      window,
+      widens,
+    )
+    let { start, end } = window
+    for (const d of records) {
+      const span = spanOf(d)
+      if (
+        Number.isFinite(span.start) &&
+        Number.isFinite(span.end) &&
+        span.end >= window.start &&
+        span.start <= window.end
+      ) {
+        start = Math.min(start, span.start)
+        end = Math.max(end, span.end)
+      }
+    }
+    return { start, end }
+  }
 }
 
 export type CutForRange = Awaited<ReturnType<WalkFile['getCutForRange']>>
+
+export type WholeFormsForRange = Awaited<
+  ReturnType<WalkFile['getWholeFormsForRange']>
+>
 
 export type GraphForRange = Awaited<ReturnType<WalkFile['getGraphForRange']>>
 

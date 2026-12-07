@@ -10,6 +10,7 @@ import { walkCut } from './walkRows.ts'
 
 import type { WalkDeparture } from './walkDeparture.ts'
 import type { HaplotypeDepartures } from './walkDepartures.ts'
+import type { WholeFormsForRange } from './walkFile.ts'
 import type { WalkNode, WalkRun } from './walkRows.ts'
 
 const R = 'GRCh38#0#chr1'
@@ -669,5 +670,66 @@ describe('a forms cut', () => {
         window.end,
       ),
     )
+  })
+})
+
+// reach.R.gfa: R over 24 nodes of 500 bp. DEL#1 skips R's 2000-5000, and
+// SWAP#1 skips it too and runs 3000 bp of its own at 5500, so its length is
+// R's; REF#1 follows R
+describe('a whole forms read', () => {
+  const DATA = new URL('../test_data/', import.meta.url).pathname
+  const reader = () =>
+    new HollowWalkFile({
+      walksFilehandle: new LocalFile(`${DATA}reach.R.walks.gz`),
+      idxFilehandle: new LocalFile(`${DATA}reach.R.walks.gz.idx`),
+    })
+  const formsOf = (read: WholeFormsForRange) => {
+    const result = structuralForms(read.haplotypes, { window: read })
+    return {
+      forms: result.forms.map(f => [f.members, describeForm(f)]),
+      unplaced: result.unplaced,
+      pastEdge: result.pastEdge,
+    }
+  }
+
+  test('widens past a change crossing an edge until each change is read whole', async () => {
+    const read = await reader().getWholeFormsForRange('c', 3000, 4000)
+    expect([read.start, read.end, read.whole]).toEqual([1000, 6000, true])
+    expect(formsOf(read)).toEqual({
+      forms: [
+        [['SWAP#1'], 'del 3kb, ins 3kb'],
+        [['REF#1'], 'ref'],
+        [['DEL#1'], 'del 3kb'],
+      ],
+      unplaced: [],
+      pastEdge: [],
+    })
+  })
+
+  test('past maxBp reads the range alone, where a change crossing its edge states nothing', async () => {
+    const read = await reader().getWholeFormsForRange('c', 3000, 4000, {
+      maxBp: 4000,
+    })
+    expect([read.start, read.end, read.whole]).toEqual([3000, 4000, false])
+    expect(formsOf(read)).toEqual({
+      forms: [[['REF#1'], 'ref']],
+      unplaced: ['DEL#1', 'SWAP#1'],
+      pastEdge: ['DEL#1', 'SWAP#1'],
+    })
+  })
+
+  test('reads a range no change crosses as getFormsForRange does', async () => {
+    const read = await reader().getWholeFormsForRange('c', 6000, 9000)
+    expect([read.start, read.end, read.whole]).toEqual([6000, 9000, true])
+    expect(read.haplotypes).toEqual(
+      await reader().getFormsForRange('c', 6000, 9000),
+    )
+  })
+
+  test('takes no widening from a haplotype it excludes', async () => {
+    const read = await reader().getWholeFormsForRange('c', 3000, 4000, {
+      exclude: ['DEL', 'SWAP'],
+    })
+    expect([read.start, read.end, read.whole]).toEqual([3000, 4000, true])
   })
 })

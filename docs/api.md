@@ -319,12 +319,13 @@ GRCh38 file all 195 lengths take 25 requests in place of 196.
 
 ## Going further
 
-| To get                                                    | Call                  | Page                                            |
-| --------------------------------------------------------- | --------------------- | ----------------------------------------------- |
-| Fragments, departures and gaps as objects                 | `getCutForRange`      | [Cut objects](cut.md)                           |
-| A region too large to load, or a file with abridged walks | `unabridged`, budgets | [Large genomic regions](reads.md)               |
-| Each walk as stretches of reference, with no step decoded | `getRunsForRange`     | [Runs](runs.md)                                 |
-| How many haplotypes pass through each node and link       | `getCountsForRange`   | [Counts](counts.md)                             |
-| Haplotypes grouped by the structural changes they make    | `getFormsForRange`    | [Structural forms](structural-forms.md)         |
-| The bytes a cut would read, before making it              | `getBytesForRange`    | [Units a cut reads](reads.md#units-a-cut-reads) |
-| Every pass of the reference over a range                  | `getReferenceNodes`   |                                                 |
+| To get                                                    | Call                    | Page                                            |
+| --------------------------------------------------------- | ----------------------- | ----------------------------------------------- |
+| Fragments, departures and gaps as objects                 | `getCutForRange`        | [Cut objects](cut.md)                           |
+| A region too large to load, or a file with abridged walks | `unabridged`, budgets   | [Large genomic regions](reads.md)               |
+| Each walk as stretches of reference, with no step decoded | `getRunsForRange`       | [Runs](runs.md)                                 |
+| How many haplotypes pass through each node and link       | `getCountsForRange`     | [Counts](counts.md)                             |
+| Haplotypes grouped by the structural changes they make    | `getFormsForRange`      | [Structural forms](structural-forms.md)         |
+| The same, with each change touching the range read whole  | `getWholeFormsForRange` | [Structural forms](structural-forms.md)         |
+| The bytes a cut would read, before making it              | `getBytesForRange`      | [Units a cut reads](reads.md#units-a-cut-reads) |
+| Every pass of the reference over a range                  | `getReferenceNodes`     |                                                 |

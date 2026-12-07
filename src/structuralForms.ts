@@ -122,6 +122,8 @@ export interface FormsOptions {
  * The forms a window's haplotypes fall into. `informative` indexes the sites
  * where a second state has minCarriers. `placed` counts the haplotypes in a
  * form, and `unplaced` lists those with no call in the window and no form.
+ * `pastEdge` lists those of `unplaced` with a change touching the window that
+ * runs past one of its edges.
  * `rareCarriers` carry a state or a form too rare to stand alone.
  */
 export interface StructuralForms {
@@ -130,6 +132,7 @@ export interface StructuralForms {
   forms: Form[]
   placed: number
   unplaced: string[]
+  pastEdge: string[]
   rareCarriers: string[]
   minCarriers: number
   floorBp: number
@@ -352,6 +355,35 @@ function coveredOutside(covered: [number, number][], gaps: Joined[]) {
       }),
     covered,
   )
+}
+
+/**
+ * `window` widened to the far ends of the changes touching it that run past
+ * either of its edges, each change a haplotype's departures nearer than
+ * `joinBp` on R joined, as structuralForms joins them; `window` itself where
+ * none does. The haplotypes `exclude` names, as structuralForms takes it,
+ * widen nothing.
+ */
+export function crossedSpan(
+  haplotypes: HaplotypeDepartures[],
+  window: { start: number; end: number },
+  {
+    joinBp = STRUCTURAL_BP,
+    exclude = [],
+  }: { joinBp?: number; exclude?: string[] } = {},
+) {
+  let { start, end } = window
+  for (const h of haplotypes) {
+    if (!exclude.some(prefix => panSNMatchesPrefix(h.haplotype, prefix))) {
+      for (const d of joinDepartures(h.departures, joinBp)) {
+        if (d.refEnd >= window.start && d.refStart <= window.end) {
+          start = Math.min(start, d.refStart)
+          end = Math.max(end, d.refEnd)
+        }
+      }
+    }
+  }
+  return { start, end }
 }
 
 /**
@@ -931,6 +963,9 @@ export function structuralForms(
     forms: [...sortForms(forms), ...otherForm],
     placed: placed.length,
     unplaced: haplotypes.flatMap((h, j) => (isPlaced[j]! ? [] : [h.haplotype])),
+    pastEdge: haplotypes.flatMap((h, j) =>
+      !isPlaced[j]! && piecesBy[j]!.crossing.length > 0 ? [h.haplotype] : [],
+    ),
     rareCarriers: haplotypes
       .filter(h => rare.has(h.haplotype))
       .map(h => h.haplotype),

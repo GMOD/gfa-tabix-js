@@ -4,7 +4,9 @@ A form is a group of haplotypes that make the same structural changes over a
 window. Use forms to show which structural changes the haplotypes of a region
 have, and how many haplotypes have each combination. Two calls make them:
 
-- `getFormsForRange` reads each haplotype's departures from the reference
+- `getFormsForRange` reads each haplotype's departures from the reference.
+  `getWholeFormsForRange` reads on past the range's edges until each change
+  touching it is whole
 - `structuralForms` groups the haplotypes by those departures
 
 ```ts
@@ -53,6 +55,38 @@ result.forms.map(f => formTag(f, result))
 - Grouping again at another floor needs no new cut
 - `structuralForms` took under 0.1 s in every window we measured
 
+## Reading changes whole
+
+A change that runs past a window's edge makes no mark, since what the haplotype
+does past the edge is unread, and a haplotype whose walk in the window lies
+under such a change has no call there. `getWholeFormsForRange` reads on to the
+changes' far ends instead:
+
+```ts
+const read = await walks.getWholeFormsForRange(
+  'chr1',
+  103_645_519,
+  103_674_554,
+  {
+    maxBp: 150_000,
+  },
+)
+const result = structuralForms(read.haplotypes, { window: read })
+```
+
+- Past an edge a change crosses, the read widens to the change's far end and 1
+  kb more, and on until no change crosses either edge
+- `start` and `end` give the window read. Pass the result as `window`, so the
+  forms are made for that window
+- `whole` is false where that window would be wider than `maxBp`, 300 kb by
+  default, or past a budget. The read is then the range alone, and a change
+  running past its edge states nothing
+- `exclude` names samples whose changes widen nothing, as `structuralForms`
+  takes it
+- `crossedSpan(haplotypes, window)` is one widening step on departures you
+  already have
+- A range no change crosses reads as `getFormsForRange` reads it
+
 ## Options
 
 | Option          | Effect                                                                             | Default          |
@@ -83,6 +117,7 @@ Forms that become identical at a higher floor merge.
 | `informative`  | The indices of the sites that tell forms apart                                             |
 | `placed`       | How many haplotypes are in a form, so a form's share is its members over `placed`          |
 | `unplaced`     | The haplotypes with no call in the window and no form                                      |
+| `pastEdge`     | Those of `unplaced` with a change touching the window that runs past one of its edges      |
 | `rareCarriers` | The haplotypes with a state or form under `minCarriers`                                    |
 
 - A mark has `kind`, `refStart`, `refEnd`, `refLength`, `altLength` and `delta`
