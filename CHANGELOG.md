@@ -1,3 +1,22 @@
+## [13.3.0](https://github.com/GMOD/gfa-tabix-js/compare/v13.2.4...v13.3.0) (2026-12-07)
+
+### Features
+
+- GetWholeFormsForRange reads each change touching a range whole ([3957e36](https://github.com/GMOD/gfa-tabix-js/commit/3957e36004f28a6b20feefbe2f9833f24c84d842))
+
+  - `getWholeFormsForRange(refName, start, end, opts)` widens the read past an
+    edge a haplotype's change crosses, to the change's far end and 1 kb more,
+    until no change crosses either edge. It returns the window read as `start`
+    and `end`, to pass `structuralForms` as its `window`, with `haplotypes`
+  - `maxBp`, 300 kb by default (`WHOLE_FORMS_BP`), caps the window. Past it, or
+    past a budget, the read is the range alone and `whole` is false
+  - `exclude` names samples whose changes widen nothing, as `structuralForms`
+    takes it
+  - `crossedSpan(haplotypes, window)` is one widening step on departures already
+    read
+  - A `structuralForms` result's `pastEdge` lists the unplaced haplotypes with a
+    change touching the window that runs past one of its edges
+
 ## [13.2.4](https://github.com/GMOD/gfa-tabix-js/compare/v13.2.3...v13.2.4) (2026-12-07)
 
 ### Bug Fixes
