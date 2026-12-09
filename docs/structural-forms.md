@@ -59,8 +59,11 @@ result.forms.map(f => formTag(f, result))
 
 A change that runs past a window's edge makes no mark, since what the haplotype
 does past the edge is unread, and a haplotype whose walk in the window lies
-under such a change has no call there. `getWholeFormsForRange` reads on to the
-changes' far ends instead:
+under such a change has no call there. A change under the floor on both sides,
+with the walks read 50 bp (`joinBp`) past its far end, is known whole: the
+haplotype keeps its call under it, and the change counts as any other where a
+site sums its changes. `getWholeFormsForRange` reads on to the changes' far ends
+instead:
 
 ```ts
 const read = await walks.getWholeFormsForRange(

@@ -180,10 +180,13 @@ function joined(departures: Departure[], joinBp: number) {
  * floorBp of R against it inverts that span. `plain` lists the pieces a
  * summed site adds up: those making no change other than an insertion,
  * deletion or replacement. `unread` lists the pieces running past a window
- * edge, which change nothing and leave the R under them uncalled.
+ * edge that change nothing and leave the R under them uncalled: with a side
+ * at the floor, or with the walks `covered` read less than joinBp
+ * past their far end. The rest are known whole and count as any other piece.
  */
 function haplotypeChanges(
   departures: Departure[],
+  covered: [number, number][],
   floorBp: number,
   joinBp: number,
   window: { start: number; end: number },
@@ -191,8 +194,17 @@ function haplotypeChanges(
   const touching = joined(departures, joinBp).filter(p =>
     touches(p, window.start, window.end),
   )
-  const unread = touching.filter(
+  const crossing = touching.filter(
     p => p.refStart < window.start || p.refEnd > window.end,
+  )
+  const readPast = (from: number, to: number) =>
+    covered.some(([a, b]) => a <= from && b >= to)
+  const unread = crossing.filter(
+    p =>
+      Math.max(p.refBp, p.ownBp) >= floorBp ||
+      (p.refStart < window.start &&
+        !readPast(p.refStart - joinBp, p.refStart)) ||
+      (p.refEnd > window.end && !readPast(p.refEnd, p.refEnd + joinBp)),
   )
   const pieces = touching.filter(p => !unread.includes(p))
   const changes: Change[] = []
@@ -335,6 +347,7 @@ export function formContradictions(
       const h = byName.get(name)
       const { changes, plain, unread } = haplotypeChanges(
         h?.departures ?? [],
+        h?.covered ?? [],
         floorBp,
         joinBp,
         window,

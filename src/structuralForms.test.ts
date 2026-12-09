@@ -1549,6 +1549,68 @@ test('a GSTM1-like window is two forms, and other holds a rare insertion', () =>
 // rejoin after it with none of their own bp, their AMY1 copies walked again
 // past the window's end, so the skip alone is no deletion. Others delete a
 // stretch inside the window, and some leave R inside it and rejoin past it
+// The form of each haplotype placed in both of two windows, which must agree
+const formsInBoth = (
+  input: HaplotypeDepartures[],
+  windows: { start: number; end: number }[],
+  floorBp: number,
+) => {
+  const read = windows.map(window => {
+    const result = structuralForms(input, { window, floorBp, minCarriers: 5 })
+    expect(formContradictions(input, result, { window })).toEqual([])
+    return new Map(
+      result.forms.flatMap(f => f.members.map(h => [h, describeForm(f)])),
+    )
+  })
+  const [first, second] = read
+  const both = [...first!.keys()].filter(h => second!.has(h))
+  expect(both.map(h => second!.get(h))).toEqual(both.map(h => first!.get(h)))
+  return read
+}
+
+// X deletes 750 bp across 10,000, under a 1 kb floor, and replaces 600 bp by
+// 2,200 inside the site P's replacement makes: summed there, +850, R's
+// structure. Y's walks are read from 20 bp before that deletion only
+test('a run past a window edge under the floor and read past it counts whole at a summed site', () => {
+  const crossing = [dep(9500, 10_250, 0), dep(10_300, 10_900, 2200)]
+  const input = [
+    ...haps('R', 10),
+    ...haps('P', 6, [dep(10_200, 10_900, 2300)]),
+    ...haps('X', 3, crossing),
+    hap('Y0#1', crossing, [[9480, 100_000]]),
+  ]
+  const [narrow, wide] = formsInBoth(
+    input,
+    [
+      { start: 10_000, end: 100_000 },
+      { start: 0, end: 100_000 },
+    ],
+    1000,
+  )
+  expect(narrow!.get('X0#1')).toBe('ref')
+  expect(narrow!.has('Y0#1')).toBe(false)
+  expect(wide!.get('Y0#1')).toBe('ref')
+})
+
+// X deletes 40 bp across 1,000 and 30 bp inside the 100 bp C deletes: summed,
+// 70 bp, which agrees with C's under a 50 bp floor
+test('a small run past a window edge and read past it counts in the summed change it is part of', () => {
+  const input = [
+    ...haps('R', 10),
+    ...haps('C', 6, [dep(1010, 1110, 0)]),
+    ...haps('X', 3, [dep(980, 1020, 0), dep(1080, 1110, 0)]),
+  ]
+  const [narrow] = formsInBoth(
+    input,
+    [
+      { start: 1000, end: 101_000 },
+      { start: 0, end: 100_000 },
+    ],
+    50,
+  )
+  expect(narrow!.get('X0#1')).toBe('del 100bp')
+})
+
 test('a departure running past a window edge states no change and is no call', () => {
   const amy1Window = { start: 40_000, end: 70_000 }
   const wide: [number, number][] = [[0, 200_000]]

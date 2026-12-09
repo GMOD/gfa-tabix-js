@@ -65,8 +65,8 @@ export interface SiteState {
  * that overlap no common site make sites of their own by overlap. `covered`
  * counts the placed haplotypes with a call there: walks spanning the site's
  * part inside the window, so a mark beside a gap in them is no call, as is
- * one under a departure running past a window edge, as what the haplotype
- * runs beyond it is unread. An
+ * one under a run past a window edge that what the haplotype runs beyond it,
+ * unread, could make a mark of or undo (unreadPast). An
  * `edge` site is one most haplotypes in the window have no call at, which no
  * form key holds and no form states anything of. A `shared` site is one where
  * every form but `other` is in one state, a call. Every other site is
@@ -317,11 +317,13 @@ export const SUMMED_SITE_BP = 1000
  * A haplotype's departures joined and kept where they touch the window, its
  * marks, and its plain pieces: the joined departures that make no mark of
  * their own kind, an inversion or duplication. A piece running past a window
- * edge states no change, since what the haplotype runs past that edge, which
- * can undo it, is unread: it is `crossing`, R where the haplotype has no call
+ * edge is `crossing`. One that what the haplotype runs past that edge, unread,
+ * could make a mark of or undo (unreadPast) is `unread` and states no change;
+ * the rest are known whole and count as any other piece
  */
 function haplotypePieces(
   departures: Departure[],
+  covered: [number, number][],
   floorBp: number,
   joinBp: number,
   window?: FormsOptions['window'],
@@ -332,8 +334,11 @@ function haplotypePieces(
   const crossing = touching.filter(
     d => !!window && (d.refStart < window.start || d.refEnd > window.end),
   )
+  const unread = crossing.filter(
+    d => !!window && unreadPast(d, covered, floorBp, joinBp, window),
+  )
   const marked = touching
-    .filter(d => !crossing.includes(d))
+    .filter(d => !unread.includes(d))
     .map(d => ({ d, mark: markOf(d, floorBp) }))
   return {
     marks: marked.flatMap(({ mark }) => (mark ? [mark] : [])),
@@ -341,6 +346,7 @@ function haplotypePieces(
       mark && !PLAIN_KINDS.has(mark.kind) ? [] : [d],
     ),
     crossing,
+    unread,
   }
 }
 
@@ -406,7 +412,7 @@ export function haplotypeMarks(
     window,
   }: { floorBp?: number; joinBp?: number; window?: FormsOptions['window'] },
 ) {
-  return haplotypePieces(departures, floorBp, joinBp, window).marks
+  return haplotypePieces(departures, [], floorBp, joinBp, window).marks
 }
 
 /**
@@ -506,6 +512,25 @@ export const statesAgreeClosely = (a: Mark[], b: Mark[]) =>
 
 const covers = (covered: [number, number][], start: number, end: number) =>
   covered.some(([a, b]) => a <= start && b >= end)
+
+/**
+ * Whether a run past a window edge leaves the R under it no call: where it has
+ * a side at the floor, as what the haplotype runs past the edge can undo it,
+ * or where its walks are read less than `joinBp` past its far end, as more may
+ * join it. A run under the floor on both sides and read `joinBp` past is no
+ * mark whatever lies beyond, so the R under it is called
+ */
+const unreadPast = (
+  d: Joined,
+  covered: [number, number][],
+  floorBp: number,
+  joinBp: number,
+  window: { start: number; end: number },
+) =>
+  Math.max(d.refBp, d.ownBp) >= floorBp ||
+  (d.refStart < window.start &&
+    !covers(covered, d.refStart - joinBp, d.refStart)) ||
+  (d.refEnd > window.end && !covers(covered, d.refEnd, d.refEnd + joinBp))
 
 const overlaps = (covered: [number, number][], start: number, end: number) =>
   covered.some(([a, b]) => a <= end && b >= start)
@@ -755,7 +780,7 @@ export function structuralForms(
   const joinBp = opts.joinBp ?? STRUCTURAL_BP
   const keepRare = opts.foldRareForms === false
   const piecesBy = haplotypes.map(h =>
-    haplotypePieces(h.departures, floorBp, joinBp, opts.window),
+    haplotypePieces(h.departures, h.covered, floorBp, joinBp, opts.window),
   )
   const marksBy = piecesBy.map(p => p.marks)
   const { common: sharedMarks, place } = commonMarks(
@@ -820,7 +845,7 @@ export function structuralForms(
       ),
   )
   const called = haplotypes.map((h, j) =>
-    coveredOutside(h.covered, piecesBy[j]!.crossing),
+    coveredOutside(h.covered, piecesBy[j]!.unread),
   )
   const raw = spans.map(([start, end], i) =>
     haplotypes.map((_, j) =>
