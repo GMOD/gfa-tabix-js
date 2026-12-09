@@ -308,5 +308,5 @@ test('the checker takes only the tolerance, the naming rule and constants from s
   ].flatMap(([, names]) => names!.split(',').map(name => name.trim()))
   expect(
     imported.filter(name => name !== '' && name !== name.toUpperCase()),
-  ).toEqual(['agrees', 'changeKind'])
+  ).toEqual(['agrees', 'agreesClosely', 'changeKind'])
 })

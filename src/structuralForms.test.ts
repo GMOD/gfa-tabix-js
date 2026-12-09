@@ -655,6 +655,243 @@ test('a rare state folds into a common state its change agrees with, and is rare
   expect(describeForm(rarer.forms[2]!)).toBe('rarer')
 })
 
+const replacedBy = (prefix: string, count: number, net: number) =>
+  haps(prefix, count, [dep(10_000, 15_629, 5629 + net)])
+
+const inserting = (prefix: string, count: number, bp: number) =>
+  haps(prefix, count, [dep(10_000, 10_000, bp)])
+
+const straddling = [
+  ...haps('R', 10),
+  ...replacedBy('C', 6, 7800),
+  ...replacedBy('A', 3, 9400),
+  ...replacedBy('B', 3, 9500),
+]
+
+const contradictions = (
+  input: HaplotypeDepartures[],
+  result: ReturnType<typeof structuralForms>,
+) => formContradictions(input, result, { window: WINDOW })
+
+test('carriers of one change keyed apart by rounding make one state together', () => {
+  const result = forms(straddling, { minCarriers: 5 })
+  expect(result.sites[0]!.states.map(s => [s.key, s.carriers.length])).toEqual([
+    ['0', 10],
+    ['r+7800@10000', 6],
+    ['r+9400@10000', 3],
+    ['r+9500@10000', 3],
+  ])
+  expect(result.forms.map(f => [f.key, f.members.length])).toEqual([
+    ['0', 10],
+    ['r+7800@10000', 6],
+    ['r+9500@10000', 6],
+  ])
+  expect(result.forms[2]!.members).toEqual([
+    'A0#1',
+    'A1#1',
+    'A2#1',
+    'B0#1',
+    'B1#1',
+    'B2#1',
+  ])
+  expect(result.rareCarriers).toEqual([])
+  expect(contradictions(straddling, result)).toEqual([])
+})
+
+test('the checker reports a rarer state stated where enough of those stated rarer fit it to stand', () => {
+  const result = forms(straddling, { minCarriers: 5 })
+  const unpromoted = {
+    ...result,
+    forms: result.forms.map(f => ({
+      ...f,
+      states: f.states.map(s => (s === 'r+9500@10000' ? RARER_STATE : s)),
+    })),
+  }
+  expect(
+    contradictions(straddling, unpromoted).map(c => [c.kind, c.haplotype]),
+  ).toEqual([
+    ['unstood', 'A0#1'],
+    ['unstood', 'A1#1'],
+    ['unstood', 'A2#1'],
+    ['unstood', 'B0#1'],
+    ['unstood', 'B1#1'],
+    ['unstood', 'B2#1'],
+  ])
+})
+
+test('small changes keyed apart make one state together', () => {
+  const input = [
+    ...haps('R', 10),
+    ...haps('A', 3, [dep(1000, 3600, 2664)]),
+    ...haps('B', 3, [dep(1000, 3600, 2665)]),
+  ]
+  const result = forms(input, { minCarriers: 5 })
+  expect(result.forms.map(f => [f.key, f.members.length])).toEqual([
+    ['0', 10],
+    ['r+65@1000', 6],
+  ])
+  expect(contradictions(input, result)).toEqual([])
+})
+
+test('rare changes that agree with no other stay rarer, however many there are', () => {
+  const input = [
+    ...haps('R', 10),
+    ...haps('A', 2, [dep(10_000, 20_000, 0)]),
+    ...haps('B', 2, [dep(10_000, 10_000, 10_000)]),
+  ]
+  const result = forms(input, { minCarriers: 3 })
+  expect(result.forms.map(f => [f.key, f.members.length])).toEqual([
+    ['0', 10],
+    [RARER_STATE, 4],
+  ])
+  expect(contradictions(input, result)).toEqual([])
+})
+
+test('rare changes stand together only within a tenth, not within the floor', () => {
+  const input = [
+    ...haps('R', 10),
+    ...inserting('A', 3, 1040),
+    ...inserting('B', 2, 1960),
+  ]
+  const result = forms(input, { minCarriers: 5, floorBp: 1000 })
+  expect(result.forms.map(f => [f.key, f.members.length])).toEqual([
+    ['0', 10],
+    [RARER_STATE, 5],
+  ])
+  expect(contradictions(input, result)).toEqual([])
+})
+
+// The +1100 state's stated carrier, at 1,105 bp, folds into +1000; its
+// carrier at 1,120 stands with the four at 1,180
+test('a rarer state stands only with the carrier whose marks it states', () => {
+  const input = [
+    ...haps('R', 10),
+    ...inserting('C', 5, 1000),
+    ...inserting('S', 2, 1105),
+    ...inserting('T', 1, 1120),
+    ...inserting('U', 4, 1180),
+  ]
+  const result = forms(input, { minCarriers: 5 })
+  expect(result.forms.map(f => [f.key, f.members.length])).toEqual([
+    ['0', 10],
+    ['+1000', 7],
+    ['+1200', 5],
+  ])
+  expect(result.forms[2]!.members).toContain('T0#1')
+  expect(result.rareCarriers).toEqual(['S0#1', 'S1#1'])
+  expect(contradictions(input, result)).toEqual([])
+})
+
+test('the rarer state that stands is the same for every order of the haplotypes', () => {
+  const inputs = [
+    straddling,
+    [
+      ...haps('R', 10),
+      ...inserting('A', 2, 9400),
+      ...inserting('B', 2, 9500),
+      ...inserting('C', 2, 9600),
+      ...inserting('D', 2, 10_600),
+    ],
+  ]
+  const read = (input: HaplotypeDepartures[]) => {
+    const result = forms(input, { minCarriers: 3 })
+    return JSON.stringify({
+      sites: result.sites.map(s => ({
+        ...s,
+        states: s.states.map(st => ({
+          ...st,
+          carriers: st.carriers.toSorted(),
+        })),
+      })),
+      forms: result.forms.map(f => ({ ...f, members: f.members.toSorted() })),
+      rareCarriers: result.rareCarriers.toSorted(),
+    })
+  }
+  let seed = 7
+  const shuffled = (input: HaplotypeDepartures[]) =>
+    input
+      .map(h => {
+        seed = (seed * 48_271) % 2_147_483_647
+        return { h, at: seed }
+      })
+      .toSorted((a, b) => a.at - b.at)
+      .map(({ h }) => h)
+  for (const input of inputs) {
+    const first = read(input)
+    expect(read(input.toReversed())).toEqual(first)
+    for (let n = 0; n < 5; n++) {
+      expect(read(shuffled(input))).toEqual(first)
+    }
+  }
+  expect(
+    forms(inputs[1]!, { minCarriers: 3 }).forms.map(f => [
+      f.key,
+      f.members.length,
+    ]),
+  ).toEqual([
+    ['0', 10],
+    ['+9600', 8],
+  ])
+})
+
+test('a haplotype of a rare form joins a state standing among the rarer only where it agrees closely', () => {
+  const input = [
+    ...haps('R', 30),
+    ...haps('C', 8, [dep(20_000, 20_000, 1500)]),
+    ...haps('A', 3, [dep(20_000, 20_000, 2540), dep(60_000, 60_000, 5000)]),
+    ...haps('B', 3, [dep(20_000, 20_000, 2560), dep(60_000, 60_000, 5000)]),
+    ...haps('Y', 8, [dep(60_000, 60_000, 5000)]),
+    hap('J#1', [dep(20_000, 20_000, 2000), dep(60_000, 60_000, 5000)]),
+  ]
+  const result = forms(input, { minCarriers: 5, floorBp: 1000 })
+  expect(result.forms.map(f => [f.key, f.members.length])).toEqual([
+    ['0|0', 30],
+    ['+1500|0', 8],
+    ['0|+5000', 8],
+    ['+2600|+5000', 6],
+    [OTHER_STATE, 1],
+  ])
+  expect(result.forms[4]!.members).toEqual(['J#1'])
+  expect(contradictions(input, result)).toEqual([])
+})
+
+test('the checker reports a member agreeing with a state standing among the rarer, but not closely', () => {
+  const input = [
+    ...haps('R', 10),
+    ...inserting('A', 3, 1040),
+    ...inserting('B', 2, 1960),
+  ]
+  const result = forms(input, { minCarriers: 5, floorBp: 1000 })
+  const byTheFloor = {
+    ...result,
+    forms: result.forms.map(f => ({
+      ...f,
+      states: f.states.map(s => (s === RARER_STATE ? '+1000' : s)),
+    })),
+  }
+  expect(
+    contradictions(input, byTheFloor).map(c => [c.kind, c.haplotype]),
+  ).toEqual([
+    ['loose', 'B0#1'],
+    ['loose', 'B1#1'],
+  ])
+})
+
+test('a state standing among the rarer states the size nearest the median of those who stand', () => {
+  const input = [
+    ...haps('R', 10),
+    ...inserting('A', 2, 9000),
+    ...inserting('B', 2, 9840),
+    ...inserting('C', 2, 9860),
+  ]
+  const result = forms(input, { minCarriers: 5 })
+  expect(result.forms.map(f => [describeForm(f), f.members.length])).toEqual([
+    ['ref', 10],
+    ['ins 9.84kb', 6],
+  ])
+  expect(contradictions(input, result)).toEqual([])
+})
+
 test('a change at another place in a site is another state, never folded into it', () => {
   const result = forms(
     [

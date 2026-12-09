@@ -86,7 +86,9 @@ export interface Site {
  * own changes agreeing with it there (formContradictions checks this).
  * `states` holds a SiteState key per informative site, `.` (NO_CALL_STATE)
  * where the form's walks do not span it, and `~` (RARER_STATE) for a change
- * too rare to stand alone that agrees with no common state; `key` joins them.
+ * that agrees with no state the site keeps, where fewer than minCarriers of
+ * the haplotypes `~` there fit closely any one rarer state one of them states;
+ * `key` joins them.
  * `marks` are its states' marks in R order, those of shared sites included,
  * and `net` sums them, counting at each site a piece that two summed sites
  * share. The `other` form, key `*` (OTHER_STATE), holds the haplotypes no
@@ -120,11 +122,14 @@ export interface FormsOptions {
 
 /**
  * The forms a window's haplotypes fall into. `informative` indexes the sites
- * where a second state has minCarriers. `placed` counts the haplotypes in a
+ * where the forms differ, or state no call or `~`, whatever the carriers of
+ * their states. `placed` counts the haplotypes in a
  * form, and `unplaced` lists those with no call in the window and no form.
  * `pastEdge` lists those of `unplaced` with a change touching the window that
  * runs past one of its edges.
- * `rareCarriers` carry a state or a form too rare to stand alone.
+ * `rareCarriers` carry a state too rare to stand alone, folded into a common
+ * state or `~`, or a form too rare to stand alone; a state standing among the
+ * rarer stands alone.
  */
 export interface StructuralForms {
   sites: Site[]
@@ -144,8 +149,8 @@ export const STRUCTURAL_BP = 50
 export const FLOOR_PRESETS = [50, 1000, 10_000] as const
 
 // A form's state at a site where it keeps R's structure, where its walks have
-// no call, where it makes a change too rare to stand alone that agrees with no
-// common state, and the `other` form's, which states nothing
+// no call, where it makes a change that agrees with no state the site keeps
+// and too few others fit to stand, and the `other` form's, which states nothing
 export const REFERENCE_STATE = '0'
 export const NO_CALL_STATE = '.'
 export const RARER_STATE = '~'
@@ -462,17 +467,42 @@ const kindsOf = (marks: Mark[]) =>
     .sort()
     .join(' ')
 
+/**
+ * Two net changes differ by under a tenth of the larger, or under the last
+ * figure a state key gives a change of `size`: `agrees` without its floor
+ * term. A rarer state stands with the haplotypes that agree with it closely,
+ * since no common state vouches for its size: by the floor alone, 1,040 and
+ * 1,960 bp inserted under a 1 kb floor would stand as one state of a size
+ * most of them do not have.
+ */
+export const agreesClosely = (a: number, b: number, size = 0) =>
+  Math.abs(a - b) <
+  Math.max(
+    0.1 * Math.max(Math.abs(a), Math.abs(b)),
+    size > 0 ? figureUnit(size) : 0,
+  )
+
+const marksAgreeBy = (
+  a: Mark[],
+  b: Mark[],
+  same: (x: number, y: number, size?: number) => boolean,
+) =>
+  kindsOf(a) === kindsOf(b) &&
+  same(
+    sumDelta(a),
+    sumDelta(b),
+    Math.max(largestChange(a), largestChange(b)),
+  ) &&
+  same(largestChange(a), largestChange(b))
+
 // Two sets of marks at one site make the same kinds of change and agree in net
 // change and in largest change
 export const statesAgree = (a: Mark[], b: Mark[], floorBp: number) =>
-  kindsOf(a) === kindsOf(b) &&
-  agrees(
-    sumDelta(a),
-    sumDelta(b),
-    floorBp,
-    Math.max(largestChange(a), largestChange(b)),
-  ) &&
-  agrees(largestChange(a), largestChange(b), floorBp)
+  marksAgreeBy(a, b, (x, y, size) => agrees(x, y, floorBp, size))
+
+// The same, agreeing closely
+export const statesAgreeClosely = (a: Mark[], b: Mark[]) =>
+  marksAgreeBy(a, b, agreesClosely)
 
 const covers = (covered: [number, number][], start: number, end: number) =>
   covered.some(([a, b]) => a <= start && b >= end)
@@ -679,10 +709,17 @@ function sitesOver(
  * window. Each haplotype's own marks make its state at a site, so a change
  * nested in another counts once. A state with fewer than minCarriers folds
  * only into a common state its change agrees with (`agrees`; where the site
- * keys on place, change by change, each pair covering half of each other),
- * and is `~` where none does; a no call stays
- * one. A haplotype whose form has fewer than minCarriers joins the largest
- * common form whose every state fits it, or `other`.
+ * keys on place, change by change, each pair covering half of each other).
+ * Among the haplotypes left over, a rarer state that minCarriers of them fit
+ * closely (`agreesClosely`), its own stated carrier one of them, stands as a
+ * state of the site and takes them, the one the most fit first (mostFitting).
+ * So a haplotype is `~` at a site only where its change agrees with no state
+ * the site keeps, and fewer than minCarriers of the haplotypes left `~` there
+ * fit closely any one rarer state one of them states; a no call stays one. A
+ * haplotype whose form has fewer than minCarriers joins the largest common
+ * form whose every state fits it, closely where the state stands among the
+ * rarer, or `other`. So every haplotype in a state standing among the rarer
+ * agrees with it closely.
  */
 export function structuralForms(
   input: HaplotypeDepartures[],
@@ -789,17 +826,20 @@ export function structuralForms(
         raw.some((states, i) => !edge[i]! && states[j] !== NO_CALL_STATE)),
   )
   const placed = haplotypes.flatMap((_, j) => (isPlaced[j]! ? [j] : []))
-  const fits = (j: number, i: number, state: SiteState) => {
-    const own = marksAt[j]!.get(i) ?? []
-    return summed[i]!
-      ? statesAgree(state.marks, own, floorBp)
-      : pairOneToOne(
-          state.marks,
-          own,
-          (a, b) =>
-            halfCover(spanOf(a), spanOf(b)) && statesAgree([a], [b], floorBp),
-        )
-  }
+  const fitsBy =
+    (same: (a: Mark[], b: Mark[]) => boolean) =>
+    (j: number, i: number, state: SiteState) => {
+      const own = marksAt[j]!.get(i) ?? []
+      return summed[i]!
+        ? same(state.marks, own)
+        : pairOneToOne(
+            state.marks,
+            own,
+            (a, b) => halfCover(spanOf(a), spanOf(b)) && same([a], [b]),
+          )
+    }
+  const fits = fitsBy((a, b) => statesAgree(a, b, floorBp))
+  const fitsClosely = fitsBy(statesAgreeClosely)
   const rare = new Set<string>()
   const sites: Site[] = []
   const keyed: number[] = []
@@ -818,6 +858,7 @@ export function structuralForms(
     const ranked = [...carriers].sort(
       (a, b) => b[1].length - a[1].length || (a[0] < b[0] ? -1 : 1),
     )
+    const statedBy = new Map<string, number>()
     const siteStates = ranked.flatMap(([key, js]) => {
       if (key === NO_CALL_STATE) {
         return []
@@ -831,6 +872,7 @@ export function structuralForms(
             (haplotypes[a.j]!.haplotype < haplotypes[b.j]!.haplotype ? -1 : 1),
         )
       const median = byDelta[Math.floor(byDelta.length / 2)]!
+      statedBy.set(key, median.j)
       return [
         {
           key,
@@ -851,26 +893,57 @@ export function structuralForms(
     if (!edge[i]!) {
       const common = siteStates.filter(s => s.carriers.length >= minCarriers)
       keyed.push(i)
-      folded.push(
-        states.map((state, j) => {
-          const stays =
-            keepRare ||
-            !isPlaced[j]! ||
-            state === NO_CALL_STATE ||
-            state === REFERENCE_STATE ||
-            (carriers.get(state)?.length ?? 0) >= minCarriers
-          if (!stays) {
-            rare.add(haplotypes[j]!.haplotype)
-          }
-          const into = stays ? [] : common.filter(s => fits(j, i, s))
-          return stays
-            ? state
-            : into.length > 0
-              ? nearest(into, s => s.delta, sumDelta(marksAt[j]!.get(i) ?? []))
-                  .key
-              : RARER_STATE
-        }),
+      const stays = states.map(
+        (state, j) =>
+          keepRare ||
+          !isPlaced[j]! ||
+          state === NO_CALL_STATE ||
+          state === REFERENCE_STATE ||
+          (carriers.get(state)?.length ?? 0) >= minCarriers,
       )
+      const fold = states.map((state, j) => {
+        const into = stays[j]! ? [] : common.filter(s => fits(j, i, s))
+        return stays[j]!
+          ? state
+          : into.length > 0
+            ? nearest(into, s => s.delta, sumDelta(marksAt[j]!.get(i) ?? []))
+                .key
+            : RARER_STATE
+      })
+      const rarer = siteStates.filter(
+        s => s.key !== REFERENCE_STATE && s.carriers.length < minCarriers,
+      )
+      const left = placed.filter(j => fold[j] === RARER_STATE)
+      let fitting = rarer.map(state => ({
+        state,
+        fit: left.filter(j => fitsClosely(j, i, state)),
+      }))
+      const stood = new Set<number>()
+      const netAt = (j: number) => sumDelta(marksAt[j]!.get(i) ?? [])
+      const rank = (f: (typeof fitting)[number]) => ({
+        ...f,
+        own: f.fit.filter(j => states[j] === f.state.key).length,
+        off: Math.abs(f.state.delta - medianOf(f.fit.map(netAt))),
+      })
+      let most = mostFitting(fitting.map(rank), statedBy)
+      while (most && most.fit.length >= minCarriers) {
+        const { state, fit } = most
+        for (const j of fit) {
+          fold[j] = state.key
+          stood.add(j)
+        }
+        fitting = fitting.map(f => ({
+          state: f.state,
+          fit: f.fit.filter(j => !stood.has(j)),
+        }))
+        most = mostFitting(fitting.map(rank), statedBy)
+      }
+      for (const j of placed) {
+        if (!stays[j]! && !stood.has(j)) {
+          rare.add(haplotypes[j]!.haplotype)
+        }
+      }
+      folded.push(fold)
     }
   })
   const byKey = new Map<string, { states: string[]; members: string[] }>()
@@ -897,7 +970,9 @@ export function structuralForms(
       (isPlainState(key) &&
         isPlainState(own) &&
         !!state &&
-        fits(j, keyed[k]!, state))
+        (state.carriers.length < minCarriers
+          ? fitsClosely(j, keyed[k]!, state)
+          : fits(j, keyed[k]!, state)))
     )
   }
   const largestFirst = kept.toSorted(
@@ -1000,6 +1075,27 @@ function extent(haplotypes: HaplotypeDepartures[]) {
   }
   return start <= end ? { start, end } : { start: 0, end: 0 }
 }
+
+// Of the states whose stated carrier (`statedBy`) is among those fitting it,
+// the one the most fit, then the most of its own carriers among them, then
+// the one whose change is nearest the median of theirs (`off`), then the
+// first by key
+const mostFitting = (
+  fitting: { state: SiteState; fit: number[]; own: number; off: number }[],
+  statedBy: Map<string, number>,
+) =>
+  fitting
+    .filter(f => f.fit.includes(statedBy.get(f.state.key)!))
+    .toSorted(
+      (a, b) =>
+        b.fit.length - a.fit.length ||
+        b.own - a.own ||
+        a.off - b.off ||
+        (a.state.key < b.state.key ? -1 : 1),
+    )[0]
+
+const medianOf = (ns: number[]) =>
+  ns.toSorted((a, b) => a - b)[Math.floor(ns.length / 2)] ?? 0
 
 // The first of `items` whose value is nearest `target`
 function nearest<T>(items: T[], value: (item: T) => number, target: number) {

@@ -118,7 +118,7 @@ Forms that become identical at a higher floor merge.
 | `placed`       | How many haplotypes are in a form, so a form's share is its members over `placed`          |
 | `unplaced`     | The haplotypes with no call in the window and no form                                      |
 | `pastEdge`     | Those of `unplaced` with a change touching the window that runs past one of its edges      |
-| `rareCarriers` | The haplotypes with a state or form under `minCarriers`                                    |
+| `rareCarriers` | The haplotypes with a state or form under `minCarriers` that does not stand as a state     |
 
 - A mark has `kind`, `refStart`, `refEnd`, `refLength`, `altLength` and `delta`
 - A mark in a result also has its `site` and its `state` key at that site
@@ -126,12 +126,12 @@ Forms that become identical at a higher floor merge.
 - The last form can be `other`, with key `OTHER_STATE`. It holds the haplotypes
   no common form fits, and has no marks
 
-| State key constant | Meaning                                        |
-| ------------------ | ---------------------------------------------- |
-| `REFERENCE_STATE`  | No change                                      |
-| `NO_CALL_STATE`    | No call                                        |
-| `RARER_STATE`      | A rare change that agrees with no common state |
-| `OTHER_STATE`      | The key of the `other` form                    |
+| State key constant | Meaning                                                                                                     |
+| ------------------ | ----------------------------------------------------------------------------------------------------------- |
+| `REFERENCE_STATE`  | No change                                                                                                   |
+| `NO_CALL_STATE`    | No call                                                                                                     |
+| `RARER_STATE`      | A rare change that agrees with no state the site keeps, where too few others agree with it closely to stand |
+| `OTHER_STATE`      | The key of the `other` form                                                                                 |
 
 ## Mark kinds
 
@@ -175,24 +175,28 @@ Forms that become identical at a higher floor merge.
 
 ## Grouping rules
 
-| Rule         | Decision                                                                                                                          |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| Floor        | Changes under 50 bp are left out. At a site up to 1 kb wide the floor applies to a haplotype's net change over the site           |
-| Join         | Departures of one haplotype less than `joinBp` apart join. One under 50 bp on both sides joins only another such                  |
-| Sites        | A mark that `minCarriers` haplotypes share is common, and overlapping common marks form one site                                  |
-| States       | A state is one kind of change at one size, to 2 significant figures. At a site wider than 1 kb it also has a place                |
-| Rare states  | A state under `minCarriers` folds into the nearest common state it agrees with, and is `rarer` where it agrees with none          |
-| Rare forms   | A haplotype in a form under `minCarriers` joins the largest common form it agrees with at every site, and `other` where none fits |
-| No calls     | A haplotype has no call at a site its walks do not span inside the window, or where two of its walks cover the same reference     |
-| Edge sites   | A site where most haplotypes have no call is `edge` and left out of the form key                                                  |
-| Shared sites | A site where every form has the same state is `shared`, left out of the key and out of `formTag`                                  |
+| Rule         | Decision                                                                                                                                                                                                                                |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Floor        | Changes under 50 bp are left out. At a site up to 1 kb wide the floor applies to a haplotype's net change over the site                                                                                                                 |
+| Join         | Departures of one haplotype less than `joinBp` apart join. One under 50 bp on both sides joins only another such                                                                                                                        |
+| Sites        | A mark that `minCarriers` haplotypes share is common, and overlapping common marks form one site                                                                                                                                        |
+| States       | A state is one kind of change at one size, to 2 significant figures. At a site wider than 1 kb it also has a place                                                                                                                      |
+| Rare states  | A state under `minCarriers` folds into the nearest common state it agrees with. Where it agrees with none, a rare state that `minCarriers` of those left over agree with closely stands as a state and takes them; the rest are `rarer` |
+| Rare forms   | A haplotype in a form under `minCarriers` joins the largest common form it agrees with at every site, and `other` where none fits                                                                                                       |
+| No calls     | A haplotype has no call at a site its walks do not span inside the window, or where two of its walks cover the same reference                                                                                                           |
+| Edge sites   | A site where most haplotypes have no call is `edge` and left out of the form key                                                                                                                                                        |
+| Shared sites | A site where every form has the same state is `shared`, left out of the key and out of `formTag`                                                                                                                                        |
 
 - Two marks are shared where each covers at least half of the other on the
   reference
-- Two changes agree in any of three cases:
+- Two changes agree in any of four cases:
   - Both are under the floor
   - They differ by less than the floor
   - They differ by less than a tenth of the larger
+  - They differ by less than the last figure a state key gives their size: 1 kb
+    for 10-99 kb
+- Two changes agree closely in the last two cases. A rare state stands only with
+  changes that agree with it closely, since no common state vouches for its size
 - `foldRareForms: false` keeps every haplotype's state at every site. Use it for
   a scorer that compares sizes
 

@@ -6,6 +6,7 @@ import {
   STRUCTURAL_BP,
   SUMMED_SITE_BP,
   agrees,
+  agreesClosely,
   changeKind,
 } from './structuralForms.ts'
 
@@ -23,6 +24,12 @@ import type { Departure, HaplotypeDepartures } from './walkDepartures.ts'
  *   site's part inside the window
  * - `hidden`: the form states no call where they do
  * - `rarer`: the form states a rarer change where the member makes none
+ * - `unstood`: the form states a rarer change where minCarriers or more of
+ *   the haplotypes stated rarer there, the member among them, carry or fit
+ *   closely one rarer state, one of them making the changes it states, so it
+ *   stands
+ * - `loose`: the form states a rarer state that stands, and the member's
+ *   changes there agree with it, but not closely
  * - `count`: at a site wider than SUMMED_SITE_BP, the member makes more or
  *   fewer changes there than the form states
  * - `place`: at such a site, as many, but they and the form's marks pair
@@ -43,6 +50,8 @@ export type ContradictionKind =
   | 'size'
   | 'kind'
   | 'rarer'
+  | 'unstood'
+  | 'loose'
   | 'count'
   | 'place'
   | 'unsited'
@@ -267,7 +276,8 @@ function statedKey(result: StructuralForms, form: Form, site: number) {
  * changes agree with the state's; at a wider site its changes pair one-to-one
  * with the state's marks, each pair covering half of each other and agreeing
  * in net change, size and kind.
- * Agreement is structuralForms' `agrees`, the one definition the two share.
+ * Agreement is structuralForms' `agrees`, and for a rarer state standing its
+ * `agreesClosely`, the definitions the two share.
  */
 export function formContradictions(
   input: HaplotypeDepartures[],
@@ -295,6 +305,25 @@ export function formContradictions(
     netAgrees(a, b) && agrees(a.size, b.size, floorBp)
   const kindAgrees = (a: Change, b: Change) =>
     sizeAgrees(a, b) && a.kind === b.kind
+  const fitsClosely = (stated: Change[], own: Change[], summed: boolean) =>
+    summed
+      ? kindsOf(stated) === kindsOf(own) &&
+        agreesClosely(
+          sum(stated.map(c => c.delta)),
+          sum(own.map(c => c.delta)),
+          Math.max(largest(stated), largest(own)),
+        ) &&
+        agreesClosely(largest(stated), largest(own))
+      : pairOneToOne(
+          stated,
+          own,
+          (a, b) =>
+            halfCover(a, b) &&
+            a.kind === b.kind &&
+            agreesClosely(a.delta, b.delta, Math.max(a.size, b.size)) &&
+            agreesClosely(a.size, b.size),
+        )
+  const rarerAt = new Map<number, { name: string; own: Change[] }[]>()
   for (const form of result.forms) {
     for (const name of form.members) {
       const h = byName.get(name)
@@ -361,6 +390,7 @@ export function formContradictions(
             if (own.length === 0) {
               add('rarer', i, floorBp, ownNet)
             }
+            rarerAt.set(i, [...(rarerAt.get(i) ?? []), { name, own }])
           } else if (summed) {
             if (
               !agrees(
@@ -387,7 +417,52 @@ export function formContradictions(
           } else if (!pairOneToOne(stated, own, kindAgrees)) {
             add('kind', i, statedNet, ownNet)
           }
+          const state = site.states.find(s => s.key === key)
+          if (
+            called &&
+            key !== REFERENCE_STATE &&
+            key !== RARER_STATE &&
+            state !== undefined &&
+            state.carriers.length < result.minCarriers &&
+            !fitsClosely(stated, own, summed)
+          ) {
+            add('loose', i, statedNet, ownNet)
+          }
         }
+      })
+    }
+  }
+  for (const [i, rarer] of rarerAt) {
+    const site = sites[i]!
+    const summed = site.refEnd - site.refStart <= SUMMED_SITE_BP
+    const unstood = new Map<string, number>()
+    for (const state of site.states) {
+      if (
+        state.key !== REFERENCE_STATE &&
+        state.carriers.length < result.minCarriers
+      ) {
+        const stated = statedChanges(site, state.key)
+        const fit = rarer.filter(({ own }) => fitsClosely(stated, own, summed))
+        const statedBy = fit.some(
+          ({ name, own }) =>
+            state.carriers.includes(name) &&
+            kindsOf(own) === kindsOf(stated) &&
+            sum(own.map(c => c.delta)) === sum(stated.map(c => c.delta)),
+        )
+        if (statedBy && fit.length >= result.minCarriers) {
+          for (const { name } of fit) {
+            unstood.set(name, Math.max(unstood.get(name) ?? 0, fit.length))
+          }
+        }
+      }
+    }
+    for (const [name, count] of unstood) {
+      out.push({
+        kind: 'unstood',
+        haplotype: name,
+        site: i,
+        stated: count,
+        own: 0,
       })
     }
   }
