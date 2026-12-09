@@ -33,7 +33,7 @@ import type { Departure, HaplotypeDepartures } from './walkDepartures.ts'
  * - `count`: at a site wider than SUMMED_SITE_BP, the member makes more or
  *   fewer changes there than the form states
  * - `place`: at such a site, as many, but they and the form's marks pair
- *   one-to-one on no pairing of changes that cover half of each other: one
+ *   one-to-one on no pairing of changes at one place: one
  *   lies elsewhere in the site
  * - `net`: at a summed site, the member's net change there and the form's
  *   disagree; at a wider one, such pairings exist, but none pairs only
@@ -95,13 +95,19 @@ const touches = (
   end: number,
 ) => m.refStart <= end && m.refEnd >= start
 
-// Whether each of two changes covers at least half of the other on R, a
-// point taking 1 bp
-const halfCover = (a: Change, b: Change) => {
+// Whether two changes are at one place on R, a point taking 1 bp: each covers
+// at least half of the other, or they overlap and their starts and their ends
+// each lie under `joinBp` apart
+const samePlace = (a: Change, b: Change, joinBp: number) => {
   const aEnd = Math.max(a.refEnd, a.refStart + 1)
   const bEnd = Math.max(b.refEnd, b.refStart + 1)
   const overlap = Math.min(aEnd, bEnd) - Math.max(a.refStart, b.refStart)
-  return 2 * overlap >= aEnd - a.refStart && 2 * overlap >= bEnd - b.refStart
+  return (
+    (2 * overlap >= aEnd - a.refStart && 2 * overlap >= bEnd - b.refStart) ||
+    (overlap > 0 &&
+      Math.abs(a.refStart - b.refStart) < joinBp &&
+      Math.abs(aEnd - bEnd) < joinBp)
+  )
 }
 
 const sum = (ns: number[]) => ns.reduce((s, n) => s + n, 0)
@@ -274,7 +280,7 @@ function statedKey(result: StructuralForms, form: Form, site: number) {
  * SUMMED_SITE_BP wide its plain pieces there add up to one change where they
  * reach the floor, and its net and largest change and the kinds of its
  * changes agree with the state's; at a wider site its changes pair one-to-one
- * with the state's marks, each pair covering half of each other and agreeing
+ * with the state's marks, each pair at one place and agreeing
  * in net change, size and kind.
  * Agreement is structuralForms' `agrees`, and for a rarer state standing its
  * `agreesClosely`, the definitions the two share.
@@ -299,7 +305,7 @@ export function formContradictions(
     )
   }
   const netAgrees = (a: Change, b: Change) =>
-    halfCover(a, b) &&
+    samePlace(a, b, joinBp) &&
     agrees(a.delta, b.delta, floorBp, Math.max(a.size, b.size))
   const sizeAgrees = (a: Change, b: Change) =>
     netAgrees(a, b) && agrees(a.size, b.size, floorBp)
@@ -318,7 +324,7 @@ export function formContradictions(
           stated,
           own,
           (a, b) =>
-            halfCover(a, b) &&
+            samePlace(a, b, joinBp) &&
             a.kind === b.kind &&
             agreesClosely(a.delta, b.delta, Math.max(a.size, b.size)) &&
             agreesClosely(a.size, b.size),
@@ -408,7 +414,9 @@ export function formContradictions(
             }
           } else if (stated.length !== own.length) {
             add('count', i, stated.length, own.length)
-          } else if (!pairOneToOne(stated, own, halfCover)) {
+          } else if (
+            !pairOneToOne(stated, own, (a, b) => samePlace(a, b, joinBp))
+          ) {
             add('place', i, statedNet, ownNet)
           } else if (!pairOneToOne(stated, own, netAgrees)) {
             add('net', i, statedNet, ownNet)

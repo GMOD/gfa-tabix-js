@@ -892,6 +892,28 @@ test('a state standing among the rarer states the size nearest the median of tho
   expect(contradictions(input, result)).toEqual([])
 })
 
+// J inserts 8,960 bp and 52 bp nine bases on, one run a join long, where I
+// inserts 9,000 bp at a point, inside D's deletion
+test('a change a join apart from the common one at its place is that change', () => {
+  const input = [
+    ...haps('R', 10),
+    ...haps('D', 10, [dep(10_000, 30_000, 0)]),
+    ...haps('I', 6, [dep(20_000, 20_000, 9000)]),
+    ...haps('J', 3, [dep(20_000, 20_000, 8960), dep(20_009, 20_009, 52)]),
+  ]
+  const result = forms(input, { minCarriers: 5 })
+  expect(result.sites.map(s => [s.refStart, s.refEnd])).toEqual([
+    [10_000, 30_000],
+  ])
+  expect(result.forms.map(f => [f.key, f.members.length])).toEqual([
+    ['0', 10],
+    ['-20000@10000', 10],
+    ['+9000@20000', 9],
+  ])
+  expect(result.rareCarriers).toEqual([])
+  expect(contradictions(input, result)).toEqual([])
+})
+
 test('a change at another place in a site is another state, never folded into it', () => {
   const result = forms(
     [

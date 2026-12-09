@@ -188,7 +188,8 @@ Forms that become identical at a higher floor merge.
 | Shared sites | A site where every form has the same state is `shared`, left out of the key and out of `formTag`                                                                                                                                        |
 
 - Two marks are shared where each covers at least half of the other on the
-  reference
+  reference, or where they overlap and their starts and their ends each lie
+  under `joinBp` apart, since departures that near join into one change
 - Two changes agree in any of four cases:
   - Both are under the floor
   - They differ by less than the floor

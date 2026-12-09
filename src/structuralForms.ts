@@ -43,11 +43,11 @@ export interface SiteMark extends Mark {
  * have it. `carriers` are the haplotypes
  * whose own marks give the state, before any folding. `0` is R's structure.
  * At a site wider than SUMMED_SITE_BP each change keys on its size and its
- * place, `-20000@1000`: the first span of the common spans it joins, each
- * covering half of every other, or its own span where it is rarer
+ * place, `-20000@1000`: the first span of the common spans it joins, every
+ * two of them one place (samePlace), or its own span where it is rarer
  * (commonMarks), written as its start, or as `1000-21000` where a place of
  * the same size starts there too. So every carrier's marks pair one-to-one
- * with `marks`, each pair covering half of each other.
+ * with `marks`, each pair one place.
  */
 export interface SiteState {
   key: string
@@ -58,7 +58,7 @@ export interface SiteState {
 
 /**
  * A mark is common where at least minCarriers haplotypes share it, two marks
- * shared where each covers at least half of the other on R, and overlapping
+ * shared where their spans on R are one place (samePlace), and overlapping
  * common marks make one site, whose span is theirs. A rarer mark, or a summed
  * change holding one, states itself at every site it overlaps, so one
  * haplotype's long departure leaves the sites it crosses apart; rarer marks
@@ -527,6 +527,19 @@ const spanOf = (m: Pick<Mark, 'refStart' | 'refEnd'>): Span => ({
   end: Math.max(m.refEnd, m.refStart + 1),
 })
 
+/**
+ * Whether two spans on R are one place: each covers half of the other, or
+ * they overlap and their starts and their ends each lie under `joinBp` apart.
+ * Departures nearer than `joinBp` join into one run, so a run's ends are known
+ * to that much: 28 kb inserted alone and 28 kb inserted with 52 bp nine bases
+ * on are one insertion at one place.
+ */
+const samePlace = (a: Span, b: Span, joinBp: number) =>
+  halfCover(a, b) ||
+  (Math.min(a.end, b.end) > Math.max(a.start, b.start) &&
+    Math.abs(a.start - b.start) < joinBp &&
+    Math.abs(a.end - b.end) < joinBp)
+
 // Whether `as` and `bs` pair one-to-one with `pairs` true of every pair
 function pairOneToOne<T>(as: T[], bs: T[], pairs: (a: T, b: T) => boolean) {
   const holder = bs.map(() => -1)
@@ -563,16 +576,17 @@ const firstFrom = (spans: Span[], from: number) => {
 // Spans by start, then end
 const byStartEnd = (a: Span, b: Span) => a.start - b.start || a.end - b.end
 
-// Marks of at least `minCarriers` haplotypes, two marks shared where they
-// half-cover each other, and each mark's place: spans every two of which
-// half-cover each other, named by the first. The common spans take places
+// Marks of at least `minCarriers` haplotypes, two marks shared where their
+// spans are one place (samePlace), and each mark's place: spans every two of
+// which are one place, named by the first. The common spans take places
 // most carried first, then by start and end, each joining the place whose
-// spans it all half-covers with the most carriers, then the earliest start
-// and end, or starting its own, and a rarer mark's place is its own span.
+// spans it is all one place with that has the most carriers, then the
+// earliest start and end, or starting its own, and a rarer mark's place is
+// its own span.
 // Each span is one place's first at most, so these orders are total and the
 // places do not depend on the order of the haplotypes. Marks of one span
 // compare once, and a mark stops gathering sharers at minCarriers
-function commonMarks(marksBy: Mark[][], minCarriers: number) {
+function commonMarks(marksBy: Mark[][], minCarriers: number, joinBp: number) {
   const bySpan = new Map<string, Span & { marks: Mark[]; haps: Set<number> }>()
   marksBy.forEach((marks, hap) => {
     for (const m of marks) {
@@ -595,14 +609,14 @@ function commonMarks(marksBy: Mark[][], minCarriers: number) {
     }
   }
   all.forEach((a, i) => {
-    const half = (a.end - a.start) / 2
+    const reach = Math.max((a.end - a.start) / 2, joinBp)
     for (
       let j = i + 1;
-      j < all.length && all[j]!.start <= a.start + half;
+      j < all.length && all[j]!.start <= a.start + reach;
       j++
     ) {
       const b = all[j]!
-      if (halfCover(a, b)) {
+      if (samePlace(a, b, joinBp)) {
         gather(sharers[i]!, b.haps)
         gather(sharers[j]!, a.haps)
       }
@@ -610,8 +624,8 @@ function commonMarks(marksBy: Mark[][], minCarriers: number) {
   })
   const common = all.filter((_, i) => sharers[i]!.size >= minCarriers)
   // a span that half-covers another is at most twice as long, so a place
-  // whose first span it half-covers starts no earlier than twice its length
-  // before it
+  // whose first span is one place with it starts no earlier than twice its
+  // length, or joinBp, before it
   const places: (Span & { spans: Span[]; carriers: number })[] = []
   const placeOf = new Map<Span, Span>()
   for (const g of common.toSorted(
@@ -619,14 +633,17 @@ function commonMarks(marksBy: Mark[][], minCarriers: number) {
   )) {
     let best: (typeof places)[number] | undefined
     for (
-      let k = firstFrom(places, g.start - 2 * (g.end - g.start));
+      let k = firstFrom(
+        places,
+        g.start - Math.max(2 * (g.end - g.start), joinBp),
+      );
       k < places.length && places[k]!.start <= g.end;
       k++
     ) {
       const p = places[k]!
       if (
         (!best || (p.carriers - best.carriers || byStartEnd(best, p)) > 0) &&
-        p.spans.every(span => halfCover(span, g))
+        p.spans.every(span => samePlace(span, g, joinBp))
       ) {
         best = p
       }
@@ -709,7 +726,7 @@ function sitesOver(
  * window. Each haplotype's own marks make its state at a site, so a change
  * nested in another counts once. A state with fewer than minCarriers folds
  * only into a common state its change agrees with (`agrees`; where the site
- * keys on place, change by change, each pair covering half of each other).
+ * keys on place, change by change, each pair one place).
  * Among the haplotypes left over, a rarer state that minCarriers of them fit
  * closely (`agreesClosely`), its own stated carrier one of them, stands as a
  * state of the site and takes them, the one the most fit first (mostFitting).
@@ -741,7 +758,11 @@ export function structuralForms(
     haplotypePieces(h.departures, floorBp, joinBp, opts.window),
   )
   const marksBy = piecesBy.map(p => p.marks)
-  const { common: sharedMarks, place } = commonMarks(marksBy, minCarriers)
+  const { common: sharedMarks, place } = commonMarks(
+    marksBy,
+    minCarriers,
+    joinBp,
+  )
   const spans = siteSpans(marksBy.flat(), sharedMarks)
   const summed = spans.map(([a, b]) => b - a <= SUMMED_SITE_BP)
   const rawAt = piecesBy.map(({ marks, plain }) => {
@@ -835,7 +856,7 @@ export function structuralForms(
         : pairOneToOne(
             state.marks,
             own,
-            (a, b) => halfCover(spanOf(a), spanOf(b)) && same([a], [b]),
+            (a, b) => samePlace(spanOf(a), spanOf(b), joinBp) && same([a], [b]),
           )
     }
   const fits = fitsBy((a, b) => statesAgree(a, b, floorBp))
