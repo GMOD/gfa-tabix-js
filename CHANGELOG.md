@@ -1,3 +1,20 @@
+## [13.4.1](https://github.com/GMOD/gfa-tabix-js/compare/v13.4.0...v13.4.1) (2026-12-10)
+
+### Bug Fixes
+
+- A point on R no longer turns a chain's walked stretches round ([c15f7be](https://github.com/GMOD/gfa-tabix-js/commit/c15f7be9d4a7817e3f36befa0925b112c1c35536))
+
+  - `getFormsForRange` and the forms reads decide a chain's orientation from
+    its stretches along the reference path that have length; a zero-length
+    point, such as the far end of a departure whose fragment lies outside the
+    read, has no say unless the chain has nothing else
+  - A walk that runs against the reference and leaves it for a departure
+    rejoining far ahead now covers the stretch it walks, where it came back
+    with nothing covered
+  - Where a contig both jumps over the window and walks it elsewhere, the
+    window reads as that contig's second visit and has no call, where it read
+    as a deletion of the whole window
+
 ## [13.4.0](https://github.com/GMOD/gfa-tabix-js/compare/v13.3.0...v13.4.0) (2026-12-10)
 
 ### Bug Fixes
