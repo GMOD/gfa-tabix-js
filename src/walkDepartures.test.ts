@@ -4,7 +4,7 @@ import { AmbiguousSequenceError } from './refNames.ts'
 import { describeForm, structuralForms } from './structuralForms.ts'
 import { HollowWalkFile, walkFileFrom, walkFileOf } from './testing.ts'
 import { RegionTooLargeError, panSNHaplotypeOrSample } from './util.ts'
-import { walkDepartures } from './walkDepartures.ts'
+import { chainDepartures, walkDepartures } from './walkDepartures.ts'
 import { DepartureReadError } from './walkFile.ts'
 import { walkCut } from './walkRows.ts'
 
@@ -233,6 +233,31 @@ test('one flank is enough to tell an inversion from a walk stored back to front'
     covered: [[1700, 1800]],
     departures: [],
   })
+})
+
+test('a point on R where a chain rejoins far ahead does not turn round the stretches it walks', () => {
+  expect(
+    chainDepartures([
+      { kind: 'on', lo: 1000, hi: 1700, reversed: true },
+      { kind: 'own', bp: 1 },
+      { kind: 'on', lo: 100, hi: 999, reversed: true },
+      { kind: 'own', bp: 5000 },
+      { kind: 'on', lo: 9000, hi: 9000, reversed: false },
+    ]),
+  ).toEqual({
+    haplotype: '',
+    covered: [[100, 1700]],
+    departures: [{ refStart: 999, refEnd: 1000, altLength: 1, ...plain }],
+  })
+})
+
+test('a walk against R that departs and rejoins outside the cut covers what it walks', () => {
+  expect(
+    departuresOf(
+      [walk('A#1#c', '-4 -3 -2')],
+      [record('A#1#c', 1600, 50_000, '-100', '+90000')],
+    ),
+  ).toEqual([{ haplotype: 'A#1', covered: [[100, 1700]], departures: [] }])
 })
 
 test('a walk wholly inside an inversion reads as one stored back to front', () => {

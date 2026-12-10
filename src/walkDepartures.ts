@@ -246,14 +246,19 @@ function chainEvents(items: Item[], length: (id: number) => number) {
 }
 
 /**
- * Whether a chain reads R back to front. One that walks R only along it, or
- * only against it, reads that way. One that does both is forward where it
- * leaves R further along than it entered, so an inversion filling most of
- * the window does not turn round a walk whose flanks run forward; the bp
- * walked each way decide only for a chain that leaves R where it entered.
+ * Whether a chain reads R back to front, judged by its stretches with
+ * length: a point, such as a departure's end whose fragment the cut lacks,
+ * has no say unless the chain has nothing else. One that walks R only along
+ * it, or only against it, reads that way. One that does both is forward
+ * where it leaves R further along than it entered, so an inversion filling
+ * most of the window does not turn round a walk whose flanks run forward;
+ * the bp walked each way decide only for a chain that leaves R where it
+ * entered.
  */
 function readsBackToFront(events: Event[]) {
-  const stretches = events.filter(e => e.kind === 'on')
+  const all = events.filter(e => e.kind === 'on')
+  const walked = all.filter(e => e.hi > e.lo)
+  const stretches = walked.length > 0 ? walked : all
   const first = stretches[0]
   const last = stretches.at(-1)
   const bp = (reversed: boolean) =>
