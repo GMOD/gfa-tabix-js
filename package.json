@@ -66,9 +66,9 @@
     "@gmod/tabix": "^3.13.1",
     "@types/node": "^26.6.11",
     "git-cliff": "^2.14.2",
-    "oxfmt": "^0.81.0",
-    "oxlint": "^1.95.0",
-    "tsrs": "7.1.0-beta.tsrs5",
+    "oxfmt": "^0.82.0",
+    "oxlint": "^1.97.0",
+    "tsrs": "7.1.0-rc.2",
     "typescript": "7.1.1-rc",
     "vitest": "^5.1.2"
   },
