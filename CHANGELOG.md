@@ -1,3 +1,61 @@
+## [13.4.0](https://github.com/GMOD/gfa-tabix-js/compare/v13.3.0...v13.4.0) (2026-12-10)
+
+### Bug Fixes
+
+- A change a join apart from a common one at its place is that change ([928a5ed](https://github.com/GMOD/gfa-tabix-js/commit/928a5ed56b0312fb3e877f88ef75f2ce22ad9121))
+
+  - Two marks are at one place where each covers half of the other, or where
+    they overlap and their starts and their ends each lie under `joinBp`
+    apart. Departures nearer than `joinBp` join into one change, so a change's
+    ends are known only to that much
+  - So an insertion with a small one a few bases on, joined into one change, is
+    the common insertion at that place, and its haplotype is in that state
+    rather than `~`
+  - Marks are shared, placed, folded and checked by `formContradictions` by
+    this one rule
+- A small change across a window edge, read whole, keeps the call ([3347874](https://github.com/GMOD/gfa-tabix-js/commit/33478742f4e5ef8e57be9905ea7ef077992ecc5d))
+
+  - A change running past a window's edge made the reference under it no call
+    for its haplotype, however small, so a haplotype whose change at a site
+    was common could be left out of the forms as not aligned
+  - Now only a change with a side at the floor, which what the haplotype does
+    past the edge can undo, or one whose walks are read less than `joinBp`
+    past its far end, where more may join it, leaves its reference uncalled
+  - Any other change past the edge is known whole and counts as any change
+    inside the window, so a site that sums its changes sums it too, and the
+    forms agree with those of a window that holds it
+  - `formContradictions` holds forms to the same rule
+
+### Features
+
+- Rare states that agree closely stand together instead of `~` ([2cbff7b](https://github.com/GMOD/gfa-tabix-js/commit/2cbff7b5740d6e4cb67ac2492223353575749417))
+
+  - A state is a haplotype's change at a site, keyed by its kind and its size
+    to two figures. A haplotype is now `~` at a site only where its change
+    agrees with no state the site keeps, and fewer than `minCarriers` of the
+    haplotypes left `~` there agree closely with any one rarer state that one
+    of them carries. Before, the carriers of one change whose sizes rounded to
+    two keys, each under `minCarriers`, were all `~`
+  - Two changes agree closely where they differ by under a tenth of the larger,
+    or under the last figure a state key gives their size: `agrees` without its
+    floor term
+  - Where several rarer states could stand, the one the most haplotypes agree
+    with stands first, then the one with the most of its own carriers among
+    them, then the one whose size is nearest the median of theirs
+  - A haplotype of a form under `minCarriers` joins a form that states a rarer
+    state only where it agrees with that state closely
+  - A haplotype whose state stands among the rarer is no longer in
+    `rareCarriers`
+  - `formContradictions` reports `unstood` where `minCarriers` or more of the
+    haplotypes a site states as `~` agree closely with one rarer state, and
+    `loose` where a member agrees with a rarer state that stands, but not
+    closely
+
+### Other Changes
+
+- TypeScript moves to the 7.1 release candidate, 7.1.1-rc, exempt from the release-age quarantine with its native binaries, whose name pattern cannot pin a version ([1c5e1c5](https://github.com/GMOD/gfa-tabix-js/commit/1c5e1c51c2752805875e1dce8b30d5e0871712ad))
+- Before a version bump, scripts/claims-gate.sh packs the package and runs gfa-to-tabix's claims gate on ada with the tarball in place of the published one, on the plugin's and panbandage's routes and on jb2hubs main's page, and a red gate stops the release ([72f6202](https://github.com/GMOD/gfa-tabix-js/commit/72f6202ffbefb2c2d34c2eae78e172070e90b87c))
+
 ## [13.3.0](https://github.com/GMOD/gfa-tabix-js/compare/v13.2.4...v13.3.0) (2026-12-07)
 
 ### Features
