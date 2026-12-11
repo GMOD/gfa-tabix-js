@@ -1,3 +1,41 @@
+## [13.4.2](https://github.com/GMOD/gfa-tabix-js/compare/v13.4.1...v13.4.2) (2026-12-11)
+
+### Bug Fixes
+
+- A chain covers the R it walks and the R its forward crossings span ([59c7a95](https://github.com/GMOD/gfa-tabix-js/commit/59c7a95c8c07692326923254790bc005ffbc22a0))
+
+  - A chain's covered R is now its stretches with length along R and the R
+    each forward crossing spans, merged, where it was one span from its first
+    stretch to the furthest any reached. A point on R and a jump back cover
+    nothing of their own
+  - A chain beginning at the far end of a departure whose fragment the cut
+    lacks, such as a contig's jump back from 1.1 Mb ahead to walk the window a
+    second time, covered only that point, so the window read as covered once
+    and listed the departures of both visits under one call. Such a second
+    visit now meets the documented rule: R that two chains of a haplotype
+    reach has no call. At chr14:105.69 Mb on the HPRC GRCh38 walk file, four
+    haplotypes whose contigs walk the IGH window twice lose their call there,
+    and with it 919 calls the VCF disagreed with
+  - A haplotype whose only walk over the window follows such a jump gains the
+    call it lacked, as at chr15:20.60 and chr22:18.89 Mb
+  - A walk that jumps back no longer covers R it never walks: `+3 +4 +1`
+    covers 0-100 and 600-1700, not the 100-600 between
+  - A tandem copy inside one chain keeps its call, and the departures
+    `getFormsForRange` and `walkDepartures` list are as before
+
+### Chores
+
+- Chore: preversion holds the packed tarball to the nightly VCF check ([00127f4](https://github.com/GMOD/gfa-tabix-js/commit/00127f448ca396df18cbfcf2a2cb3f9036a7a38b))
+
+  - `scripts/vcf-gate.sh [tgz]` runs gfa-to-tabix's
+    `docs/walks-container/checks/vcf-nightly/gate-ada.sh` on ada, taken from
+    its origin/main, which reads the check's windows through the tarball's
+    `getFormsForRange` and holds every haplotype's call to HPRC's raw VCF and
+    to `expected.tsv`
+  - `scripts/claims-gate.sh` runs it last, on the tarball it packed for the
+    claims gate, so a release whose calls differ from the accepted ones stops
+    before it is tagged
+
 ## [13.4.1](https://github.com/GMOD/gfa-tabix-js/compare/v13.4.0...v13.4.1) (2026-12-10)
 
 ### Bug Fixes
