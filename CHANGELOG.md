@@ -1,3 +1,28 @@
+## [14.1.0](https://github.com/GMOD/gfa-tabix-js/compare/v14.0.0...v14.1.0) (2026-12-11)
+
+### Features
+
+- Forms reads report their phase through `onProgress` ([9981482](https://github.com/GMOD/gfa-tabix-js/commit/9981482b8033674d752f5934127611ddb70b3ba0))
+
+  - `getFormsForRange` and `getWholeFormsForRange` take `onProgress`, called
+    with a `FormsProgress` as the read moves to its next phase
+  - A phase is `records` (a whole-forms read reading the departure records that
+    say how far the changes touching the window run), then for each read of a
+    window `fetching` its compressed tiles, `cutting` the walks out of them and
+    `departures`, tracing each haplotype against the reference
+  - `fetching`, `cutting` and `departures` carry `read`, the window's read
+    counted from 1, and every phase carries the `start` and `end` it covers
+  - No phase carries a total: a whole-forms read learns whether it needs another
+    read only when the one before ends
+
+### Performance Improvements
+
+- A cut names each walk's haplotype once, not once per fragment ([b43a2d5](https://github.com/GMOD/gfa-tabix-js/commit/b43a2d5e24e2741f1137be4242b8bb8bdc0fcf1b))
+
+  - A cut that reads its walks abridged parsed the haplotype from the name of
+    every fragment and departure; it now does so once per walk, which took
+    0.6 s off a 10 s read of HLA class II
+
 ## [14.0.0](https://github.com/GMOD/gfa-tabix-js/compare/v13.4.2...v14.0.0) (2026-12-11)
 
 ### Bug Fixes
