@@ -1080,7 +1080,7 @@ export class InFullChoice {
       return held
     }
     const read = [...this.walks.values()].filter(walk => walk.read)
-    const every = [...names]
+    const every = [...new Set(names)]
     const unmatched =
       this.exactly === undefined && typeof this.asked === 'object'
         ? [...new Set(this.asked)].filter(
