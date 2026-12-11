@@ -272,10 +272,10 @@ function pairOneToOne<T>(as: T[], bs: T[], pairs: (a: T, b: T) => boolean) {
 
 // The state key a form states at a site: its key at an informative site, and
 // at a shared one the state of its marks there, R's where it has none; none
-// at an edge site or for `other`
+// for `other`
 function statedKey(result: StructuralForms, form: Form, site: number) {
   const k = result.informative.indexOf(site)
-  return form.key === OTHER_STATE || result.sites[site]!.edge
+  return form.key === OTHER_STATE
     ? undefined
     : k >= 0
       ? form.states[k]
@@ -287,7 +287,7 @@ function statedKey(result: StructuralForms, form: Form, site: number) {
 /**
  * Every place a structuralForms result states something of a member that the
  * member's own departures contradict, from the departures and the result's
- * statements alone: at each site that is not `edge`, of each form but
+ * statements alone: at each site, of each form but
  * `other`, the member's coverage against the form's call, and its changes
  * touching the site against the state's marks there. At a site at most
  * SUMMED_SITE_BP wide its plain pieces there add up to one change where they

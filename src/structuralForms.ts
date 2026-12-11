@@ -68,8 +68,9 @@ export interface SiteState {
  * part inside the window, so a mark beside a gap in them is no call, as is
  * one under a run past a window edge that what the haplotype runs beyond it,
  * unread, could make a mark of or undo (unreadPast). An
- * `edge` site is one most haplotypes in the window have no call at, which no
- * form key holds and no form states anything of. A `shared` site is one where
+ * `edge` site is one most haplotypes in the window have no call at; forms
+ * key it as any other, a haplotype with no call there stating `.`. A
+ * `shared` site is one where
  * every form but `other` is in one state, a call. Every other site is
  * informative.
  */
@@ -83,7 +84,7 @@ export interface Site {
 }
 
 /**
- * Haplotypes with one state at every site that is not an edge, each member's
+ * Haplotypes with one state at every site, each member's
  * own changes agreeing with it there (formContradictions checks this).
  * `states` holds a SiteState key per informative site, `.` (NO_CALL_STATE)
  * where the form's walks do not span it, and `~` (RARER_STATE) for a change
@@ -938,61 +939,58 @@ export function structuralForms(
       covered: placed.length - (carriers.get(NO_CALL_STATE)?.length ?? 0),
       states: siteStates,
     })
-    if (!edge[i]!) {
-      const common = siteStates.filter(s => s.carriers.length >= minCarriers)
-      keyed.push(i)
-      const stays = states.map(
-        (state, j) =>
-          keepRare ||
-          !isPlaced[j]! ||
-          state === NO_CALL_STATE ||
-          state === REFERENCE_STATE ||
-          (carriers.get(state)?.length ?? 0) >= minCarriers,
-      )
-      const fold = states.map((state, j) => {
-        const into = stays[j]! ? [] : common.filter(s => fits(j, i, s))
-        return stays[j]!
-          ? state
-          : into.length > 0
-            ? nearest(into, s => s.delta, sumDelta(marksAt[j]!.get(i) ?? []))
-                .key
-            : RARER_STATE
-      })
-      const rarer = siteStates.filter(
-        s => s.key !== REFERENCE_STATE && s.carriers.length < minCarriers,
-      )
-      const left = placed.filter(j => fold[j] === RARER_STATE)
-      let fitting = rarer.map(state => ({
-        state,
-        fit: left.filter(j => fitsClosely(j, i, state)),
+    const common = siteStates.filter(s => s.carriers.length >= minCarriers)
+    keyed.push(i)
+    const stays = states.map(
+      (state, j) =>
+        keepRare ||
+        !isPlaced[j]! ||
+        state === NO_CALL_STATE ||
+        state === REFERENCE_STATE ||
+        (carriers.get(state)?.length ?? 0) >= minCarriers,
+    )
+    const fold = states.map((state, j) => {
+      const into = stays[j]! ? [] : common.filter(s => fits(j, i, s))
+      return stays[j]!
+        ? state
+        : into.length > 0
+          ? nearest(into, s => s.delta, sumDelta(marksAt[j]!.get(i) ?? [])).key
+          : RARER_STATE
+    })
+    const rarer = siteStates.filter(
+      s => s.key !== REFERENCE_STATE && s.carriers.length < minCarriers,
+    )
+    const left = placed.filter(j => fold[j] === RARER_STATE)
+    let fitting = rarer.map(state => ({
+      state,
+      fit: left.filter(j => fitsClosely(j, i, state)),
+    }))
+    const stood = new Set<number>()
+    const netAt = (j: number) => sumDelta(marksAt[j]!.get(i) ?? [])
+    const rank = (f: (typeof fitting)[number]) => ({
+      ...f,
+      own: f.fit.filter(j => states[j] === f.state.key).length,
+      off: Math.abs(f.state.delta - medianOf(f.fit.map(netAt))),
+    })
+    let most = mostFitting(fitting.map(rank), statedBy)
+    while (most && most.fit.length >= minCarriers) {
+      const { state, fit } = most
+      for (const j of fit) {
+        fold[j] = state.key
+        stood.add(j)
+      }
+      fitting = fitting.map(f => ({
+        state: f.state,
+        fit: f.fit.filter(j => !stood.has(j)),
       }))
-      const stood = new Set<number>()
-      const netAt = (j: number) => sumDelta(marksAt[j]!.get(i) ?? [])
-      const rank = (f: (typeof fitting)[number]) => ({
-        ...f,
-        own: f.fit.filter(j => states[j] === f.state.key).length,
-        off: Math.abs(f.state.delta - medianOf(f.fit.map(netAt))),
-      })
-      let most = mostFitting(fitting.map(rank), statedBy)
-      while (most && most.fit.length >= minCarriers) {
-        const { state, fit } = most
-        for (const j of fit) {
-          fold[j] = state.key
-          stood.add(j)
-        }
-        fitting = fitting.map(f => ({
-          state: f.state,
-          fit: f.fit.filter(j => !stood.has(j)),
-        }))
-        most = mostFitting(fitting.map(rank), statedBy)
-      }
-      for (const j of placed) {
-        if (!stays[j]! && !stood.has(j)) {
-          rare.add(haplotypes[j]!.haplotype)
-        }
-      }
-      folded.push(fold)
+      most = mostFitting(fitting.map(rank), statedBy)
     }
+    for (const j of placed) {
+      if (!stays[j]! && !stood.has(j)) {
+        rare.add(haplotypes[j]!.haplotype)
+      }
+    }
+    folded.push(fold)
   })
   const byKey = new Map<string, { states: string[]; members: string[] }>()
   for (const j of placed) {
@@ -1259,8 +1257,7 @@ export function describeForm(form: {
 /**
  * The state key `form` has at `site`, an index into `result.sites`: its key
  * there at an informative site, the state every form carries at a shared one,
- * `*` for the `other` form, and undefined at an edge site, which no form key
- * holds
+ * `*` for the `other` form
  */
 export function formStateAt(
   result: Pick<StructuralForms, 'sites' | 'informative'>,

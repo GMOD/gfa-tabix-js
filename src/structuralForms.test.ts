@@ -1356,8 +1356,13 @@ test('each mark names its site and state, and formStateAt reads a form at any si
     ],
     { minCarriers: 2 },
   )
-  expect(edged.sites[0]!.shared).toBe(false)
-  expect(formStateAt(edged, edged.forms[0]!, 0)).toBeUndefined()
+  expect(edged.sites[0]!.edge).toBe(true)
+  expect(
+    edged.forms.map(f => [f.members.length, formStateAt(edged, f, 0)]),
+  ).toEqual([
+    [6, NO_CALL_STATE],
+    [3, '-4000@95000'],
+  ])
 })
 
 test('markTag says a change in a short token', () => {
@@ -1484,7 +1489,7 @@ test('formTag given the result leaves out the marks every form shares', () => {
   expect(formTag(uncalled, result)).toBe('no call')
 })
 
-test('a site most walks do not reach is an edge, left out of the key', () => {
+test('a site most walks do not reach is an edge, keyed as any other, and places the haplotypes 13.4.2 placed', () => {
   const result = forms(
     [
       ...Array.from({ length: 6 }, (_, i) => hap(`S${i}#1`, [], [[0, 90_000]])),
@@ -1494,8 +1499,78 @@ test('a site most walks do not reach is an edge, left out of the key', () => {
     { minCarriers: 2 },
   )
   expect(result.sites.map(s => [s.edge, s.covered])).toEqual([[true, 5]])
-  expect(result.informative).toEqual([])
-  expect(memberCounts(result)).toEqual([11])
+  expect(result.informative).toEqual([0])
+  expect(result.forms.map(f => [describeForm(f), f.members.length])).toEqual([
+    ['no call', 6],
+    ['del 4kb', 3],
+    ['ref', 2],
+  ])
+  expect([result.placed, result.unplaced]).toEqual([11, []])
+})
+
+test('a site most walks do not reach states no call for those it lacks, so no form reads ref over it', () => {
+  const result = forms(
+    [
+      ...Array.from({ length: 6 }, (_, i) =>
+        hap(`S${i}#1`, [dep(20_000, 21_000, 0)], [[0, 90_000]]),
+      ),
+      ...haps('E', 3, [dep(20_000, 21_000, 0), dep(95_000, 99_000, 0)]),
+      ...haps('F', 2),
+    ],
+    { minCarriers: 2 },
+  )
+  expect(result.sites.map(s => s.edge)).toEqual([false, true])
+  expect(
+    result.forms.map(f => [
+      describeForm(f),
+      f.members.length,
+      result.sites.map((_, s) => formStateAt(result, f, s)),
+    ]),
+  ).toEqual([
+    ['del 1kb, no call', 6, ['-1000', NO_CALL_STATE]],
+    ['del 4kb, del 1kb', 3, ['-1000', '-4000@95000']],
+    ['ref', 2, [REFERENCE_STATE, REFERENCE_STATE]],
+  ])
+})
+
+test('no form reading ref lacks state 0 at any site, over random windows of partial walks', () => {
+  let seed = 7
+  const random = () => {
+    seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648
+    return seed / 2_147_483_648
+  }
+  const pool = [
+    dep(10_000, 14_000, 0),
+    dep(30_000, 30_000, 6000),
+    dep(55_000, 61_000, 0),
+    dep(92_000, 97_000, 0),
+  ]
+  const lacking: string[] = []
+  for (let round = 0; round < 40; round++) {
+    const input = Array.from({ length: 30 }, (_, i) => {
+      const cut = Math.floor(random() * 100_000)
+      const covered: [number, number][] =
+        random() < 0.2
+          ? [[0, 100_000]]
+          : random() < 0.8
+            ? [[0, cut]]
+            : [[cut, 100_000]]
+      return hap(
+        `H${i}#1`,
+        pool.filter(() => random() < 0.3),
+        covered,
+      )
+    })
+    const result = forms(input, { minCarriers: 3 })
+    for (const f of result.forms.filter(form => describeForm(form) === 'ref')) {
+      result.sites.forEach((site, k) => {
+        if (formStateAt(result, f, k) !== REFERENCE_STATE) {
+          lacking.push(`${round} ${f.members.join(',')} ${site.refStart}`)
+        }
+      })
+    }
+  }
+  expect(lacking).toEqual([])
 })
 
 test('forms a higher floor cannot tell apart merge', () => {
