@@ -1284,11 +1284,11 @@ function ownTokens(
   const own = form.marks
     .filter(m => !('site' in m && result?.sites[m.site]?.shared === true))
     .toSorted(byDrawnSize)
-  const each = (token: string, state: string) =>
-    form.states.filter(s => s === state).map(() => token)
+  const once = (token: string, state: string) =>
+    form.states.includes(state) ? [token] : []
   const tokens = own
     .map(markTag)
-    .concat(each('rarer', RARER_STATE), each('no call', NO_CALL_STATE))
+    .concat(once('rarer', RARER_STATE), once('no call', NO_CALL_STATE))
   const [largest] = own
   return {
     tokens,
@@ -1299,10 +1299,16 @@ function ownTokens(
   }
 }
 
+// How many of a form's tokens are changes, not "rarer" or "no call"
+const changesIn = (tokens: string[]) =>
+  tokens.filter(t => t !== 'rarer' && t !== 'no call').length
+
 /**
  * A form for a row label of about 20 characters: its largest change as
  * markTag gives it, then " +N" counting the rest describeForm names, as in
- * "del 18.4kb" or "ins 78kb +1"; "ref" where it makes no change. Every change
+ * "del 18.4kb" or "ins 78kb +1"; "ref" where it makes no change. "+N"
+ * counts changes only: "no call" and "rarer" are named where they are all
+ * the form has or tell it from another, once however many sites they are at. Every change
  * as large as the largest, as printed, is named, one drawn over R before one
  * at a point: "del 32.7kb, ins 32.7kb". A replacement's size is its larger
  * side. Given the
@@ -1321,7 +1327,7 @@ export function formTag(
   const { tokens, largest, shared } = ownTokens(form, result)
   const named = tokens.slice(0, largest)
   const readAlike = (other: { tokens: string[]; largest: number }) =>
-    other.tokens.length === tokens.length &&
+    changesIn(other.tokens) === changesIn(tokens) &&
     other.tokens.slice(0, other.largest).join('\n') === named.join('\n')
   let alike = (result?.forms ?? [])
     .filter(f => f !== form && f.key !== OTHER_STATE)
@@ -1348,9 +1354,10 @@ export function formTag(
     alike = alike.filter(other => other.includes(t))
     told = telling(unshown)
   }
+  const more = changesIn(unshown)
   return form.key === OTHER_STATE
     ? 'other'
-    : unshown.length > 0
-      ? `${shown.join(', ')} +${unshown.length}`
+    : more > 0
+      ? `${shown.join(', ')} +${more}`
       : shown.join(', ')
 }

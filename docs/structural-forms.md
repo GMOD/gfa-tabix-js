@@ -168,7 +168,8 @@ Forms that become identical at a higher floor merge.
 - `markTag(mark)` is the label of one mark, as in the table above
 - `formTag(form, result)` labels a form in about 20 characters, for a row label
   - It gives the form's largest change, then ` +N` for the rest, as in
-    `del 32.7kb +1`
+    `del 32.7kb +1`. ` +N` counts changes only: `no call` and `rarer` are named
+    once, where they are all a form has or tell it from another
   - It leaves out the changes every form shares
   - Where two forms would get the same label, it gives the changes that tell
     them apart, as in `del 32.7kb, del 6.37kb`

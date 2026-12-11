@@ -1465,9 +1465,41 @@ test('formTag names the largest change of a form and counts the rest', () => {
         mark('insertion', 30_000, 30_000, 300),
       ],
     }),
-  ).toBe('del 18.4kb +4')
+  ).toBe('del 18.4kb +2')
   expect(formTag({ states: [RARER_STATE], marks: [] })).toBe('rarer')
   expect(formTag({ states: [NO_CALL_STATE], marks: [] })).toBe('no call')
+})
+
+test('formTag counts changes in "+N", and names no call once however many sites lack a call', () => {
+  const uncalledTwice = {
+    states: [NO_CALL_STATE, NO_CALL_STATE, NO_CALL_STATE],
+    marks: [],
+  }
+  expect(formTag(uncalledTwice)).toBe('no call')
+  expect(
+    formTag({
+      states: [NO_CALL_STATE, RARER_STATE, NO_CALL_STATE],
+      marks: [mark('insertion', 30_000, 30_000, 6040)],
+    }),
+  ).toBe('ins 6.04kb')
+})
+
+test('formTag names no call where it tells two forms with the same changes apart', () => {
+  const result = forms(
+    [
+      ...haps('A', 4, [dep(1000, 3000, 0)]),
+      ...Array.from({ length: 3 }, (_, i) =>
+        hap(`B${i}#1`, [dep(1000, 3000, 0)], [[0, 50_000]]),
+      ),
+      ...haps('C', 4, [dep(60_000, 70_000, 0)]),
+    ],
+    { minCarriers: 2 },
+  )
+  expect(result.forms.map(f => formTag(f, result))).toEqual([
+    'del 2kb',
+    'del 10kb',
+    'del 2kb, no call',
+  ])
 })
 
 test('formTag given the result leaves out the marks every form shares', () => {
