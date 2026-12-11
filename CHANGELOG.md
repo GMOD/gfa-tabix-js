@@ -1,3 +1,84 @@
+## [14.0.0](https://github.com/GMOD/gfa-tabix-js/compare/v13.4.2...v14.0.0) (2026-12-11)
+
+### Bug Fixes
+
+- FormTag's "+N" counts changes, not each site with no call ([78ac42d](https://github.com/GMOD/gfa-tabix-js/commit/78ac42dd7030d7ceaa246e2cce75518fbc3294fe))
+
+  - `formTag` named "no call" and "rarer" once per site, so a form with no
+    call at two sites read `no call +1`, as if it made one more change
+  - "+N" now counts changes only. "no call" and "rarer" are named once,
+    where they are all a form has or tell it from a form with the same
+    changes, as in `del 2kb, no call` beside `del 2kb`
+
+### Documentation
+
+- CalledOver and passedTwice, the no call and edge site rules ([e3a2fb5](https://github.com/GMOD/gfa-tabix-js/commit/e3a2fb5bac0d5d8a84408613b50206b05a9bdd2b))
+
+  - The API reference has a section on `covered`, `passedTwice` and
+    `calledOver`
+  - Structural forms says a haplotype passing the reference twice has no
+    call there unless the site holds the whole stretch, that an edge site is
+    keyed as any other and must be drawn, how placement follows, and that
+    adjacent copies of single nodes err toward no call
+  - Its validation lists the HPRC GRCh38 windows the change was measured at
+
+### Features
+
+- PassedTwice and calledOver tell where a haplotype has a call ([48e79ef](https://github.com/GMOD/gfa-tabix-js/commit/48e79ef7ae044465b03c598a2232a454e2f54ba3))
+
+  - `getFormsForRange` and `walkDepartures` give each haplotype
+    `passedTwice`: the stretches of reference it passes two or more times,
+    absent where there is none. A pass is a stretch a walk follows on the
+    reference, on either strand, or a jump forward over reference on one
+    strand. A tandem copy, a stretch walked forward and again inverted, and
+    a contig visiting the window twice all pass their reference twice
+  - `covered` is unchanged: a stretch passed twice is still in it
+  - `calledOver(haplotype, start, end, window?)` says whether a haplotype
+    has a call over a span: `covered` holds it, and each stretch of
+    `passedTwice` touching it lies wholly inside it, clear of the window's
+    edges. A site holding a whole copy is entered and left once, as VCF
+    callers call it; a site inside a copy, or straddling its end, is not
+  - `structuralForms` and `formContradictions` call a haplotype at a site by
+    `calledOver`, so a tandem copy no longer reads as one call holding both
+    copies' departures
+  - Where `calledOver` takes a haplotype's call at a site, placement can
+    change: a haplotype whose tandem copy covers every site that is not
+    `edge` is unplaced
+  - Adjacent copies of single nodes, such as `+1 +2 +2 +3 +3 +4`, have no
+    call over node 2 alone though they enter and leave it once; the rule
+    errs toward no call there
+- **BREAKING** Forms key every site, so an edge site's no calls never read as ref ([19d38d6](https://github.com/GMOD/gfa-tabix-js/commit/19d38d6ad80ebc651883f2e5d8b13d91e0f27e58))
+
+  - An edge site is one most haplotypes in the window have no call at. It
+    was left out of the form key, so its haplotypes read `ref` there
+    whatever they carry
+  - Every site is now keyed, a haplotype with no call there stating `.`
+    (`NO_CALL_STATE`), so such a form reads `no call` in place of `ref`
+  - `Site.edge` stays, as a description. `formStateAt` gives a form's state
+    at an edge site, where it gave `undefined`, and `formContradictions`
+    checks it there
+  - Which haplotypes are placed is as before
+- A site's states list the haplotypes of the forms in them ([462c0f8](https://github.com/GMOD/gfa-tabix-js/commit/462c0f8f7e977a11836a56597915b336271f22c2))
+
+  - Each state of a site in `structuralForms` has `members`: the haplotypes of
+    the forms in that state, rare changes folded into it included
+  - `carriers` is unchanged: the haplotypes whose own change gives the state
+  - Print `members.length` beside a form's row. `carriers.length` can be much
+    smaller than the number of haplotypes the rows in that state hold
+
+### Tests
+
+- Calls checked against the walks themselves ([ee8f0e2](https://github.com/GMOD/gfa-tabix-js/commit/ee8f0e223deeaa1633d7b5066a4ce57d14e0c15c))
+
+  - A test reads every fixture's GFA, counts how often each haplotype's
+    consecutive reference steps cross a point, and holds every call
+    `calledOver` makes over the spans of a window grid to exactly one
+    crossing at each end. Named calls are pinned, so a reader that never
+    calls cannot pass
+  - `formContradictions` reports `copied`: a call stated at a site that a
+    member's tandem copy (its departure's `copied` span) overlaps without
+    lying inside it
+
 ## [13.4.2](https://github.com/GMOD/gfa-tabix-js/compare/v13.4.1...v13.4.2) (2026-12-11)
 
 ### Bug Fixes
