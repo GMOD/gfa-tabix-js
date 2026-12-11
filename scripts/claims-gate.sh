@@ -5,6 +5,7 @@
 # place of the published package. It runs on ada, where the walk file is, from gfa-to-tabix's main
 # (docs/walks-container/checks/claims-sweep/gate-ada.sh), found in GFA_TO_TABIX, ~/src/gfa-to-tabix or ada's
 # ~/work/claims-gate/gfa-to-tabix, cloned there where none is; jb2hubs is read from JB2HUBS_REPO or ~/src/jb2hubs.
+# Then the same tarball goes through the nightly VCF check (scripts/vcf-gate.sh).
 set -euo pipefail
 flag=--reader
 work=$(mktemp -d "${TMPDIR:-/tmp}/claims-gate.XXXXXX")
@@ -30,3 +31,4 @@ pnpm pack --pack-destination "$work" > /dev/null
 tgz=$(ls "$work"/*.tgz)
 bash "$runner" "$flag" "$tgz"
 bash "$runner" "$flag" "$tgz" --hubs "$work/hubs/website"
+"$(dirname "$0")/vcf-gate.sh" "$tgz"
