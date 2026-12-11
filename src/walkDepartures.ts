@@ -1,4 +1,5 @@
 import { panSNHaplotypeOrSample } from './util.ts'
+import { departureKind } from './walkDeparture.ts'
 
 import type { WalkDeparture } from './walkDeparture.ts'
 import type { WalkFragment, WalkNode } from './walkRows.ts'
@@ -23,11 +24,15 @@ export interface Departure {
  * A `sample#haplotype`'s departures, or a sample's where its paths' names
  * have no haplotype field, by refStart. `covered` spans the R
  * exactly one of its paths reaches, each span within one path.
+ * `passedTwice` spans the R the haplotype passes two or more times, such as
+ * a tandem copy or a stretch it walks forward and again inverted, in order;
+ * absent where there is none.
  */
 export interface HaplotypeDepartures {
   haplotype: string
   covered: [number, number][]
   departures: Departure[]
+  passedTwice?: [number, number][]
 }
 
 // A cut's fragments, its departures and its nodes, as WalkFile's
@@ -79,9 +84,10 @@ const onR = (start: number) => !Number.isNaN(start)
  * entered, and a stretch of R walked against it reads as inverted, a jump
  * back as a tandem copy, and sequence between a contig's W lines as the
  * path's own. R that two chains of a haplotype reach, such as a contig's
- * second visit to the window, has no call. A piece the cut did not load
- * reads as any other, from its steps on R and the bp of its own between
- * them. The walks on R's own haplotype are left out.
+ * second visit to the window, has no call; R the haplotype passes twice,
+ * in one chain or in two, is listed in `passedTwice`. A piece the cut did
+ * not load reads as any other, from its steps on R and the bp of its own
+ * between them. The walks on R's own haplotype are left out.
  */
 export function walkDepartures(
   { fragments, departures, nodes }: DepartureSource,
@@ -110,27 +116,138 @@ export function walkDepartures(
   for (const d of departures) {
     add(d.name, { hap: [d.hapStart, d.hapStart + d.ownBp], departure: d })
   }
-  const byHaplotype = new Map<string, HaplotypeDepartures>()
+  const byHaplotype = new Map<
+    string,
+    { h: HaplotypeDepartures; chains: ChainEvent[][]; jumps: WalkDeparture[][] }
+  >()
   for (const [name, items] of byPath) {
     const haplotype = panSNHaplotypeOrSample(name)
     if (haplotype === reference || name === refName) {
       continue
     }
-    let h = byHaplotype.get(haplotype)
-    if (!h) {
-      h = { haplotype, covered: [], departures: [] }
-      byHaplotype.set(haplotype, h)
+    let read = byHaplotype.get(haplotype)
+    if (!read) {
+      read = {
+        h: { haplotype, covered: [], departures: [] },
+        chains: [],
+        jumps: [],
+      }
+      byHaplotype.set(haplotype, read)
     }
     for (const chain of pathChains(items, length)) {
-      readPath(chain, h)
+      readPath(chain, read.h)
+      read.chains.push(chain)
     }
+    read.jumps.push(
+      items.flatMap(item => ('departure' in item ? [item.departure] : [])),
+    )
   }
-  const out = [...byHaplotype.values()]
-  for (const h of out) {
+  return [...byHaplotype.values()].map(({ h, chains, jumps }) => {
     h.departures.sort((a, b) => a.refStart - b.refStart || a.refEnd - b.refEnd)
     h.covered = coveredOnce(h.covered)
+    const twice = passesTwice(chains, jumps)
+    if (twice.length > 0) {
+      h.passedTwice = twice
+    }
+    return h
+  })
+}
+
+/**
+ * The spans of R a haplotype passes two or more times, in order, from its
+ * paths' chains and departures, one list per path: a pass is a stretch a
+ * chain walks on R, either strand, or a departure jumping over the R between
+ * its ends forward on one strand, either strand, counted once however many
+ * records list it. A chain walks the steps its fragments hold once however many
+ * fragments hold them, so in a file with `revisited:i:0`, where every read
+ * holding a base holds each of its passes, the spans agree at every zoom.
+ */
+function passesTwice(chains: ChainEvent[][], departures: WalkDeparture[][]) {
+  const starts: number[] = []
+  const ends: number[] = []
+  for (const chain of chains) {
+    for (const e of chain) {
+      if (e.kind === 'on' && e.hi > e.lo) {
+        starts.push(e.lo)
+        ends.push(e.hi)
+      }
+    }
+  }
+  for (const path of departures) {
+    const seen = new Set<number>()
+    for (const d of path) {
+      if (!seen.has(d.hapStart) && departureKind(d) === 'forward') {
+        seen.add(d.hapStart)
+        starts.push(Math.min(d.leavePos, d.rejoinPos))
+        ends.push(Math.max(d.leavePos, d.rejoinPos))
+      }
+    }
+  }
+  return deeperThanOnce(starts, ends)
+}
+
+/**
+ * Whether a haplotype has a call over R's `start`-`end`: one of its
+ * `covered` spans holds it, and each span of `passedTwice` touching it lies
+ * wholly inside it, clear of the read's `window` edges where one is given.
+ * A site holding a whole copy is entered and left once, as vg deconstruct
+ * calls it; a site inside a copy, or straddling its end, is passed twice.
+ */
+export function calledOver(
+  h: Pick<HaplotypeDepartures, 'covered' | 'passedTwice'>,
+  start: number,
+  end: number,
+  window?: { start: number; end: number },
+) {
+  const touches = ([lo, hi]: [number, number]) => lo < end && hi > start
+  const heldWhole = ([lo, hi]: [number, number]) =>
+    lo >= start &&
+    hi <= end &&
+    (!window || (lo > window.start && hi < window.end))
+  return (
+    h.covered.some(([a, b]) => a <= start && b >= end) &&
+    (h.passedTwice ?? []).every(span => !touches(span) || heldWhole(span))
+  )
+}
+
+// The R two or more of the spans from `starts` to `ends` reach, as the fewest
+// spans in order
+function deeperThanOnce(startList: number[], endList: number[]) {
+  const starts = Float64Array.from(startList).sort()
+  const ends = Float64Array.from(endList).sort()
+  const out: [number, number][] = []
+  let depth = 0
+  let open = 0
+  let j = 0
+  for (const start of starts) {
+    while (ends[j]! <= start) {
+      if (depth === 2) {
+        closeSpan(out, open, ends[j]!)
+      }
+      depth--
+      j++
+    }
+    depth++
+    if (depth === 2) {
+      open = start
+    }
+  }
+  for (; j < ends.length; j++) {
+    if (depth === 2) {
+      closeSpan(out, open, ends[j]!)
+    }
+    depth--
   }
   return out
+}
+
+function closeSpan(out: [number, number][], lo: number, hi: number) {
+  const last = out.at(-1)
+  if (last && last[1] >= lo) {
+    last[1] = Math.max(last[1], hi)
+  } else if (hi > lo) {
+    out.push([lo, hi])
+  }
 }
 
 /**

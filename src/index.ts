@@ -78,7 +78,11 @@ export type { EndKind, WalkEnds, WalkRuns } from './walkRuns.ts'
 export { ownRuns } from './ownRuns.ts'
 export { COUNT_REASONS, countReasons } from './walkCounts.ts'
 export type { CountColumns, CountReason, WalkCounts } from './walkCounts.ts'
-export { FORMS_STEP_BUDGET, walkDepartures } from './walkDepartures.ts'
+export {
+  FORMS_STEP_BUDGET,
+  calledOver,
+  walkDepartures,
+} from './walkDepartures.ts'
 export type {
   Departure,
   DepartureSource,

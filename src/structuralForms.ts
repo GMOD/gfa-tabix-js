@@ -1,4 +1,5 @@
 import { panSNMatchesPrefix } from './util.ts'
+import { calledOver } from './walkDepartures.ts'
 
 import type { Departure, HaplotypeDepartures } from './walkDepartures.ts'
 
@@ -848,11 +849,12 @@ export function structuralForms(
     coveredOutside(h.covered, piecesBy[j]!.unread),
   )
   const raw = spans.map(([start, end], i) =>
-    haplotypes.map((_, j) =>
-      covers(
-        called[j]!,
+    haplotypes.map((h, j) =>
+      calledOver(
+        { covered: called[j]!, passedTwice: h.passedTwice },
         Math.max(start, window.start),
         Math.min(end, window.end),
+        opts.window,
       )
         ? (marksAt[j]!.get(i)?.[0]!.state ?? REFERENCE_STATE)
         : NO_CALL_STATE,

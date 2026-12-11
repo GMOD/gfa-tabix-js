@@ -264,6 +264,70 @@ test('large departures that overlap on R join across a small one between them', 
   ])
 })
 
+// C copies R's 1000-3000 at 3000, so its walks pass that R twice
+describe('a haplotype passing a stretch twice', () => {
+  const window = { start: 0, end: 10_000 }
+  const whole: [number, number][] = [[0, 10_000]]
+  const group = (
+    prefix: string,
+    departures: Departure[],
+    covered = whole,
+    passedTwice?: [number, number][],
+  ): HaplotypeDepartures[] =>
+    Array.from({ length: 10 }, (_, i) => ({
+      haplotype: `${prefix}${i}#1`,
+      covered,
+      departures,
+      ...(passedTwice ? { passedTwice } : {}),
+    }))
+  const copies = group(
+    'C',
+    [dep(3000, 3000, 2000, { repeatedBp: 2000, copied: [1000, 3000] })],
+    whole,
+    [[1000, 3000]],
+  )
+  const copyStates = (others: HaplotypeDepartures[], w = window) => {
+    const result = structuralForms([...group('R', []), ...copies, ...others], {
+      window: w,
+      floorBp: 50,
+    })
+    const form = result.forms.find(f => f.members.includes('C0#1'))
+    return form
+      ? result.sites.map((s, i) => [
+          s.refStart,
+          s.refEnd,
+          formStateAt(result, form, i),
+        ])
+      : 'unplaced'
+  }
+
+  test('is called at a site holding the copy whole', () => {
+    expect(copyStates(group('E', [dep(500, 4000, 0)]))).toEqual([
+      [500, 4000, 'd2000@3000'],
+    ])
+  })
+
+  test('has no call at a site inside the copy, or straddling its end', () => {
+    expect(copyStates(group('D', [dep(1500, 2500, 0)]))).toEqual([
+      [1500, 2500, NO_CALL_STATE],
+      [3000, 3000, 'd2000'],
+    ])
+    expect(copyStates(group('S', [dep(2500, 3500, 0)]))).toBe('unplaced')
+  })
+
+  test('has no call at a site holding the copy where the copy touches the read’s edge', () => {
+    expect(
+      copyStates(group('E', [dep(1000, 4000, 0)]), {
+        start: 1000,
+        end: 10_000,
+      }),
+    ).toBe('unplaced')
+    expect(copyStates(group('E', [dep(1000, 4000, 0)]))).toEqual([
+      [1000, 4000, 'd2000@3000'],
+    ])
+  })
+})
+
 test('forms group the haplotypes that match at every informative site', () => {
   const del = dep(100, 1800, 0)
   const result = forms(

@@ -9,6 +9,7 @@ import {
   agreesClosely,
   changeKind,
 } from './structuralForms.ts'
+import { calledOver } from './walkDepartures.ts'
 
 import type {
   Form,
@@ -312,7 +313,7 @@ export function formContradictions(
     const start = Math.max(site.refStart, window.start)
     const end = Math.min(site.refEnd, window.end)
     return (
-      h.covered.some(([a, b]) => a <= start && b >= end) &&
+      calledOver(h, start, end, window) &&
       !unread.some(p => p.refStart < end && p.refEnd > start)
     )
   }

@@ -1,10 +1,19 @@
 import { LocalFile } from 'generic-filehandle2'
 
 import { AmbiguousSequenceError } from './refNames.ts'
-import { describeForm, structuralForms } from './structuralForms.ts'
+import {
+  NO_CALL_STATE,
+  describeForm,
+  formStateAt,
+  structuralForms,
+} from './structuralForms.ts'
 import { HollowWalkFile, walkFileFrom, walkFileOf } from './testing.ts'
 import { RegionTooLargeError, panSNHaplotypeOrSample } from './util.ts'
-import { chainDepartures, walkDepartures } from './walkDepartures.ts'
+import {
+  calledOver,
+  chainDepartures,
+  walkDepartures,
+} from './walkDepartures.ts'
 import { DepartureReadError } from './walkFile.ts'
 import { walkCut } from './walkRows.ts'
 
@@ -167,7 +176,7 @@ test('a stretch of R walked against it is ALT and inverted', () => {
   ])
 })
 
-test('a step back along R is a tandem copy at the junction', () => {
+test('a tandem copy keeps its cover and point departure, and lists the R it walks twice in passedTwice', () => {
   const [a] = departuresOf([walk('A#1#c', '+1 +2 +3 +2 +3 +4')])
   expect(a!.departures).toEqual([
     {
@@ -180,6 +189,142 @@ test('a step back along R is a tandem copy at the junction', () => {
     },
   ])
   expect(a!.covered).toEqual([[0, 1700]])
+  expect(a!.passedTwice).toEqual([[100, 700]])
+  expect(calledOver(a!, 600, 700)).toBe(false)
+  expect(calledOver(a!, 50, 750)).toBe(true)
+})
+
+test('adjacent tandem copies of single nodes have no call over a span each end of which they cross once, erring toward no call', () => {
+  const [a] = departuresOf([walk('A#1#c', '+1 +2 +2 +3 +3 +4')])
+  expect(a!.passedTwice).toEqual([[100, 700]])
+  expect(calledOver(a!, 100, 600)).toBe(false)
+})
+
+test('steps two fragments of a path both hold count as one pass', () => {
+  const [a] = departuresOf([
+    walk('A#1#c', '+1 +2 +3'),
+    walk('A#1#c', '+2 +3 +4', { hapStart: 100 }),
+  ])
+  expect(a).toEqual({ haplotype: 'A#1', covered: [[0, 1700]], departures: [] })
+})
+
+test('a stretch walked forward and again inverted, and a jump back over R on the reverse strand, are passes too', () => {
+  const [a] = departuresOf([walk('A#1#c', '+1 +2 +3 +4 -4 -2 +5 +6')])
+  expect(a!.covered).toEqual([[0, 1900]])
+  expect(a!.passedTwice).toEqual([[100, 1700]])
+  expect(calledOver(a!, 600, 700)).toBe(false)
+})
+
+test('a deletion walked again inside an inverted copy, AMY1’s shape, keeps whole cover and is called over a site holding the R it passes twice', () => {
+  const [a] = departuresOf([walk('A#1#c', '+1 +2 +4 +50 -4 -2 +5')])
+  expect(a).toEqual({
+    haplotype: 'A#1',
+    covered: [[0, 1800]],
+    passedTwice: [[100, 1700]],
+    departures: [
+      { refStart: 600, refEnd: 700, altLength: 0, ...plain },
+      {
+        refStart: 1700,
+        refEnd: 1700,
+        altLength: 1800,
+        invertedBp: 1500,
+        repeatedBp: 0,
+      },
+    ],
+  })
+  expect(calledOver(a!, 50, 1750)).toBe(true)
+  expect(calledOver(a!, 600, 700)).toBe(false)
+})
+
+// A#1's state at each site its forms read, beside B#1's walk
+const statesOf = (a: string, b: string, window = { start: 0, end: 1900 }) => {
+  const result = structuralForms(
+    departuresOf([walk('A#1#c', a), walk('B#1#c', b)]),
+    { window, floorBp: 50, minCarriers: 1 },
+  )
+  const form = result.forms.find(f => f.members.includes('A#1'))
+  return result.sites.map((site, i) => [
+    site.refStart,
+    site.refEnd,
+    form ? formStateAt(result, form, i) : 'unplaced',
+  ])
+}
+
+test('forms state no call for a tandem copy at a site inside the R it walks twice', () => {
+  expect(statesOf('+1 +2 +3 +2 +3 +4 +6', '+1 +2 +4 +5 +6')).toEqual([
+    [600, 700, NO_CALL_STATE],
+    [1700, 1800, '-100'],
+  ])
+})
+
+test('forms state no call for a stretch walked forward and again inverted where another haplotype deletes inside it', () => {
+  expect(statesOf('+1 +2 +3 +4 -4 -2 +5 +6', '+1 +2 +4 +5 +6')[0]).toEqual([
+    600,
+    700,
+    NO_CALL_STATE,
+  ])
+})
+
+test('forms call AMY1’s shape at a site holding the whole of the R it passes twice', () => {
+  const [site] = statesOf('+1 +2 +4 +50 -4 -2 +5', '+1 +6')
+  expect(site!.slice(0, 2)).toEqual([100, 1800])
+  expect(site![2]).not.toBe(NO_CALL_STATE)
+})
+
+test('forms state no call for a copy touching the read’s edge, and call it clear of the edge', () => {
+  const tandem = '+1 +2 +3 +2 +3 +4 +6'
+  expect(statesOf(tandem, '+1 +4 +5 +6', { start: 100, end: 1900 })[0]).toEqual(
+    [100, 700, NO_CALL_STATE],
+  )
+  expect(statesOf(tandem, '+1 +4 +5 +6')[0]!.slice(0, 2)).toEqual([100, 700])
+  expect(statesOf(tandem, '+1 +4 +5 +6')[0]![2]).not.toBe(NO_CALL_STATE)
+})
+
+test('calledOver needs cover, and each twice-passed span it touches held whole and clear of the read’s edges', () => {
+  const h = {
+    covered: [[0, 10_000]] as [number, number][],
+    passedTwice: [[1000, 3000]] as [number, number][],
+  }
+  const window = { start: 0, end: 10_000 }
+  expect(calledOver(h, 500, 4000, window)).toBe(true)
+  expect(calledOver(h, 1000, 3000, window)).toBe(true)
+  expect(calledOver(h, 3000, 4000, window)).toBe(true)
+  expect(calledOver(h, 1500, 2500, window)).toBe(false)
+  expect(calledOver(h, 2000, 4000, window)).toBe(false)
+  expect(calledOver(h, 1000, 4000, { start: 1000, end: 10_000 })).toBe(false)
+  expect(calledOver(h, 1000, 4000, { start: 0, end: 3000 })).toBe(false)
+  expect(calledOver({ covered: [[0, 900]] }, 500, 1000, window)).toBe(false)
+  expect(
+    calledOver(
+      {
+        covered: [
+          [0, 1000],
+          [1000, 2000],
+        ],
+      },
+      500,
+      1500,
+      window,
+    ),
+  ).toBe(false)
+})
+
+test('calledOver answers 300 sites over 10,000 twice-passed spans at once', () => {
+  const covered = Array.from({ length: 10_000 }, (_, k): [number, number] => [
+    3 * k,
+    3 * k + 2,
+  ])
+  const passedTwice = Array.from(
+    { length: 10_000 },
+    (_, k): [number, number] => [3 * k + 2, 3 * k + 3],
+  )
+  const window = { start: -1, end: 30_001 }
+  const started = performance.now()
+  const called = Array.from({ length: 300 }, (_, i) =>
+    calledOver({ covered, passedTwice }, i * 100, i * 100 + 200, window),
+  ).concat(calledOver({ covered, passedTwice }, 0, 30_000, window))
+  expect(called.filter(Boolean)).toEqual([])
+  expect(performance.now() - started).toBeLessThan(2000)
 })
 
 test('a walk reading R mostly reversed is read the other way round', () => {
@@ -375,6 +520,7 @@ test("a contig's second visit to the window gives the R both reach no call", () 
       [700, 1700],
     ],
     departures: [],
+    passedTwice: [[100, 700]],
   })
 })
 
@@ -401,6 +547,7 @@ test("a contig's second visit that begins with a jump back from past the cut giv
         copied: [100, 90_000],
       },
     ],
+    passedTwice: [[100, 1700]],
   })
 })
 
@@ -701,6 +848,7 @@ describe('a forms cut', () => {
           copied: [4000, 13_000],
         },
       ],
+      passedTwice: [[8000, 13_000]],
     })
     expect(whole['G#1']).toEqual({
       haplotype: 'G#1',
@@ -708,6 +856,86 @@ describe('a forms cut', () => {
       departures: [],
     })
     expect(await unloaded('drawnedge.R', window)).toEqual(whole)
+  })
+
+  // drawnedge.R's H#1 walks R over 4000-13000 twice, the copy crossing the
+  // 10 kb tile edge, in pieces the file abridges
+  const grid = Array.from({ length: 29 }, (_, i) => i * 1000).flatMap(start =>
+    [500, 2500, 7000].map(width => ({
+      refName: 'chr',
+      start,
+      end: Math.min(start + width, 30_000),
+    })),
+  )
+  // the R of `h` covered once and not passed twice, inside start-end
+  const onceInside = (
+    h: HaplotypeDepartures | undefined,
+    start: number,
+    end: number,
+  ) => {
+    const out: [number, number][] = []
+    for (const [lo, hi] of h?.covered ?? []) {
+      let at = Math.max(lo, start)
+      const stop = Math.min(hi, end)
+      for (const [a, b] of h?.passedTwice ?? []) {
+        if (a < stop && b > at) {
+          if (a > at) {
+            out.push([at, a])
+          }
+          at = Math.max(at, b)
+        }
+      }
+      if (stop > at) {
+        const last = out.at(-1)
+        if (last?.[1] === at) {
+          last[1] = stop
+        } else {
+          out.push([at, stop])
+        }
+      }
+    }
+    return out
+  }
+
+  test('in a file with revisited:i:0 every read holding a base sees its passes, so two windows give a haplotype the same R covered once on the range they share', async () => {
+    const reads = await Promise.all(
+      grid.map(async window => ({
+        window,
+        haplotypes: await unloaded('drawnedge.R', window),
+      })),
+    )
+    const differing: string[] = []
+    for (const a of reads) {
+      for (const b of reads) {
+        const start = Math.max(a.window.start, b.window.start)
+        const end = Math.min(a.window.end, b.window.end)
+        for (const haplotype of ['G#1', 'H#1']) {
+          const ca = onceInside(a.haplotypes[haplotype], start, end)
+          const cb = onceInside(b.haplotypes[haplotype], start, end)
+          if (start < end && JSON.stringify(ca) !== JSON.stringify(cb)) {
+            differing.push(
+              `${haplotype} ${a.window.start}-${a.window.end} ${JSON.stringify(ca)} ${b.window.start}-${b.window.end} ${JSON.stringify(cb)}`,
+            )
+          }
+        }
+      }
+    }
+    expect(differing).toEqual([])
+    expect(
+      reads
+        .filter(r => r.window.start >= 4000 && r.window.end <= 13_000)
+        .flatMap(r =>
+          onceInside(r.haplotypes['H#1'], r.window.start, r.window.end),
+        ),
+    ).toEqual([])
+  })
+
+  test('an abridged read gives what the full read does, at every window of the grid', async () => {
+    for (const window of grid) {
+      expect(await unloaded('drawnedge.R', window)).toEqual(
+        await loaded('drawnedge.R', window),
+      )
+    }
   })
 
   test('throws RegionTooLargeError past its byte budget', async () => {
