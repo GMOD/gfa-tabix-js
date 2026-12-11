@@ -44,9 +44,9 @@ import type { Departure, HaplotypeDepartures } from './walkDepartures.ts'
  * - `kind`: the member's changes there and the form's agree in size, but not
  *   in what they are named: a deletion against a replacement
  * - `unsited`: a change of the member's lies in no site
- * - `copied`: the form states a call at a site that R a tandem copy of the
- *   member's walks again (its departure's `copied` span) overlaps without
- *   lying inside it
+ * - `copied`: the form states a call at a site that a stretch of R the member
+ *   walks twice, in a tandem copy (its departure's `copied` span), overlaps
+ *   without lying inside it
  */
 export type ContradictionKind =
   | 'call'

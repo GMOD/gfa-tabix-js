@@ -42,7 +42,9 @@ export interface SiteMark extends Mark {
  * One state of a site: its key, the median net change of its carriers, and
  * the marks of the carrier with that change, the first by name where several
  * have it. `carriers` are the haplotypes
- * whose own marks give the state, before any folding. `0` is R's structure.
+ * whose own marks give the state, before any folding, and `members` those of
+ * the forms in it, folded ones included: the count to print beside a form's
+ * row. `0` is R's structure.
  * At a site wider than SUMMED_SITE_BP each change keys on its size and its
  * place, `-20000@1000`: the first span of the common spans it joins, every
  * two of them one place (samePlace), or its own span where it is rarer
@@ -55,6 +57,7 @@ export interface SiteState {
   delta: number
   marks: SiteMark[]
   carriers: string[]
+  members: string[]
 }
 
 /**
@@ -908,7 +911,7 @@ export function structuralForms(
       (a, b) => b[1].length - a[1].length || (a[0] < b[0] ? -1 : 1),
     )
     const statedBy = new Map<string, number>()
-    const siteStates = ranked.flatMap(([key, js]) => {
+    const siteStates = ranked.flatMap(([key, js]): SiteState[] => {
       if (key === NO_CALL_STATE) {
         return []
       }
@@ -928,6 +931,7 @@ export function structuralForms(
           delta: median.delta,
           marks: median.marks,
           carriers: js.map(j => haplotypes[j]!.haplotype),
+          members: [],
         },
       ]
     })
@@ -1048,6 +1052,14 @@ export function structuralForms(
   })
   keyed.forEach((i, k) => {
     sites[i]!.shared = !told[k]!
+    const formState = new Map(
+      kept.flatMap(f => f.members.map(m => [m, f.states[k]!] as const)),
+    )
+    for (const state of sites[i]!.states) {
+      state.members = haplotypes.flatMap(h =>
+        formState.get(h.haplotype) === state.key ? [h.haplotype] : [],
+      )
+    }
   })
   const informative = keyed.filter((_, k) => told[k]!)
   const stateAt = (i: number, key: string) =>
@@ -1308,7 +1320,8 @@ const changesIn = (tokens: string[]) =>
  * markTag gives it, then " +N" counting the rest describeForm names, as in
  * "del 18.4kb" or "ins 78kb +1"; "ref" where it makes no change. "+N"
  * counts changes only: "no call" and "rarer" are named where they are all
- * the form has or tell it from another, once however many sites they are at. Every change
+ * the form has or tell it from another, once however many sites they are at.
+ * Every change
  * as large as the largest, as printed, is named, one drawn over R before one
  * at a point: "del 32.7kb, ins 32.7kb". A replacement's size is its larger
  * side. Given the

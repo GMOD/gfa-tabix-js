@@ -758,6 +758,20 @@ test('carriers of one change keyed apart by rounding make one state together', (
     'B1#1',
     'B2#1',
   ])
+  expect(result.sites[0]!.states.map(s => [s.key, s.members.length])).toEqual([
+    ['0', 10],
+    ['r+7800@10000', 6],
+    ['r+9400@10000', 0],
+    ['r+9500@10000', 6],
+  ])
+  for (const state of result.sites[0]!.states) {
+    expect(state.members.toSorted()).toEqual(
+      result.forms
+        .filter(f => formStateAt(result, f, 0) === state.key)
+        .flatMap(f => f.members)
+        .toSorted(),
+    )
+  }
   expect(result.rareCarriers).toEqual([])
   expect(contradictions(straddling, result)).toEqual([])
 })
@@ -865,6 +879,7 @@ test('the rarer state that stands is the same for every order of the haplotypes'
         states: s.states.map(st => ({
           ...st,
           carriers: st.carriers.toSorted(),
+          members: st.members.toSorted(),
         })),
       })),
       forms: result.forms.map(f => ({ ...f, members: f.members.toSorted() })),

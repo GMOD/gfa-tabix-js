@@ -119,19 +119,22 @@ Forms that become identical at a higher floor merge.
 
 ## Result fields
 
-| Field          | Contents                                                                                   |
-| -------------- | ------------------------------------------------------------------------------------------ |
-| `forms`        | Each form's `members`, `marks`, `net` change, and `states`, one key per informative site   |
-| `sites`        | Each site's span, its `states` with their `carriers`, and whether it is `edge` or `shared` |
-| `informative`  | The indices of the sites that tell forms apart                                             |
-| `placed`       | How many haplotypes are in a form, so a form's share is its members over `placed`          |
-| `unplaced`     | The haplotypes with no call in the window and no form                                      |
-| `pastEdge`     | Those of `unplaced` with a change touching the window that runs past one of its edges      |
-| `rareCarriers` | The haplotypes with a state or form under `minCarriers` that does not stand as a state     |
+| Field          | Contents                                                                                 |
+| -------------- | ---------------------------------------------------------------------------------------- |
+| `forms`        | Each form's `members`, `marks`, `net` change, and `states`, one key per informative site |
+| `sites`        | Each site's span, its `states`, and whether it is `edge` or `shared`                     |
+| `informative`  | The indices of the sites that tell forms apart                                           |
+| `placed`       | How many haplotypes are in a form, so a form's share is its members over `placed`        |
+| `unplaced`     | The haplotypes with no call in the window and no form                                    |
+| `pastEdge`     | Those of `unplaced` with a change touching the window that runs past one of its edges    |
+| `rareCarriers` | The haplotypes with a state or form under `minCarriers` that does not stand as a state   |
 
 - A mark has `kind`, `refStart`, `refEnd`, `refLength`, `altLength` and `delta`
 - A mark in a result also has its `site` and its `state` key at that site
 - `formStateAt(result, form, site)` is a form's state key at any site
+- A site's state lists `members`, the haplotypes of the forms in it, and
+  `carriers`, those whose own change is exactly that state. A rare change folds
+  into a common one it agrees with, so print `members` beside a form
 - The last form can be `other`, with key `OTHER_STATE`. It holds the haplotypes
   no common form fits, and has no marks
 
