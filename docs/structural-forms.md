@@ -25,17 +25,17 @@ result.forms.map(f => formTag(f, result))
 // ['del 18.4kb', 'ref']
 ```
 
-| Term      | Meaning                                                                            |
-| --------- | ---------------------------------------------------------------------------------- |
-| Window    | The region the forms are made for                                                  |
-| Departure | A place where a walk leaves the reference at one breakpoint and rejoins at another |
-| Mark      | One structural change of one haplotype, made of one or more departures             |
-| Floor     | The smallest change a form tells apart, `floorBp`                                  |
-| Site      | A span of the reference where the haplotypes' marks overlap                        |
-| State     | One kind of change at one size at a site                                           |
-| Carrier   | A haplotype whose marks give a state                                               |
-| Call      | A haplotype has a call at a site where its walks span the site inside the window   |
-| Form      | A group of haplotypes that make the same structural changes over the window        |
+| Term      | Meaning                                                                                              |
+| --------- | ---------------------------------------------------------------------------------------------------- |
+| Window    | The region the forms are made for                                                                    |
+| Departure | A place where a walk leaves the reference at one breakpoint and rejoins at another                   |
+| Mark      | One structural change of one haplotype, made of one or more departures                               |
+| Floor     | The smallest change a form tells apart, `floorBp`                                                    |
+| Site      | A span of the reference where the haplotypes' marks overlap                                          |
+| State     | One kind of change at one size at a site                                                             |
+| Carrier   | A haplotype whose marks give a state                                                                 |
+| Call      | A haplotype has a call at a site where its walks span the site inside the window once (`calledOver`) |
+| Form      | A group of haplotypes that make the same structural changes over the window                          |
 
 ## Reading the departures
 
@@ -43,6 +43,12 @@ result.forms.map(f => formTag(f, result))
   - Its departures, with exact REF span and ALT length
   - The bp it walks inverted
   - The bp it walks again
+  - `covered`, the reference one of its walks spans
+  - `passedTwice`, the reference it passes two or more times, such as a tandem
+    copy, absent where there is none
+- `calledOver(haplotype, start, end, window)` says whether a haplotype has a
+  call over a span: `covered` holds it, and each stretch of `passedTwice`
+  touching it lies wholly inside it, clear of the window's edges
 - `getFormsForRange` keeps to `FORMS_STEP_BUDGET` steps, or to a larger
   `stepBudget`
 - `getFormsForRange` also takes `byteBudget`, and throws a `RegionTooLargeError`
@@ -178,17 +184,17 @@ Forms that become identical at a higher floor merge.
 
 ## Grouping rules
 
-| Rule         | Decision                                                                                                                                                                                                                                |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Floor        | Changes under 50 bp are left out. At a site up to 1 kb wide the floor applies to a haplotype's net change over the site                                                                                                                 |
-| Join         | Departures of one haplotype less than `joinBp` apart join. One under 50 bp on both sides joins only another such                                                                                                                        |
-| Sites        | A mark that `minCarriers` haplotypes share is common, and overlapping common marks form one site                                                                                                                                        |
-| States       | A state is one kind of change at one size, to 2 significant figures. At a site wider than 1 kb it also has a place                                                                                                                      |
-| Rare states  | A state under `minCarriers` folds into the nearest common state it agrees with. Where it agrees with none, a rare state that `minCarriers` of those left over agree with closely stands as a state and takes them; the rest are `rarer` |
-| Rare forms   | A haplotype in a form under `minCarriers` joins the largest common form it agrees with at every site, and `other` where none fits                                                                                                       |
-| No calls     | A haplotype has no call at a site its walks do not span inside the window, or where two of its walks cover the same reference                                                                                                           |
-| Edge sites   | A site where most haplotypes have no call is `edge` and left out of the form key                                                                                                                                                        |
-| Shared sites | A site where every form has the same state is `shared`, left out of the key and out of `formTag`                                                                                                                                        |
+| Rule         | Decision                                                                                                                                                                                                                                                                |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Floor        | Changes under 50 bp are left out. At a site up to 1 kb wide the floor applies to a haplotype's net change over the site                                                                                                                                                 |
+| Join         | Departures of one haplotype less than `joinBp` apart join. One under 50 bp on both sides joins only another such                                                                                                                                                        |
+| Sites        | A mark that `minCarriers` haplotypes share is common, and overlapping common marks form one site                                                                                                                                                                        |
+| States       | A state is one kind of change at one size, to 2 significant figures. At a site wider than 1 kb it also has a place                                                                                                                                                      |
+| Rare states  | A state under `minCarriers` folds into the nearest common state it agrees with. Where it agrees with none, a rare state that `minCarriers` of those left over agree with closely stands as a state and takes them; the rest are `rarer`                                 |
+| Rare forms   | A haplotype in a form under `minCarriers` joins the largest common form it agrees with at every site, and `other` where none fits                                                                                                                                       |
+| No calls     | A haplotype has no call at a site its walks do not span inside the window. It has none either where it passes the same reference twice, in two walks or in one, unless the site holds the whole of that stretch away from the window edges, as VCF callers treat a copy |
+| Edge sites   | A site where most haplotypes have no call is marked `edge`. It is keyed as any other, a haplotype with no call there stating `no call`                                                                                                                                  |
+| Shared sites | A site where every form has the same state is `shared`, left out of the key and out of `formTag`                                                                                                                                                                        |
 
 - Two marks are shared where each covers at least half of the other on the
   reference, or where they overlap and their starts and their ends each lie
@@ -203,6 +209,13 @@ Forms that become identical at a higher floor merge.
   changes that agree with it closely, since no common state vouches for its size
 - `foldRareForms: false` keeps every haplotype's state at every site. Use it for
   a scorer that compares sizes
+- A haplotype is placed where its walks reach the window and it has a call at a
+  site that is not `edge`, or every site is `edge`. Since a copy the haplotype
+  walks twice takes its call at the sites inside the copy, a haplotype whose
+  tandem copy covers every site that is not `edge` is unplaced
+- A drawing of the forms draws every site, `edge` ones included, and a
+  haplotype's `no call` there as no call. Before 14.0.0 no form stated anything
+  at an `edge` site
 
 ## Limits
 
@@ -214,6 +227,10 @@ Forms that become identical at a higher floor merge.
 - **Extra copies of a repeat.** Whether an extra copy of a repeat is a
   `duplication` or an `insertion` depends on how the graph collapsed the repeat.
   AMY1's copies are duplications, and LPA's and MHC's are insertions
+- **Adjacent copies of single nodes.** A walk such as `+1 +2 +2 +3 +3 +4` passes
+  the reference of nodes 2 and 3 twice as one stretch, so it has no call over
+  node 2 alone, though it enters and leaves that span once. The rule errs toward
+  no call there
 
 ## Validation
 
@@ -226,6 +243,15 @@ assemblies. The file has 462 haplotypes once GRCh38 and CHM13 are left out.
 | C4     | 407/407             | 11 / 10               |
 | LPA    | 406/406             | 26 / 30               |
 | MHC    | 407/407             | 29 / 14               |
+
+On the same file in 14.0.0, read with `getFormsForRange` on 2026-12-11:
+
+- At chr9:43,379,635-43,399,635 every site is `edge`. 13.4.2 put 144 haplotypes
+  in one `ref` form, 44 of them carrying a called change there
+- At chr22:20,329,748-20,379,249 HG03540#1 walks a 32 kb tandem copy,
+  20,340,048-20,372,520. 13.4.2 gave it one call over the copy holding both
+  copies' departures; HPRC's raw VCF calls each site there once. It now has no
+  call inside the copy
 
 [The design notes](../agent-docs/structural-forms-design.md) have the
 measurement behind each grouping rule and the full validation.

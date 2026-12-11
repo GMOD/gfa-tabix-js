@@ -317,6 +317,31 @@ table, and calling `getSequenceLength` for each sequence costs one range request
 per table. `getSequenceLengths()` reads the tables together, so on the HPRC
 GRCh38 file all 195 lengths take 25 requests in place of 196.
 
+## Calls over a span
+
+`getFormsForRange` gives each haplotype `covered`, the reference one of its
+walks spans, and `passedTwice`, the reference it passes two or more times, such
+as a tandem copy or a stretch it walks forward and again inverted. `passedTwice`
+is absent where there is none. A stretch passed twice is still in `covered`.
+
+`calledOver(haplotype, start, end, window?)` says whether the haplotype has a
+call over `start`-`end`. It needs `covered` to hold the span and each stretch of
+`passedTwice` that touches it to lie wholly inside it, clear of the edges of
+`window` where one is given. A site holding a whole copy is entered and left
+once, as VCF callers see it; a site inside a copy is passed twice.
+
+```ts
+import { calledOver } from '@gmod/gfa-tabix'
+
+const window = { start: 103_540_000, end: 103_780_000 }
+const haplotypes = await walks.getFormsForRange(
+  'chr1',
+  window.start,
+  window.end,
+)
+haplotypes.filter(h => calledOver(h, 103_620_000, 103_621_000, window))
+```
+
 ## Going further
 
 | To get                                                    | Call                    | Page                                            |
