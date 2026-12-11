@@ -282,8 +282,12 @@ function readsBackToFront(events: Event[]) {
  * turned round where it reads R back to front, and between each two, from
  * where the one leaves R to where the next takes it, a crossing wherever
  * they do not follow on or the path runs bp between them: those of its own
- * and those of the stretches it takes against its way. `first` and `reach`
- * span R from the first stretch along it to the furthest any reaches.
+ * and those of the stretches it takes against its way. `covered` is the R
+ * the chain accounts for, merged: its stretches with length along R and the
+ * R each crossing forward spans. A point on R and a crossing back, such as
+ * a jump back to walk a stretch again, cover nothing of their own, so a
+ * chain that jumps back covers what it walks after the jump and none of the
+ * R it jumps over.
  */
 export function chainCrossings(events: ChainEvent[]) {
   const flip = readsBackToFront(events)
@@ -294,9 +298,8 @@ export function chainCrossings(events: ChainEvent[]) {
     invertedBp: number
     loaded: boolean
   }[] = []
-  let first = Number.NaN
+  const spans: [number, number][] = []
   let prevEnd = Number.NaN
-  let reach = -Infinity
   let own = 0
   let inverted = 0
   let loaded = true
@@ -307,9 +310,7 @@ export function chainCrossings(events: ChainEvent[]) {
     } else if (e.reversed !== flip) {
       inverted += e.hi - e.lo
     } else {
-      if (Number.isNaN(prevEnd)) {
-        first = e.lo
-      } else if (e.lo !== prevEnd || own + inverted > 0) {
+      if (!Number.isNaN(prevEnd) && (e.lo !== prevEnd || own + inverted > 0)) {
         crossings.push({
           from: prevEnd,
           to: e.lo,
@@ -317,24 +318,45 @@ export function chainCrossings(events: ChainEvent[]) {
           invertedBp: inverted,
           loaded,
         })
+        if (e.lo > prevEnd) {
+          spans.push([prevEnd, e.lo])
+        }
+      }
+      if (e.hi > e.lo) {
+        spans.push([e.lo, e.hi])
       }
       prevEnd = e.hi
-      reach = Math.max(reach, e.hi)
       own = 0
       inverted = 0
       loaded = true
     }
   }
-  return { flip, crossings, first, reach }
+  return { flip, crossings, covered: merged(spans) }
+}
+
+// Spans on R as the fewest spans covering the same R, in order
+function merged(spans: [number, number][]) {
+  const out: [number, number][] = []
+  for (const [lo, hi] of spans.toSorted((a, b) => a[0] - b[0])) {
+    const last = out.at(-1)
+    if (last && lo <= last[1]) {
+      last[1] = Math.max(last[1], hi)
+    } else {
+      out.push([lo, hi])
+    }
+  }
+  return out
 }
 
 /**
  * A path's departures in the forward view: its chain's crossings, each a
  * departure from where it leaves R to where it rejoins, a jump back a point
- * at the junction with the bp walked again as `repeatedBp`.
+ * at the junction with the bp walked again as `repeatedBp`, and the R it
+ * covers, in spans that neither overlap nor touch, so that no two of them
+ * read as two paths over the same R.
  */
 function readPath(events: Event[], h: HaplotypeDepartures) {
-  const { crossings, first, reach } = chainCrossings(events)
+  const { crossings, covered } = chainCrossings(events)
   for (const c of crossings) {
     const repeated = c.to < c.from ? c.from - c.to : 0
     h.departures.push({
@@ -346,8 +368,8 @@ function readPath(events: Event[], h: HaplotypeDepartures) {
       ...(repeated > 0 ? { copied: [c.to, c.from] } : {}),
     })
   }
-  if (!Number.isNaN(first)) {
-    h.covered.push([first, reach])
+  for (const span of covered) {
+    h.covered.push(span)
   }
 }
 

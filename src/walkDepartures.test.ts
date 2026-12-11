@@ -270,7 +270,7 @@ test('a walk forward throughout that ends before where it began is not turned ar
   const [a] = departuresOf([walk('A#1#c', '+3 +4 +1 +2')])
   expect(a).toEqual({
     haplotype: 'A#1',
-    covered: [[600, 1700]],
+    covered: [[0, 1700]],
     departures: [
       {
         refStart: 1700,
@@ -376,6 +376,89 @@ test("a contig's second visit to the window gives the R both reach no call", () 
     ],
     departures: [],
   })
+})
+
+test("a contig's second visit that begins with a jump back from past the cut gives the R both reach no call", () => {
+  const [a] = departuresOf(
+    [
+      walk('A#1#c', '+1 +2 +51 +4'),
+      walk('A#1#c', '+2 +51 +4', { hapStart: 50_000 }),
+    ],
+    [record('A#1#c', 50_000, 0, '+90000', '+100')],
+  )
+  expect(a).toEqual({
+    haplotype: 'A#1',
+    covered: [[0, 100]],
+    departures: [
+      { refStart: 600, refEnd: 700, altLength: 20, ...plain },
+      { refStart: 600, refEnd: 700, altLength: 20, ...plain },
+      {
+        refStart: 90_000,
+        refEnd: 90_000,
+        altLength: 89_900,
+        invertedBp: 0,
+        repeatedBp: 89_900,
+        copied: [100, 90_000],
+      },
+    ],
+  })
+})
+
+test('a jump back covers none of the R between its ends, alone or chained to the walk after it', () => {
+  const [alone, chained] = departuresOf(
+    [
+      walk('A#1#c', '+1 +2 +3', { hapStart: 5000 }),
+      walk('B#1#c', '+1', { hapStart: 5000 }),
+    ],
+    [
+      record('A#1#c', 100, 0, '+90000', '+50'),
+      record('B#1#c', 5000, 0, '+90000', '+0'),
+    ],
+  )
+  expect(alone).toEqual({
+    haplotype: 'A#1',
+    covered: [[0, 700]],
+    departures: [
+      {
+        refStart: 90_000,
+        refEnd: 90_000,
+        altLength: 89_950,
+        invertedBp: 0,
+        repeatedBp: 89_950,
+        copied: [50, 90_000],
+      },
+    ],
+  })
+  expect(chained).toEqual({
+    haplotype: 'B#1',
+    covered: [[0, 100]],
+    departures: [
+      {
+        refStart: 90_000,
+        refEnd: 90_000,
+        altLength: 90_000,
+        invertedBp: 0,
+        repeatedBp: 90_000,
+        copied: [0, 90_000],
+      },
+    ],
+  })
+})
+
+test('a walk that jumps back covers the R it walks on either side of the jump, not the R it never walks between', () => {
+  const [a] = departuresOf([walk('A#1#c', '+3 +4 +1')])
+  expect(a!.covered).toEqual([
+    [0, 100],
+    [600, 1700],
+  ])
+})
+
+test('a walk against R throughout that jumps back covers what it walks, not the node it skips', () => {
+  const [a] = departuresOf([walk('A#1#c', '-2 -1 -4')])
+  expect(a!.covered).toEqual([
+    [0, 600],
+    [700, 1700],
+  ])
 })
 
 test('a walk along R through a node R holds reversed stays on R', () => {
@@ -607,7 +690,7 @@ describe('a forms cut', () => {
     const whole = await loaded('drawnedge.R', window)
     expect(whole['H#1']).toEqual({
       haplotype: 'H#1',
-      covered: [[8000, 14_000]],
+      covered: [[4000, 14_000]],
       departures: [
         {
           refStart: 13_000,
