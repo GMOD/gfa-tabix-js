@@ -787,3 +787,164 @@ export function ownAgainstCut(runs: WalkRuns, departures: DepartureTable) {
   })
   return out
 }
+
+/**
+ * How many times a haplotype's walks cross a point of a reference contig,
+ * read from a GFA's S and W lines alone: each step on the reference runs
+ * from the first base it walks to the last, and each two of a walk's
+ * consecutive reference steps join the one's last base to the other's
+ * first, whatever lies between. A point `x` lies between bases x-1 and x,
+ * and is crossed wherever a step has a base on either side of it, or a join
+ * passes it in the direction its steps walk R, as a deletion does; a join
+ * back, as at a tandem copy, crosses nothing, the steps it leads to walking
+ * the R again.
+ * Segments of no length are left out.
+ * A contig's W lines join in the order of their start. `ambiguous` lists
+ * the contigs whose reference walks a segment more than once.
+ */
+export function gfaCrossings(gfa: string, reference: string) {
+  const lengths = new Map<string, number>()
+  const walks: {
+    haplotype: string
+    path: string
+    start: number
+    steps: [string, boolean][]
+  }[] = []
+  for (const line of gfa.split('\n')) {
+    const cols = line.split('\t')
+    if (cols[0] === 'S') {
+      const tag = cols.slice(3).find(c => c.startsWith('LN:i:'))
+      lengths.set(
+        cols[1]!,
+        tag === undefined ? cols[2]!.length : Number(tag.slice(5)),
+      )
+    } else if (cols[0] === 'W') {
+      const [, sample, hap, contig, start, , walk] = cols
+      walks.push({
+        haplotype: `${sample}#${hap}`,
+        path: `${sample}#${hap}#${contig}`,
+        start: Number(start),
+        steps: [...walk!.matchAll(/([<>])([^<>]+)/g)].map(m => [
+          m[2]!,
+          m[1] === '<',
+        ]),
+      })
+    }
+  }
+  type Placed = Map<string, { at: number; rev: boolean }>
+  const placed = new Map<string, Placed>()
+  const ambiguous = new Set<string>()
+  const isReference = (haplotype: string) =>
+    haplotype.startsWith(`${reference}#`)
+  for (const w of walks.filter(r => isReference(r.haplotype))) {
+    const contig = w.path.split('#')[2]!
+    const nodes: Placed = placed.get(contig) ?? new Map()
+    placed.set(contig, nodes)
+    let at = w.start
+    for (const [id, rev] of w.steps) {
+      if (nodes.has(id)) {
+        ambiguous.add(contig)
+      }
+      nodes.set(id, { at, rev })
+      at += lengths.get(id)!
+    }
+  }
+  const paths = new Map<string, typeof walks>()
+  for (const w of walks.filter(r => !isReference(r.haplotype))) {
+    paths.set(w.path, [...(paths.get(w.path) ?? []), w])
+  }
+  // each W line of a haplotype's on the contig as the bases its steps of
+  // length there run from and to, by path
+  const memo = new Map<string, ReturnType<typeof walkedOnce>>()
+  const walked = (haplotype: string, contig: string) => {
+    const key = `${haplotype}\t${contig}`
+    const known = memo.get(key) ?? walkedOnce(haplotype, contig)
+    memo.set(key, known)
+    return known
+  }
+  const walkedOnce = (haplotype: string, contig: string) => {
+    const nodes: Placed = placed.get(contig) ?? new Map()
+    return [...paths.values()]
+      .filter(lines => lines[0]!.haplotype === haplotype)
+      .map(lines =>
+        lines
+          .toSorted((a, b) => a.start - b.start)
+          .map(w =>
+            w.steps.flatMap(([id, rev]) => {
+              const node = nodes.get(id)
+              const bp = lengths.get(id)!
+              const along = rev === node?.rev
+              return node && bp > 0
+                ? [
+                    {
+                      along,
+                      first: along ? node.at : node.at + bp - 1,
+                      final: along ? node.at + bp - 1 : node.at,
+                    },
+                  ]
+                : []
+            }),
+          ),
+      )
+  }
+  const crossings = (haplotype: string, contig: string, x: number) => {
+    const side = (base: number) => (base < x ? 0 : 1)
+    let count = 0
+    for (const lines of walked(haplotype, contig)) {
+      const steps = lines.flat()
+      steps.forEach((step, k) => {
+        const before = steps[k - 1]
+        count += side(step.first) === side(step.final) ? 0 : 1
+        const from = before && side(before.final)
+        const to = side(step.first)
+        count +=
+          from !== undefined && (step.along ? from < to : from > to) ? 1 : 0
+      })
+    }
+    return count
+  }
+  // whether a haplotype walks the contig on both strands, as through an
+  // inversion or a hairpin, which this count does not read
+  const bothStrands = (haplotype: string, contig: string) =>
+    walked(haplotype, contig).some(lines => {
+      const steps = lines.flat()
+      return steps.some(step => step.along !== steps[0]!.along)
+    })
+  // the points each of a haplotype's W lines begins or ends at on the
+  // contig, and the ends of the stretch its walks reach there, where a
+  // crossing has no meaning
+  const walkEnds = (haplotype: string, contig: string) => {
+    const lines = walked(haplotype, contig).flat()
+    const bases = lines.flat().flatMap(step => [step.first, step.final])
+    return new Set(
+      lines
+        .flatMap(steps => {
+          const head = steps[0]
+          const tail = steps.at(-1)
+          return head && tail
+            ? [
+                head.along ? head.first : head.first + 1,
+                tail.along ? tail.final + 1 : tail.final,
+              ]
+            : []
+        })
+        .concat(
+          bases.reduce((low, b) => Math.min(low, b), Infinity),
+          bases.reduce((high, b) => Math.max(high, b), -Infinity) + 1,
+        ),
+    )
+  }
+  const boundaries = (contig: string) =>
+    [...(placed.get(contig)?.entries() ?? [])]
+      .flatMap(([id, { at }]) => [at, at + lengths.get(id)!])
+      .filter((b, i, all) => all.indexOf(b) === i)
+      .sort((a, b) => a - b)
+  return {
+    crossings,
+    bothStrands,
+    walkEnds,
+    boundaries,
+    ambiguous,
+    contigs: [...placed.keys()],
+  }
+}

@@ -44,6 +44,9 @@ import type { Departure, HaplotypeDepartures } from './walkDepartures.ts'
  * - `kind`: the member's changes there and the form's agree in size, but not
  *   in what they are named: a deletion against a replacement
  * - `unsited`: a change of the member's lies in no site
+ * - `copied`: the form states a call at a site that R a tandem copy of the
+ *   member's walks again (its departure's `copied` span) overlaps without
+ *   lying inside it
  */
 export type ContradictionKind =
   | 'call'
@@ -57,6 +60,7 @@ export type ContradictionKind =
   | 'place'
   | 'unsited'
   | 'hidden'
+  | 'copied'
 
 export interface Contradiction {
   kind: ContradictionKind
@@ -438,6 +442,20 @@ export function formContradictions(
             add('size', i, largest(stated), largest(own))
           } else if (!pairOneToOne(stated, own, kindAgrees)) {
             add('kind', i, statedNet, ownNet)
+          }
+          const start = Math.max(site.refStart, window.start)
+          const end = Math.min(site.refEnd, window.end)
+          if (
+            key !== NO_CALL_STATE &&
+            (h?.departures ?? []).some(
+              ({ copied }) =>
+                copied !== undefined &&
+                copied[0] < end &&
+                copied[1] > start &&
+                !(copied[0] >= start && copied[1] <= end),
+            )
+          ) {
+            add('copied', i, 0, 0)
           }
           const state = site.states.find(s => s.key === key)
           if (

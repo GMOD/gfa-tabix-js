@@ -227,6 +227,26 @@ test("the checker reports a wider site's change named other than the members' ow
   expect(reported(result)).toEqual(['kind'])
 })
 
+test('the checker reports a call stated at a site a member’s tandem copy overlaps without lying inside it', () => {
+  const copy = dep(3000, 3000, 2000, { repeatedBp: 2000, copied: [1000, 3000] })
+  const inputOf = (passedTwice?: [number, number][]) => [
+    ...haps('R', 6),
+    ...haps('D', 6, [dep(1500, 2500, 0)]),
+    ...Array.from({ length: 6 }, (_, i) => ({
+      ...hap(`C${i}#1`, [copy]),
+      ...(passedTwice ? { passedTwice } : {}),
+    })),
+  ]
+  const unlisted = inputOf()
+  expect(
+    kinds(unlisted, structuralForms(unlisted, { window: WINDOW })).filter(
+      ([kind]) => kind === 'copied',
+    ),
+  ).toHaveLength(6)
+  const listed = inputOf([[1000, 3000]])
+  expect(kinds(listed, structuralForms(listed, { window: WINDOW }))).toEqual([])
+})
+
 test('the checker reports a change that lies in no site', () => {
   const { result, site } = edited()
   const i = site(60_000)
