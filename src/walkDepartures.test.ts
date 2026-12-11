@@ -19,7 +19,7 @@ import { walkCut } from './walkRows.ts'
 
 import type { WalkDeparture } from './walkDeparture.ts'
 import type { HaplotypeDepartures } from './walkDepartures.ts'
-import type { WholeFormsForRange } from './walkFile.ts'
+import type { FormsProgress, WholeFormsForRange } from './walkFile.ts'
 import type { WalkNode, WalkRun } from './walkRows.ts'
 
 const R = 'GRCh38#0#chr1'
@@ -1060,6 +1060,47 @@ describe('a whole forms read', () => {
     expect(read.haplotypes).toEqual(
       await reader().getFormsForRange('c', 6000, 9000),
     )
+  })
+
+  test('reports each phase as it starts: records per widening, then fetching, cutting and departures per read', async () => {
+    const heard: FormsProgress[] = []
+    await reader().getWholeFormsForRange('c', 3000, 4000, {
+      onProgress: p => heard.push(p),
+    })
+    expect(heard).toEqual([
+      { phase: 'records', start: 3000, end: 4000 },
+      { phase: 'records', start: 1000, end: 6000 },
+      { phase: 'fetching', read: 1, start: 1000, end: 6000 },
+      { phase: 'cutting', read: 1, start: 1000, end: 6000 },
+      { phase: 'departures', read: 1, start: 1000, end: 6000 },
+    ])
+  })
+
+  test('past maxBp reports the read of the range alone', async () => {
+    const heard: FormsProgress[] = []
+    await reader().getWholeFormsForRange('c', 3000, 4000, {
+      maxBp: 4000,
+      onProgress: p => heard.push(p),
+    })
+    expect(heard).toEqual([
+      { phase: 'records', start: 3000, end: 4000 },
+      { phase: 'records', start: 1000, end: 6000 },
+      { phase: 'fetching', read: 1, start: 3000, end: 4000 },
+      { phase: 'cutting', read: 1, start: 3000, end: 4000 },
+      { phase: 'departures', read: 1, start: 3000, end: 4000 },
+    ])
+  })
+
+  test('getFormsForRange reports its one read', async () => {
+    const heard: FormsProgress[] = []
+    await reader().getFormsForRange('c', 6000, 9000, {
+      onProgress: p => heard.push(p),
+    })
+    expect(heard).toEqual([
+      { phase: 'fetching', read: 1, start: 6000, end: 9000 },
+      { phase: 'cutting', read: 1, start: 6000, end: 9000 },
+      { phase: 'departures', read: 1, start: 6000, end: 9000 },
+    ])
   })
 
   test('takes no widening from a haplotype it excludes', async () => {

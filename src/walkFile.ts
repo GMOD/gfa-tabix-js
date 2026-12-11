@@ -405,6 +405,32 @@ export interface FormsForRangeOptions extends OnReference {
   // WALK_BUDGETS' by default
   departureByteBudget?: number
   signal?: AbortSignal
+  // called as the read moves from one phase to the next
+  onProgress?: (progress: FormsProgress) => void
+}
+
+/**
+ * Where a forms read is. A whole-forms read starts with `records`, reading
+ * the departure records over `start`–`end` to learn how far the changes
+ * touching it run, once for each widening they call for. Each read of a
+ * window then goes `fetching` its compressed tiles, `cutting` the walks out
+ * of them, and `departures`, tracing each haplotype against the reference.
+ * `read` counts the window's reads from 1; how many a whole-forms read
+ * makes is known only at its end, so no phase carries a total.
+ */
+export type FormsProgress =
+  | { phase: 'records'; start: number; end: number }
+  | {
+      phase: 'fetching' | 'cutting' | 'departures'
+      read: number
+      start: number
+      end: number
+    }
+
+// what a cut reports to its caller as it goes
+interface CutHooks {
+  // the window's tiles and departure records have arrived
+  fetched?: () => void
 }
 
 export interface WholeFormsOptions extends FormsForRangeOptions {
@@ -1145,9 +1171,10 @@ export class WalkFile {
     refName: string,
     region: { start: number; end: number },
     opts: WalkCutOptions,
+    hooks: CutHooks = {},
   ) {
     return withTries(opts.signal, tries =>
-      this.cutOnce(refName, region, opts, tries),
+      this.cutOnce(refName, region, opts, tries, hooks),
     )
   }
 
@@ -1158,6 +1185,7 @@ export class WalkFile {
     region: { start: number; end: number },
     opts: WalkCutOptions,
     tries: InFullTries,
+    hooks: CutHooks,
   ) {
     const {
       signal,
@@ -2003,6 +2031,7 @@ export class WalkFile {
         [...tiles, ...departureBlocks, ...jumps.map(x => x.unit)],
         reads.signal,
       )
+      hooks.fetched?.()
       const tilesAndRecords = tiles.length + departureBlocks.length
       tileLines = read.slice(0, tiles.length)
       jumps.forEach((x, k) => {
@@ -2988,16 +3017,32 @@ export class WalkFile {
     end: number,
     opts: FormsForRangeOptions = {},
   ) {
+    return this.forms(refName, start, end, opts, 1)
+  }
+
+  // getFormsForRange, its progress counting it as the window's `read`th read
+  private async forms(
+    refName: string,
+    start: number,
+    end: number,
+    opts: FormsForRangeOptions,
+    read: number,
+  ) {
     const {
       stepBudget = FORMS_STEP_BUDGET,
       byteBudget,
       departureByteBudget,
       signal,
+      onProgress,
     } = opts
+    const report = (phase: 'fetching' | 'cutting' | 'departures') => {
+      onProgress?.({ phase, read, start, end })
+    }
     const [header, sequence] = await Promise.all([
       this.getHeader({ signal }),
       this.resolve(refName, opts),
     ])
+    report('fetching')
     const cut = await this.cut(
       sequence.refName,
       { start, end },
@@ -3009,7 +3054,13 @@ export class WalkFile {
         departureByteBudget,
         signal,
       },
+      {
+        fetched: () => {
+          report('cutting')
+        },
+      },
     )
+    report('departures')
     const haplotypes = walkDepartures(
       {
         fragments: cut.fragments,
@@ -3057,14 +3108,15 @@ export class WalkFile {
       )
     }
     const fits = (w: { start: number; end: number }) => w.end - w.start <= maxBp
+    let reads = 0
     const read = (w: { start: number; end: number }) =>
-      this.getFormsForRange(refName, w.start, w.end, formsOpts)
+      this.forms(refName, w.start, w.end, formsOpts, ++reads)
     const asked = { start, end }
     let askedRead: HaplotypeDepartures[] | undefined
-    const close = async (
-      window: { start: number; end: number },
-      reads: number,
-    ): Promise<WholeForms | undefined> => {
+    const close = async (window: {
+      start: number
+      end: number
+    }): Promise<WholeForms | undefined> => {
       const haplotypes = await read(window)
       askedRead = window === asked ? haplotypes : askedRead
       const crossed = crossedSpan(haplotypes, window, { exclude })
@@ -3072,13 +3124,14 @@ export class WalkFile {
       return within(crossed, window)
         ? { ...window, whole: true, haplotypes }
         : fits(next) && reads < WHOLE_FORMS_READS
-          ? close(next, reads + 1)
+          ? close(next)
           : undefined
     }
     const hinted = async (hint: {
       start: number
       end: number
     }): Promise<{ start: number; end: number }> => {
+      opts.onProgress?.({ phase: 'records', ...hint })
       const next = await this.recordsSpan(sequence.refName, hint, widens, opts)
       return !fits(next)
         ? asked
@@ -3087,7 +3140,7 @@ export class WalkFile {
           : hinted(padded(next, hint))
     }
     const whole = await hinted(asked)
-      .then(hint => close(hint, 1))
+      .then(close)
       .catch((e: unknown) => {
         if (!budgetError(e)) {
           throw e

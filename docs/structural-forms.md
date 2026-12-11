@@ -53,7 +53,8 @@ result.forms.map(f => formTag(f, result))
   `stepBudget`
 - `getFormsForRange` also takes `byteBudget`, and throws a `RegionTooLargeError`
   past either budget
-- Its other options are `departureByteBudget`, `referenceSample` and `signal`
+- Its other options are `departureByteBudget`, `referenceSample`, `signal` and
+  `onProgress` (see [Progress](#progress))
 - `getFormsForRange` reads no abridged walk in full. It returns the departures
   that a cut reading every abridged walk in full gives
 - `walkDepartures` reads the same departures from a cut you already have
@@ -95,6 +96,36 @@ const result = structuralForms(read.haplotypes, { window: read })
 - `crossedSpan(haplotypes, window)` is one widening step on departures you
   already have
 - A range no change crosses reads as `getFormsForRange` reads it
+
+## Progress
+
+`onProgress` is called as a read moves to its next phase. Most of a read's time
+goes in decoding after its bytes arrive, so a byte count says little; the phase
+is what changes.
+
+```ts
+const read = await walks.getWholeFormsForRange('chr6', 32_485_358, 32_600_000, {
+  onProgress: p => {
+    console.log(p.phase, p.start, p.end, 'read' in p ? p.read : '')
+  },
+})
+```
+
+| `phase`      | What the read is doing                                                                         |
+| ------------ | ---------------------------------------------------------------------------------------------- |
+| `records`    | Reading the departure records over `start`–`end`, to learn how far the changes touching it run |
+| `fetching`   | Fetching the compressed tiles of the window `start`–`end`                                      |
+| `cutting`    | Decoding the walks out of the tiles                                                            |
+| `departures` | Tracing each haplotype against the reference                                                   |
+
+- `records` comes from `getWholeFormsForRange` alone, once per widening the
+  records call for
+- `fetching`, `cutting` and `departures` carry `read`, the window's read counted
+  from 1. `getFormsForRange` makes one read
+- No phase carries a total: a whole-forms read learns whether it needs another
+  read only when the one before ends
+- The calls are made from the reading thread, so a worker can post each one
+  while it goes on reading
 
 ## Options
 

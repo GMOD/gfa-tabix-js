@@ -12,6 +12,7 @@ export type {
   CutForRange,
   CutForRangeOptions,
   FormsForRangeOptions,
+  FormsProgress,
   GraphForRange,
   GraphForRangeOptions,
   RunsForRange,
