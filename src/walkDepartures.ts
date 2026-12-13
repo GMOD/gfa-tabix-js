@@ -77,7 +77,8 @@ const onR = (start: number) => !Number.isNaN(start)
  * Each haplotype's departures from R, `refName`, read off a cut: its
  * departures, every one over the drawn stretch, give where each path leaves
  * R and rejoins it and how much of its own it runs between, and its
- * fragments' first and last steps give where it is on R otherwise. A
+ * fragments' first and last steps, and the steps where they turn round on
+ * R, give where it is on R otherwise. A
  * fragment with the departures at its ends is a chain, as is a departure
  * touching no fragment, such as one jumping over the window; each reads in
  * its own orientation, turned round where it leaves R behind where it
@@ -291,6 +292,40 @@ const on = (from: number, to: number, reversed: boolean): Event => ({
   reversed,
 })
 
+/**
+ * Where a fragment turns round on R: the end of each step on R that the next
+ * step on R takes the other way, and that next step's start, both at their
+ * place on the path's contig. A cut lists departures over its drawn stretch
+ * only, so a turn beyond it shows in the fragment's steps alone.
+ */
+function turns(f: WalkFragment, length: (id: number) => number) {
+  const out: Anchor[] = []
+  let hap = f.hapStart
+  let last: { pos: number; reversed: boolean; hap: number } | undefined
+  for (let i = 0; i < f.ids.length; i++) {
+    const bp = length(f.ids[i]!)
+    const start = f.refStarts[i]!
+    if (onR(start)) {
+      const reversed = f.against[i] === 1
+      if (last && last.reversed !== reversed) {
+        out.push(
+          {
+            hap: last.hap,
+            order: 0,
+            pos: last.pos,
+            reversed: last.reversed,
+            exit: true,
+          },
+          { hap, order: 1, pos: reversed ? start + bp : start, reversed },
+        )
+      }
+      last = { pos: reversed ? start : start + bp, reversed, hap: hap + bp }
+    }
+    hap += bp
+  }
+  return out
+}
+
 function chainEvents(items: Item[], length: (id: number) => number) {
   const anchors: Anchor[] = []
   for (const item of items) {
@@ -304,6 +339,9 @@ function chainEvents(items: Item[], length: (id: number) => number) {
       if (onR(sa)) {
         const pos = ra ? sa + length(f.ids[0]!) : sa
         anchors.push({ hap: f.hapStart, order: 1, pos, reversed: ra })
+      }
+      for (const turn of turns(f, length)) {
+        anchors.push(turn)
       }
       if (onR(sb)) {
         const pos = rb ? sb : sb + length(f.ids[n - 1]!)

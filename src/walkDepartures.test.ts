@@ -930,6 +930,35 @@ describe('a forms cut', () => {
     ).toEqual([])
   })
 
+  // turn.R.gfa: R over twenty 1000 bp nodes. H#1 walks R against it from
+  // 15000 down to 2000, with 50 bp of its own for 8000-9000, runs 700 bp of
+  // its own and walks R along it back up to 15000. Over 8500-11000 the turn
+  // at 2000 lies outside the drawn stretch, so the cut lists no departure
+  // there
+  test('a walk that turns round outside the drawn stretch is passed twice and covered as a wider read sees it', async () => {
+    const clip = (spans: [number, number][] = [], start = 8500, end = 11_000) =>
+      spans.flatMap(([lo, hi]) =>
+        lo < end && hi > start
+          ? [[Math.max(lo, start), Math.min(hi, end)] as const]
+          : [],
+      )
+    const narrow = await unloaded('turn.R', {
+      refName: 'chr',
+      start: 8500,
+      end: 11_000,
+    })
+    const wide = await unloaded('turn.R', {
+      refName: 'chr',
+      start: 0,
+      end: 20_000,
+    })
+    expect(wide['H#1']!.passedTwice).toEqual([[2000, 15_000]])
+    expect(clip(narrow['H#1']!.passedTwice)).toEqual(
+      clip(wide['H#1']!.passedTwice),
+    )
+    expect(clip(narrow['H#1']!.covered)).toEqual(clip(wide['H#1']!.covered))
+  })
+
   test('an abridged read gives what the full read does, at every window of the grid', async () => {
     for (const window of grid) {
       expect(await unloaded('drawnedge.R', window)).toEqual(
