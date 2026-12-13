@@ -420,34 +420,20 @@ export function haplotypeMarks(
   return haplotypePieces(departures, [], floorBp, joinBp, window).marks
 }
 
-/**
- * The plain pieces at one site as one mark, where their net change reaches
- * `floorBp`. It spans the pieces that reach it alone, or all those that
- * change length where none does.
- */
-function siteChange(pieces: Joined[], floorBp: number): Mark | undefined {
+function siteChange(pieces: Joined[], floorBp: number) {
   const delta = pieces.reduce((s, d) => s + d.delta, 0)
-  if (Math.abs(delta) < floorBp) {
-    return undefined
-  }
-  const large = pieces.filter(d => Math.abs(d.delta) >= floorBp)
-  const spanned = large.length > 0 ? large : pieces.filter(d => d.delta !== 0)
-  let refStart = Infinity
-  let refEnd = -Infinity
-  for (const d of spanned) {
-    refStart = Math.min(refStart, d.refStart)
-    refEnd = Math.max(refEnd, d.refEnd)
-  }
   const refLength = pieces.reduce((s, d) => s + d.refBp, 0)
   const altLength = pieces.reduce((s, d) => s + d.ownBp, 0)
-  return {
-    kind: changeKind(refLength, altLength),
-    refStart,
-    refEnd,
-    refLength,
-    altLength,
-    delta,
-  }
+  return Math.abs(delta) < floorBp
+    ? undefined
+    : ({
+        kind: changeKind(refLength, altLength),
+        refStart: pieces.reduce((s, d) => Math.min(s, d.refStart), Infinity),
+        refEnd: pieces.reduce((s, d) => Math.max(s, d.refEnd), -Infinity),
+        refLength,
+        altLength,
+        delta,
+      } satisfies Mark)
 }
 
 const sumDelta = (marks: Mark[]) => marks.reduce((s, m) => s + m.delta, 0)

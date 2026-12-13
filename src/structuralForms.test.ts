@@ -218,6 +218,25 @@ test("a summed site's change is named by the pieces it sums", () => {
   ])
 })
 
+test("a summed change's bar spans every piece its label counts", () => {
+  const input = [
+    ...haps('R', 4),
+    ...haps('W', 4, [dep(1000, 1400, 0)]),
+    ...haps('C', 4, [
+      dep(1010, 1040, 0),
+      dep(1200, 1200, 120),
+      dep(1350, 1360, 0),
+    ]),
+  ]
+  const result = forms(input)
+  expect(
+    result.forms
+      .find(f => f.members.includes('C0#1'))!
+      .marks.map(m => [m.refStart, m.refEnd, markTag(m)]),
+  ).toEqual([[1010, 1360, 'repl 40bp->120bp']])
+  expect(formContradictions(input, result, { window: WINDOW })).toEqual([])
+})
+
 test('a deletion and an insertion of one size are two changes, whatever the sizes', () => {
   expect(
     haplotypeMarks(
