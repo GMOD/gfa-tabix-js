@@ -25,7 +25,7 @@ fi
 hubs_repo=${JB2HUBS_REPO:-$HOME/src/jb2hubs}
 git -C "$hubs_repo" fetch -q origin
 mkdir -p "$work/hubs"
-git -C "$hubs_repo" archive origin/main website/src | tar -x -C "$work/hubs"
+git -C "$hubs_repo" archive origin/main website/src website/pangenome-lanes/src hubtools | tar -x -C "$work/hubs"
 git -C "$hubs_repo" show origin/main:pnpm-lock.yaml > "$work/hubs/pnpm-lock.yaml"
 pnpm pack --pack-destination "$work" > /dev/null
 tgz=$(ls "$work"/*.tgz)
