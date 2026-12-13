@@ -508,23 +508,30 @@ test("a departure across a contig's W lines counts the sequence the graph lacks 
   })
 })
 
-test("a contig's second visit to the window gives the R both reach no call", () => {
+test("a contig's second visit to the window is passed twice over the R both reach, a jump back over the contig the read does not hold between", () => {
   const [a] = departuresOf([
     walk('A#1#c', '+1 +2 +3'),
     walk('A#1#c', '+2 +3 +4', { hapStart: 5000 }),
   ])
   expect(a).toEqual({
     haplotype: 'A#1',
-    covered: [
-      [0, 100],
-      [700, 1700],
+    covered: [[0, 1700]],
+    departures: [
+      {
+        refStart: 700,
+        refEnd: 700,
+        altLength: 4900,
+        invertedBp: 0,
+        repeatedBp: 600,
+        copied: [100, 700],
+      },
     ],
-    departures: [],
     passedTwice: [[100, 700]],
   })
+  expect(calledOver(a!, 200, 300)).toBe(false)
 })
 
-test("a contig's second visit that begins with a jump back from past the cut gives the R both reach no call", () => {
+test("a contig's second visit that begins with a jump back from past the cut is passed twice over the R both reach", () => {
   const [a] = departuresOf(
     [
       walk('A#1#c', '+1 +2 +51 +4'),
@@ -534,10 +541,11 @@ test("a contig's second visit that begins with a jump back from past the cut giv
   )
   expect(a).toEqual({
     haplotype: 'A#1',
-    covered: [[0, 100]],
+    covered: [[0, 90_000]],
     departures: [
       { refStart: 600, refEnd: 700, altLength: 20, ...plain },
       { refStart: 600, refEnd: 700, altLength: 20, ...plain },
+      { refStart: 1700, refEnd: 90_000, altLength: 48_380, ...plain },
       {
         refStart: 90_000,
         refEnd: 90_000,
@@ -566,6 +574,14 @@ test('a jump back covers none of the R between its ends, alone or chained to the
     haplotype: 'A#1',
     covered: [[0, 700]],
     departures: [
+      {
+        refStart: 50,
+        refEnd: 50,
+        altLength: 4950,
+        invertedBp: 0,
+        repeatedBp: 50,
+        copied: [0, 50],
+      },
       {
         refStart: 90_000,
         refEnd: 90_000,
@@ -957,6 +973,76 @@ describe('a forms cut', () => {
       clip(wide['H#1']!.passedTwice),
     )
     expect(clip(narrow['H#1']!.covered)).toEqual(clip(wide['H#1']!.covered))
+  })
+
+  const within = (spans: [number, number][] = [], start: number, end: number) =>
+    spans.flatMap(([lo, hi]) =>
+      lo < end && hi > start
+        ? [[Math.max(lo, start), Math.min(hi, end)] as const]
+        : [],
+    )
+
+  // turnrecord.R.gfa: R over twenty 1000 bp nodes, a tile each. H#1 walks R
+  // to 2000, runs 300 bp of its own, walks R against it from 18000 down to
+  // 13000, runs 700 bp of its own, walks R along it from 11000 to 14000 and
+  // jumps to 17000. Over 12500-14500 the cut holds the pass against R from
+  // 16000 and the pass along it to 14000, and the records of all three
+  // departures
+  test('a walk whose two passes end near each other in the read is covered as a wider read sees it', async () => {
+    const narrow = await unloaded('turnrecord.R', {
+      refName: 'chr',
+      start: 12_500,
+      end: 14_500,
+    })
+    const wide = await unloaded('turnrecord.R', {
+      refName: 'chr',
+      start: 0,
+      end: 20_000,
+    })
+    expect(within(wide['H#1']!.covered, 12_500, 14_500)).toEqual([
+      [12_500, 14_500],
+    ])
+    expect(within(narrow['H#1']!.covered, 12_500, 14_500)).toEqual([
+      [12_500, 14_500],
+    ])
+    expect(within(wide['H#1']!.passedTwice, 12_500, 14_500)).toEqual([
+      [13_000, 14_500],
+    ])
+    expect(within(narrow['H#1']!.passedTwice, 12_500, 14_500)).toEqual([
+      [13_000, 14_500],
+    ])
+  })
+
+  // unread.R.gfa: R over twenty 1000 bp nodes, a tile each. H#1 walks R from
+  // 10000 to 16000, runs 700 bp of its own, walks 2000-3000 again, runs 50 bp
+  // of its own and walks R from 12000 on. G#1 does the same with 70 bp of its
+  // own at 3000 and R to 4000 before it leaves. Over 12500-15500 the cut
+  // holds no piece of either between the rejoin at 2000 and the next leave
+  test("a walk the read does not hold between one departure's rejoin and the next one's leave is covered as a wider read sees it", async () => {
+    const narrow = await unloaded('unread.R', {
+      refName: 'chr',
+      start: 12_500,
+      end: 15_500,
+    })
+    const wide = await unloaded('unread.R', {
+      refName: 'chr',
+      start: 0,
+      end: 20_000,
+    })
+    for (const haplotype of ['H#1', 'G#1']) {
+      expect(within(wide[haplotype]!.covered, 12_500, 15_500)).toEqual([
+        [12_500, 15_500],
+      ])
+      expect(within(narrow[haplotype]!.covered, 12_500, 15_500)).toEqual([
+        [12_500, 15_500],
+      ])
+      expect(within(wide[haplotype]!.passedTwice, 12_500, 15_500)).toEqual([
+        [12_500, 15_500],
+      ])
+      expect(within(narrow[haplotype]!.passedTwice, 12_500, 15_500)).toEqual([
+        [12_500, 15_500],
+      ])
+    }
   })
 
   test('an abridged read gives what the full read does, at every window of the grid', async () => {

@@ -78,17 +78,18 @@ const onR = (start: number) => !Number.isNaN(start)
  * departures, every one over the drawn stretch, give where each path leaves
  * R and rejoins it and how much of its own it runs between, and its
  * fragments' first and last steps, and the steps where they turn round on
- * R, give where it is on R otherwise. A
- * fragment with the departures at its ends is a chain, as is a departure
- * touching no fragment, such as one jumping over the window; each reads in
- * its own orientation, turned round where it leaves R behind where it
- * entered, and a stretch of R walked against it reads as inverted, a jump
- * back as a tandem copy, and sequence between a contig's W lines as the
- * path's own. R that two chains of a haplotype reach, such as a contig's
- * second visit to the window, has no call; R the haplotype passes twice,
- * in one chain or in two, is listed in `passedTwice`. A piece the cut did
- * not load reads as any other, from its steps on R and the bp of its own
- * between them. The walks on R's own haplotype are left out.
+ * R, give where it is on R otherwise. All the cut holds of a path is one
+ * chain, in the path's order, the contig the read does not hold between a
+ * departure's rejoin and the next fragment or leave included, as the path's
+ * own or as R it follows (pathEvents). A chain reads in its own orientation,
+ * turned round where it is last on R behind where it was first, and a
+ * stretch of R walked against it reads as inverted, a jump back as a tandem
+ * copy, and sequence between a contig's W lines as the path's own. R that
+ * two paths of a haplotype reach has no call; R the haplotype passes twice,
+ * such as a contig's second visit to the window, is covered and listed in
+ * `passedTwice`. A piece the cut did not load reads as any other, from its
+ * steps on R and the bp of its own between them. The walks on R's own
+ * haplotype are left out.
  */
 export function walkDepartures(
   { fragments, departures, nodes }: DepartureSource,
@@ -135,10 +136,9 @@ export function walkDepartures(
       }
       byHaplotype.set(haplotype, read)
     }
-    for (const chain of pathChains(items, length)) {
-      readPath(chain, read.h)
-      read.chains.push(chain)
-    }
+    const chain = pathEvents(items, length)
+    readPath(chain, read.h)
+    read.chains.push(chain)
     read.jumps.push(
       items.flatMap(item => ('departure' in item ? [item.departure] : [])),
     )
@@ -252,37 +252,23 @@ function closeSpan(out: [number, number][], lo: number, hi: number) {
 }
 
 /**
- * A path's chains, each its events in the path's order: a fragment with the
- * departures leaving its last step, rejoining its first or lying inside it,
- * fragments that abut, and a departure touching no fragment on its own. What
- * the read did not see lies between chains, so each reads on its own, and R
- * that two chains reach has no call.
+ * Where a path's items stop touching: the place on its contig of each item
+ * that starts past every item before it. Items touch where one's contig
+ * stretch reaches another's: a departure's leave at a fragment's last step or
+ * inside it, its rejoin at the first, or two fragments abutting. A fragment's
+ * stretch holds the steps the cut trimmed, so a record's rejoin touches a
+ * piece whose first steps lie outside the drawn stretch.
  */
-function pathChains(items: Item[], length: (id: number) => number) {
-  // items chain where one's contig stretch touches another's: a departure's
-  // leave at a fragment's last step or inside it, its rejoin at the first,
-  // or two fragments abutting. In start order, an item touches the chain so
-  // far when it starts no later than the chain's furthest end. A fragment's
-  // stretch holds the steps the cut trimmed, so a record's rejoin chains to
-  // a piece whose first steps lie outside the drawn stretch
-  const all = items
-    .map(item => ({ item, edges: item.hap }))
-    .sort((a, b) => a.edges[0] - b.edges[0])
-  const chains: Item[][] = []
-  let chainEnd = -Infinity
-  for (const {
-    item,
-    edges: [start, end],
-  } of all) {
-    const chain = chains.at(-1)
-    if (chain && start <= chainEnd) {
-      chain.push(item)
-    } else {
-      chains.push([item])
+function unreadEnds(items: Item[]) {
+  const ends: number[] = []
+  let reach = -Infinity
+  for (const { hap } of items.toSorted((a, b) => a.hap[0] - b.hap[0])) {
+    if (hap[0] > reach && reach > -Infinity) {
+      ends.push(hap[0])
     }
-    chainEnd = Math.max(chainEnd, end)
+    reach = Math.max(reach, hap[1])
   }
-  return chains.map(chain => chainEvents(chain, length))
+  return ends
 }
 
 const on = (from: number, to: number, reversed: boolean): Event => ({
@@ -326,7 +312,17 @@ function turns(f: WalkFragment, length: (id: number) => number) {
   return out
 }
 
-function chainEvents(items: Item[], length: (id: number) => number) {
+/**
+ * A path's events in its own order, one chain for all the cut holds of it.
+ * Between two items that do not touch lies contig the read did not see, and
+ * a cut holds every piece and lists every departure over its drawn stretch,
+ * so there the path is neither on the drawn stretch nor jumping over it. It
+ * follows R through such a gap where it comes back the same way round as
+ * far along R as along its contig, and runs the gap's bp as its own
+ * otherwise, not loaded.
+ */
+function pathEvents(items: Item[], length: (id: number) => number) {
+  const unread = unreadEnds(items)
   const anchors: Anchor[] = []
   for (const item of items) {
     if ('fragment' in item) {
@@ -379,7 +375,25 @@ function chainEvents(items: Item[], length: (id: number) => number) {
     cur = undefined
     end = undefined
   }
+  let gap = 0
+  let before: Anchor | undefined
   for (const a of anchors) {
+    const resumes = gap < unread.length && a.hap >= unread[gap]!
+    while (gap < unread.length && a.hap >= unread[gap]!) {
+      gap++
+    }
+    if (resumes && before) {
+      const bp = a.hap - before.hap
+      const from = end ?? cur?.pos ?? Number.NaN
+      const followsR =
+        cur?.reversed === a.reversed &&
+        (a.reversed ? from - a.pos : a.pos - from) === bp
+      if (!followsR) {
+        close()
+        events.push({ kind: 'own', bp, loaded: false })
+      }
+    }
+    before = a
     if (cur && cur.reversed !== a.reversed) {
       close()
     }
@@ -401,21 +415,24 @@ function chainEvents(items: Item[], length: (id: number) => number) {
 }
 
 /**
- * Whether a chain reads R back to front, judged by its stretches with
- * length: a point, such as a departure's end whose fragment the cut lacks,
- * has no say unless the chain has nothing else. One that walks R only along
- * it, or only against it, reads that way. One that does both is forward
- * where it leaves R further along than it entered, so an inversion filling
- * most of the window does not turn round a walk whose flanks run forward;
- * the bp walked each way decide only for a chain that leaves R where it
- * entered.
+ * Whether a chain reads R back to front. Its stretches with length say which
+ * ways it walks R: a point, such as a departure's end whose fragment the cut
+ * lacks, has no say there unless the chain has nothing else. One that walks
+ * R only along it, or only against it, reads that way. One that does both is
+ * forward where it is last on R further along than it was first, so an
+ * inversion filling most of the window does not turn round a walk whose
+ * flanks run forward. First and last are the chain's own ends, a departure
+ * record's far end included: where its first and last stretches with length
+ * end is where the read's edge falls, which differs from read to read. The
+ * bp walked each way decide only for a chain that is last on R where it was
+ * first.
  */
 function readsBackToFront(events: Event[]) {
   const all = events.filter(e => e.kind === 'on')
   const walked = all.filter(e => e.hi > e.lo)
   const stretches = walked.length > 0 ? walked : all
-  const first = stretches[0]
-  const last = stretches.at(-1)
+  const first = all[0]
+  const last = all.at(-1)
   const bp = (reversed: boolean) =>
     stretches
       .filter(e => e.reversed === reversed)

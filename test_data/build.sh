@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Rebuilds the walk-file fixtures from their GFAs with gfa-to-tabix 5.0, in
 # walk format 8, and the fixtures of extension/ with that repo's corrupt.py.
-# lengths and turn are built with gfa-to-tabix 5.3.0, the first to write
-# #length lines.
+# lengths, turn, turnrecord and unread are built with gfa-to-tabix 5.3.0, the
+# first to write #length lines.
 # Usage: test_data/build.sh <gfa-to-tabix binary> <gfa-to-tabix checkout>
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -68,6 +68,8 @@ build contained contained.R.gfa --refs R --tile 40 --abridge-bytes 1
 build dip dip.HG002.gfa --refs HG002 --tile 20
 build lengths lengths.GRCh38.gfa --refs GRCh38 --tile 10
 build turn turn.R.gfa --refs R --tile 65536
+build turnrecord turnrecord.R.gfa --refs R --tile 1000
+build unread unread.R.gfa --refs R --tile 1000
 for twin in twinmidlineA twinmidlineB twinotherseqA twinotherseqB twinown690 twinown700 pickwrong twopieces twopiecesonetile; do
   build "$twin" "$twin.R.gfa" --refs R --tile 12 --stay 0 --abridge-bytes 1
 done
