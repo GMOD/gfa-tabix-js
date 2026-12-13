@@ -330,3 +330,25 @@ test('the checker takes only the tolerance, the naming rule and constants from s
     imported.filter(name => name !== '' && name !== name.toUpperCase()),
   ).toEqual(['agrees', 'agreesClosely', 'changeKind'])
 })
+
+test('the checker reports a change or call stated over contig the read did not load', () => {
+  const unloaded = [
+    ...haps('R', 4),
+    ...haps('I', 4, [dep(50_000, 50_000, 5000)]),
+    hap('X#1', [dep(49_000, 52_000, 9000, { loaded: false })]),
+    hap('Y#1', [dep(50_000, 50_000, 5000, { loaded: false })]),
+  ]
+  const asLoaded = unloaded.map(h => ({
+    ...h,
+    departures: h.departures.map(({ loaded: _, ...d }) => d),
+  }))
+  const opts = { window: WINDOW, floorBp: 50, minCarriers: 1 }
+  expect(
+    formContradictions(unloaded, structuralForms(unloaded, opts), opts),
+  ).toEqual([])
+  expect(
+    formContradictions(unloaded, structuralForms(asLoaded, opts), opts).map(
+      c => c.haplotype,
+    ),
+  ).toEqual(expect.arrayContaining(['X#1', 'Y#1']))
+})

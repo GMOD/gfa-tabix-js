@@ -131,7 +131,7 @@ export interface FormsOptions {
  * their states. `placed` counts the haplotypes in a
  * form, and `unplaced` lists those with no call in the window and no form.
  * `pastEdge` lists those of `unplaced` with a change touching the window that
- * runs past one of its edges.
+ * runs past one of its edges or over contig the read did not load.
  * `rareCarriers` carry a state too rare to stand alone, folded into a common
  * state or `~`, or a form too rare to stand alone; a state standing among the
  * rarer stands alone.
@@ -222,17 +222,18 @@ interface Joined {
   invertedBp: number
   repeatedBp: number
   copied?: [number, number]
+  loaded: boolean
 }
 
 const refOf = (d: Departure) => d.refEnd - d.refStart
 
 const deltaOf = (d: Departure) => d.altLength - refOf(d)
 
-// A departure that changes R's length, walks R against it or walks it again;
-// one that runs as many bp of its own as it leaves out of R and does neither
-// says nothing a mark states
+// A departure that changes R's length, walks R against it or walks it again,
+// or runs over contig the read did not load; one that runs as many bp of its
+// own as it leaves out of R and does none of these says nothing a mark states
 const isStructural = (d: Departure) =>
-  deltaOf(d) !== 0 || d.invertedBp > 0 || d.repeatedBp > 0
+  deltaOf(d) !== 0 || d.invertedBp > 0 || d.repeatedBp > 0 || d.loaded === false
 
 // A departure under STRUCTURAL_BP on both sides, which no mark states alone
 const isSmall = (d: Departure) =>
@@ -249,6 +250,7 @@ function joinRun(departures: Departure[], joinBp: number) {
       last.ownBp += d.altLength
       last.invertedBp += d.invertedBp
       last.repeatedBp += d.repeatedBp
+      last.loaded &&= d.loaded !== false
       if (d.copied) {
         last.copied = last.copied
           ? [
@@ -267,6 +269,7 @@ function joinRun(departures: Departure[], joinBp: number) {
         invertedBp: d.invertedBp,
         repeatedBp: d.repeatedBp,
         ...(d.copied ? { copied: d.copied } : {}),
+        loaded: d.loaded !== false,
       })
     }
   }
@@ -359,8 +362,9 @@ export function reachOf(
  * marks, and its plain pieces: the joined departures that make no mark of
  * their own kind, an inversion or duplication. A piece running past a window
  * edge is `crossing`. One that what the haplotype runs past that edge, unread,
- * could make a mark of or undo (unreadPast) is `unread` and states no change;
- * the rest are known whole and count as any other piece
+ * could make a mark of or undo (unreadPast), and one holding a departure over
+ * contig the read did not load, is `unread` and states no change; the rest
+ * are known whole and count as any other piece
  */
 function haplotypePieces(
   departures: Departure[],
@@ -375,8 +379,12 @@ function haplotypePieces(
   const crossing = touching.filter(
     d => !!window && (d.refStart < window.start || d.refEnd > window.end),
   )
-  const unread = crossing.filter(
-    d => !!window && unreadPast(d, covered, floorBp, joinBp, window),
+  const unread = touching.filter(
+    d =>
+      !d.loaded ||
+      (crossing.includes(d) &&
+        !!window &&
+        unreadPast(d, covered, floorBp, joinBp, window)),
   )
   const marked = touching
     .filter(d => !unread.includes(d))
@@ -874,18 +882,20 @@ export function structuralForms(
   const called = haplotypes.map((h, j) =>
     coveredOutside(h.covered, piecesBy[j]!.unread),
   )
-  const raw = spans.map(([start, end], i) =>
-    haplotypes.map((h, j) =>
+  const raw = spans.map(([siteStart, siteEnd], i) => {
+    const start = Math.max(siteStart, window.start)
+    const end = Math.min(siteEnd, window.end)
+    return haplotypes.map((h, j) =>
       calledOver(
         { covered: called[j]!, passedTwice: h.passedTwice },
-        Math.max(start, window.start),
-        Math.min(end, window.end),
+        start,
+        end,
         opts.window,
-      )
+      ) && !piecesBy[j]!.unread.some(d => touchesWindow(d, { start, end }))
         ? (marksAt[j]!.get(i)?.[0]!.state ?? REFERENCE_STATE)
         : NO_CALL_STATE,
-    ),
-  )
+    )
+  })
   const inWindow = called.map(c => overlaps(c, window))
   const windowCount = inWindow.filter(Boolean).length
   const edge = raw.map(
@@ -1119,7 +1129,10 @@ export function structuralForms(
     placed: placed.length,
     unplaced: haplotypes.flatMap((h, j) => (isPlaced[j]! ? [] : [h.haplotype])),
     pastEdge: haplotypes.flatMap((h, j) =>
-      !isPlaced[j]! && piecesBy[j]!.crossing.length > 0 ? [h.haplotype] : [],
+      !isPlaced[j]! &&
+      (piecesBy[j]!.crossing.length > 0 || piecesBy[j]!.unread.length > 0)
+        ? [h.haplotype]
+        : [],
     ),
     rareCarriers: haplotypes
       .filter(h => rare.has(h.haplotype))

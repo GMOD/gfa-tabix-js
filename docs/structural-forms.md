@@ -69,8 +69,11 @@ does past the edge is unread, and a haplotype whose walk in the window lies
 under such a change has no call there. A change under the floor on both sides,
 with the walks read 50 bp (`joinBp`) past its far end, is known whole: the
 haplotype keeps its call under it, and the change counts as any other where a
-site sums its changes. `getWholeFormsForRange` reads on to the changes' far ends
-instead:
+site sums its changes. A departure over contig the read did not load, between
+two pieces of a walk the read holds, has `loaded: false`: its sides are sums
+over that contig, which may hold any number of changes, so it makes no mark and
+its haplotype has no call where it lies, as for a change past an edge.
+`getWholeFormsForRange` reads on to the changes' far ends instead:
 
 ```ts
 const read = await walks.getWholeFormsForRange(
@@ -150,15 +153,15 @@ Forms that become identical at a higher floor merge.
 
 ## Result fields
 
-| Field          | Contents                                                                                 |
-| -------------- | ---------------------------------------------------------------------------------------- |
-| `forms`        | Each form's `members`, `marks`, `net` change, and `states`, one key per informative site |
-| `sites`        | Each site's span, its `states`, and whether it is `edge` or `shared`                     |
-| `informative`  | The indices of the sites that tell forms apart                                           |
-| `placed`       | How many haplotypes are in a form, so a form's share is its members over `placed`        |
-| `unplaced`     | The haplotypes with no call in the window and no form                                    |
-| `pastEdge`     | Those of `unplaced` with a change touching the window that runs past one of its edges    |
-| `rareCarriers` | The haplotypes with a state or form under `minCarriers` that does not stand as a state   |
+| Field          | Contents                                                                                                                    |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `forms`        | Each form's `members`, `marks`, `net` change, and `states`, one key per informative site                                    |
+| `sites`        | Each site's span, its `states`, and whether it is `edge` or `shared`                                                        |
+| `informative`  | The indices of the sites that tell forms apart                                                                              |
+| `placed`       | How many haplotypes are in a form, so a form's share is its members over `placed`                                           |
+| `unplaced`     | The haplotypes with no call in the window and no form                                                                       |
+| `pastEdge`     | Those of `unplaced` with a change touching the window that runs past one of its edges, or over contig the read did not load |
+| `rareCarriers` | The haplotypes with a state or form under `minCarriers` that does not stand as a state                                      |
 
 - A mark has `kind`, `refStart`, `refEnd`, `refLength`, `altLength` and `delta`
 - A mark in a result also has its `site` and its `state` key at that site

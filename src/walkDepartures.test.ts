@@ -396,6 +396,27 @@ test('a point on R where a chain rejoins far ahead does not turn round the stret
   })
 })
 
+test('a departure over contig the read did not load says so, and one the read holds whole does not', () => {
+  expect(
+    chainDepartures([
+      { kind: 'on', lo: 0, hi: 100, reversed: false },
+      { kind: 'own', bp: 80_000, loaded: false },
+      { kind: 'on', lo: 79_000, hi: 80_000, reversed: false },
+      { kind: 'own', bp: 300 },
+      { kind: 'on', lo: 80_000, hi: 90_000, reversed: false },
+    ]).departures,
+  ).toEqual([
+    {
+      refStart: 100,
+      refEnd: 79_000,
+      altLength: 80_000,
+      ...plain,
+      loaded: false,
+    },
+    { refStart: 80_000, refEnd: 80_000, altLength: 300, ...plain },
+  ])
+})
+
 test('a walk against R that departs and rejoins outside the cut covers what it walks', () => {
   expect(
     departuresOf(
@@ -524,6 +545,7 @@ test("a contig's second visit to the window is passed twice over the R both reac
         invertedBp: 0,
         repeatedBp: 600,
         copied: [100, 700],
+        loaded: false,
       },
     ],
     passedTwice: [[100, 700]],
@@ -545,7 +567,13 @@ test("a contig's second visit that begins with a jump back from past the cut is 
     departures: [
       { refStart: 600, refEnd: 700, altLength: 20, ...plain },
       { refStart: 600, refEnd: 700, altLength: 20, ...plain },
-      { refStart: 1700, refEnd: 90_000, altLength: 48_380, ...plain },
+      {
+        refStart: 1700,
+        refEnd: 90_000,
+        altLength: 48_380,
+        ...plain,
+        loaded: false,
+      },
       {
         refStart: 90_000,
         refEnd: 90_000,
@@ -581,6 +609,7 @@ test('a jump back covers none of the R between its ends, alone or chained to the
         invertedBp: 0,
         repeatedBp: 50,
         copied: [0, 50],
+        loaded: false,
       },
       {
         refStart: 90_000,

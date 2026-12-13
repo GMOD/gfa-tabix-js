@@ -206,7 +206,8 @@ const byPlace = (a: Departure, b: Departure) =>
  * haplotype with one walk and one fragment whose every departure in the cut
  * touches that fragment or its rejoining ends, and lies on the drawn
  * stretch where it is between two of its stretches, as a cut lists only
- * those
+ * those. `loaded` is left out: the runs read a placeholder or a departure
+ * record's own bp as not loaded, which walkDepartures reads whole
  */
 function departuresAgainstRuns(cut: Cut, runs: WalkRuns, refName: string) {
   const tables = tablesOf(cut)
@@ -259,10 +260,13 @@ function departuresAgainstRuns(cut: Cut, runs: WalkRuns, refName: string) {
       )
       if (onDrawn && touching) {
         compared++
-        const expected = chainDepartures(
-          runEvents(runs, p, true),
-        ).departures.toSorted(byPlace)
-        const found = firstDifference(h.departures, expected)
+        const expected = chainDepartures(runEvents(runs, p, true))
+          .departures.map(({ loaded: _, ...d }) => d)
+          .toSorted(byPlace)
+        const found = firstDifference(
+          h.departures.map(({ loaded: _, ...d }) => d),
+          expected,
+        )
         if (found !== undefined) {
           mismatches.push(`${h.haplotype}: ${found}`)
         }

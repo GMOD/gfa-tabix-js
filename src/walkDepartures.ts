@@ -10,6 +10,11 @@ import type { WalkFragment, WalkNode } from './walkRows.ts'
  * steps along R against its orientation. A step back along R walks a tandem
  * copy again: the departure is then a point at the junction, `repeatedBp`
  * counts the bp walked again, and `copied` spans them on R.
+ * `loaded` is false where the departure runs over contig the read did not
+ * load: its sides are then sums over unread contig, which may hold any
+ * number of changes and stretches on R, and `invertedBp`, `repeatedBp` and
+ * `copied` count only what the read holds. Such a departure states no
+ * change.
  */
 export interface Departure {
   refStart: number
@@ -18,6 +23,7 @@ export interface Departure {
   invertedBp: number
   repeatedBp: number
   copied?: [number, number]
+  loaded?: false
 }
 
 /**
@@ -538,6 +544,7 @@ function readPath(events: Event[], h: HaplotypeDepartures) {
       invertedBp: c.invertedBp,
       repeatedBp: repeated,
       ...(repeated > 0 ? { copied: [c.to, c.from] } : {}),
+      ...(c.loaded ? {} : { loaded: false }),
     })
   }
   for (const span of covered) {

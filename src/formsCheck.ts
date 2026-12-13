@@ -71,8 +71,9 @@ export interface Contradiction {
 }
 
 // A run of a haplotype's departures that change R's length, walk it against
-// it or walk it again, joined where nearer than joinBp on R, with the bp of R
-// they leave out and of their own they run
+// it, walk it again or run over contig the read did not load, joined where
+// nearer than joinBp on R, with the bp of R they leave out and of their own
+// they run, `loaded` where every one of them was
 interface Piece {
   refStart: number
   refEnd: number
@@ -81,6 +82,7 @@ interface Piece {
   ownBp: number
   invertedBp: number
   repeatedBp: number
+  loaded: boolean
 }
 
 // A change a haplotype makes, as the tolerance compares it: its net change
@@ -144,6 +146,7 @@ function joinedRun(departures: Departure[], joinBp: number) {
       last.ownBp += d.altLength
       last.invertedBp += d.invertedBp
       last.repeatedBp += d.repeatedBp
+      last.loaded &&= d.loaded !== false
     } else {
       out.push({
         refStart: d.refStart,
@@ -153,6 +156,7 @@ function joinedRun(departures: Departure[], joinBp: number) {
         ownBp: d.altLength,
         invertedBp: d.invertedBp,
         repeatedBp: d.repeatedBp,
+        loaded: d.loaded !== false,
       })
     }
   }
@@ -170,7 +174,8 @@ function joined(departures: Departure[], joinBp: number) {
       d =>
         d.altLength !== d.refEnd - d.refStart ||
         d.invertedBp > 0 ||
-        d.repeatedBp > 0,
+        d.repeatedBp > 0 ||
+        d.loaded === false,
     )
     .toSorted((a, b) => a.refStart - b.refStart || a.refEnd - b.refEnd)
   return joinedRun(structural.filter(isSmall), joinBp)
@@ -189,10 +194,11 @@ function joined(departures: Departure[], joinBp: number) {
  * length by floorBp or more changes it, and one that does not but walks
  * floorBp of R against it inverts that span. `plain` lists the pieces a
  * summed site adds up: those making no change other than an insertion,
- * deletion or replacement. `unread` lists the pieces running past a window
- * edge that change nothing and leave the R under them uncalled: with a side
- * at the floor, or with the walks `covered` read less than joinBp
- * past their far end. The rest are known whole and count as any other piece.
+ * deletion or replacement. `unread` lists the pieces that change nothing and
+ * leave the R they touch uncalled: those over contig the read did not load,
+ * and those running past a window edge with a side at the floor, or with the
+ * walks `covered` read less than joinBp past their far end. The rest are
+ * known whole and count as any other piece.
  */
 function haplotypeChanges(
   departures: Departure[],
@@ -209,12 +215,14 @@ function haplotypeChanges(
   )
   const readPast = (from: number, to: number) =>
     covered.some(([a, b]) => a <= from && b >= to)
-  const unread = crossing.filter(
+  const unread = touching.filter(
     p =>
-      Math.max(p.refBp, p.ownBp) >= floorBp ||
-      (p.refStart < window.start &&
-        !readPast(p.refStart - joinBp, p.refStart)) ||
-      (p.refEnd > window.end && !readPast(p.refEnd, p.refEnd + joinBp)),
+      !p.loaded ||
+      (crossing.includes(p) &&
+        (Math.max(p.refBp, p.ownBp) >= floorBp ||
+          (p.refStart < window.start &&
+            !readPast(p.refStart - joinBp, p.refStart)) ||
+          (p.refEnd > window.end && !readPast(p.refEnd, p.refEnd + joinBp)))),
   )
   const pieces = touching.filter(p => !unread.includes(p))
   const changes: Change[] = []
@@ -323,7 +331,7 @@ export function formContradictions(
     const end = Math.min(site.refEnd, window.end)
     return (
       calledOver(h, start, end, window) &&
-      !unread.some(p => p.refStart < end && p.refEnd > start)
+      !unread.some(p => touches(p, start, end))
     )
   }
   const netAgrees = (a: Change, b: Change) =>

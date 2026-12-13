@@ -1939,3 +1939,46 @@ describe('pieces and walks that only abut a window or a site', () => {
     expect(result.unplaced.toSorted()).toEqual(['AFTER#1', 'BEFORE#1'])
   })
 })
+
+describe('a departure over contig the read did not load', () => {
+  const insertion = dep(50_000, 50_000, 5000)
+  const deletion = dep(10_000, 12_000, 0)
+  const input = [
+    ...haps('R', 4),
+    ...haps('I', 4, [insertion]),
+    ...haps('D', 4, [deletion]),
+    hap('X#1', [deletion, dep(49_000, 52_000, 9000, { loaded: false })]),
+    hap('Y#1', [deletion, dep(50_000, 50_000, 5000, { loaded: false })]),
+    hap('Z#1', [dep(0, 100_000, 3, { loaded: false })]),
+  ]
+  const result = forms(input, { minCarriers: 1, foldRareForms: false })
+  const stateOf = (name: string) =>
+    result.forms.find(f => f.members.includes(name))?.states
+
+  test('makes no mark or site of its own', () => {
+    expect(result.sites.map(s => [s.refStart, s.refEnd])).toEqual([
+      [10_000, 12_000],
+      [50_000, 50_000],
+    ])
+    expect(
+      haplotypeMarks([dep(49_000, 52_000, 9000, { loaded: false })], {
+        window: WINDOW,
+      }),
+    ).toEqual([])
+  })
+
+  test('leaves its haplotype no call at a site it touches, a point included', () => {
+    expect(stateOf('X#1')![1]).toBe(NO_CALL_STATE)
+    expect(stateOf('Y#1')![1]).toBe(NO_CALL_STATE)
+    expect(stateOf('D0#1')![1]).toBe(REFERENCE_STATE)
+  })
+
+  test('over the whole window leaves its haplotype unplaced and not read whole', () => {
+    expect(result.unplaced).toEqual(['Z#1'])
+    expect(result.pastEdge).toEqual(['Z#1'])
+  })
+
+  test('states nothing the checker finds contradicted', () => {
+    expect(formContradictions(input, result, { window: WINDOW })).toEqual([])
+  })
+})
