@@ -1103,6 +1103,13 @@ describe('a whole forms read', () => {
     ])
   })
 
+  test('takes no widening from a deletion ending where the range starts or starting where it ends', async () => {
+    const after = await reader().getWholeFormsForRange('c', 5000, 7000)
+    expect([after.start, after.end, after.whole]).toEqual([5000, 7000, true])
+    const before = await reader().getWholeFormsForRange('c', 1000, 2000)
+    expect([before.start, before.end, before.whole]).toEqual([1000, 2000, true])
+  })
+
   test('takes no widening from a haplotype it excludes', async () => {
     const read = await reader().getWholeFormsForRange('c', 3000, 4000, {
       exclude: ['DEL', 'SWAP'],

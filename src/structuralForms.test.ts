@@ -6,6 +6,7 @@ import {
   REFERENCE_STATE,
   autoFloor,
   changeKind,
+  crossedSpan,
   describeForm,
   formStateAt,
   formTag,
@@ -14,6 +15,7 @@ import {
   minCarriersFor,
   stateKey,
   structuralForms,
+  touchesWindow,
 } from './structuralForms.ts'
 
 import type { Mark } from './structuralForms.ts'
@@ -1851,4 +1853,47 @@ test('a departure running past a window edge states no change and is no call', (
   ).toEqual([])
   expect(haplotypeMarks(skipping, { window: amy1Window })).toEqual([])
   expect(formContradictions(input, result, { window: amy1Window })).toEqual([])
+})
+
+describe('a change at a window edge', () => {
+  const window = { start: 1000, end: 2000 }
+  const reach = (d: Departure) => crossedSpan([hap('A#1', [d])], window)
+  const kept = (d: Departure) =>
+    haplotypeMarks([d], { window }).map(m => [m.kind, m.refStart, m.refEnd])
+
+  test('a deletion ending where the window starts neither touches nor widens it', () => {
+    const d = dep(900, 1000, 0)
+    expect(touchesWindow(d, window)).toBe(false)
+    expect(reach(d)).toEqual(window)
+    expect(kept(d)).toEqual([])
+  })
+
+  test('a deletion starting where the window ends neither touches nor widens it', () => {
+    const d = dep(2000, 2100, 0)
+    expect(touchesWindow(d, window)).toBe(false)
+    expect(reach(d)).toEqual(window)
+    expect(kept(d)).toEqual([])
+  })
+
+  test('a deletion crossing the start by 1 bp widens the window to its start', () => {
+    expect(reach(dep(901, 1001, 0))).toEqual({ start: 901, end: 2000 })
+  })
+
+  test('a deletion crossing the end by 1 bp widens the window to its end', () => {
+    expect(reach(dep(1999, 2099, 0))).toEqual({ start: 1000, end: 2099 })
+  })
+
+  test('an insertion at the window start touches it and is kept', () => {
+    const d = dep(1000, 1000, 100)
+    expect(touchesWindow(d, window)).toBe(true)
+    expect(reach(d)).toEqual(window)
+    expect(kept(d)).toEqual([['insertion', 1000, 1000]])
+  })
+
+  test('an insertion at the window end touches it and is kept', () => {
+    const d = dep(2000, 2000, 100)
+    expect(touchesWindow(d, window)).toBe(true)
+    expect(reach(d)).toEqual(window)
+    expect(kept(d)).toEqual([['insertion', 2000, 2000]])
+  })
 })

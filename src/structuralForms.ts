@@ -318,6 +318,42 @@ function markOf(d: Joined, floorBp: number): Mark | undefined {
 // informative sites, 3.8 kb and up, hold separate changes
 export const SUMMED_SITE_BP = 1000
 
+interface RefRun {
+  refStart: number
+  refEnd: number
+}
+
+/**
+ * Whether a run on R, its ends 0-based breakpoints and the R it covers
+ * [refStart, refEnd), touches the window [start, end): a stretch where it
+ * covers some of the window, a point, such as an insertion or a tandem copy's
+ * junction, where it lies within the window's edges, both included. A
+ * deletion ending where the window starts does not touch it
+ */
+export const touchesWindow = (
+  run: RefRun,
+  window: { start: number; end: number },
+) =>
+  run.refStart === run.refEnd
+    ? run.refStart >= window.start && run.refStart <= window.end
+    : run.refEnd > window.start && run.refStart < window.end
+
+// `window` widened to the far ends of the runs touching it
+export function reachOf(
+  runs: RefRun[],
+  window: { start: number; end: number },
+) {
+  return runs
+    .filter(run => touchesWindow(run, window))
+    .reduce(
+      (span, run) => ({
+        start: Math.min(span.start, run.refStart),
+        end: Math.max(span.end, run.refEnd),
+      }),
+      window,
+    )
+}
+
 /**
  * A haplotype's departures joined and kept where they touch the window, its
  * marks, and its plain pieces: the joined departures that make no mark of
@@ -334,7 +370,7 @@ function haplotypePieces(
   window?: FormsOptions['window'],
 ) {
   const touching = joinDepartures(departures, joinBp).filter(
-    d => !window || (d.refEnd >= window.start && d.refStart <= window.end),
+    d => !window || touchesWindow(d, window),
   )
   const crossing = touching.filter(
     d => !!window && (d.refStart < window.start || d.refEnd > window.end),
@@ -388,18 +424,14 @@ export function crossedSpan(
     exclude = [],
   }: { joinBp?: number; exclude?: string[] } = {},
 ) {
-  let { start, end } = window
-  for (const h of haplotypes) {
-    if (!exclude.some(prefix => panSNMatchesPrefix(h.haplotype, prefix))) {
-      for (const d of joinDepartures(h.departures, joinBp)) {
-        if (d.refEnd >= window.start && d.refStart <= window.end) {
-          start = Math.min(start, d.refStart)
-          end = Math.max(end, d.refEnd)
-        }
-      }
-    }
-  }
-  return { start, end }
+  return reachOf(
+    haplotypes
+      .filter(
+        h => !exclude.some(prefix => panSNMatchesPrefix(h.haplotype, prefix)),
+      )
+      .flatMap(h => joinDepartures(h.departures, joinBp)),
+    window,
+  )
 }
 
 /**

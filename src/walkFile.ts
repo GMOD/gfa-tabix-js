@@ -14,7 +14,7 @@ import {
   refNameLookup,
   resolveRefName,
 } from './refNames.ts'
-import { crossedSpan } from './structuralForms.ts'
+import { crossedSpan, reachOf } from './structuralForms.ts'
 import { checkRange } from './tabixSource.ts'
 import {
   RegionTooLargeError,
@@ -453,10 +453,24 @@ const WHOLE_FORMS_READS = 8
 // further read: HLA class II's records end 53 bp short of its read's
 const WHOLE_FORMS_PAD_BP = 1000
 
+// The R a departure record spans: a jump back's, from its rejoin to its
+// leave, is the stretch it walks again
 const spanOf = (d: DepartureRecord) => ({
-  start: Math.min(d.leavePos, d.rejoinPos),
-  end: Math.max(d.leavePos, d.rejoinPos),
+  refStart: Math.min(d.leavePos, d.rejoinPos),
+  refEnd: Math.max(d.leavePos, d.rejoinPos),
 })
+
+// `window` widened to the far ends of the departure records touching it
+export const recordsReach = (
+  records: DepartureRecord[],
+  window: { start: number; end: number },
+) =>
+  reachOf(
+    records
+      .map(spanOf)
+      .filter(s => Number.isFinite(s.refStart) && Number.isFinite(s.refEnd)),
+    window,
+  )
 
 // `to` past each edge of `from` it runs past, and WHOLE_FORMS_PAD_BP more
 const padded = (
@@ -3174,20 +3188,7 @@ export class WalkFile {
       window,
       widens,
     )
-    let { start, end } = window
-    for (const d of records) {
-      const span = spanOf(d)
-      if (
-        Number.isFinite(span.start) &&
-        Number.isFinite(span.end) &&
-        span.end >= window.start &&
-        span.start <= window.end
-      ) {
-        start = Math.min(start, span.start)
-        end = Math.max(end, span.end)
-      }
-    }
-    return { start, end }
+    return recordsReach(records, window)
   }
 }
 

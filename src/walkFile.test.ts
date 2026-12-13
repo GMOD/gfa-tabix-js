@@ -22,6 +22,7 @@ import {
   DepartureReadError,
   WALK_BUDGETS,
   readInOrder,
+  recordsReach,
   touchingRuns,
 } from './walkFile.ts'
 import { isPlaceholder, walkNameFilter, walksKept } from './walkRows.ts'
@@ -29,7 +30,7 @@ import { isPlaceholder, walkNameFilter, walksKept } from './walkRows.ts'
 import type { GraphTables } from './util.ts'
 import type { AbridgedPiece, ChunkRef } from './walkChunk.ts'
 import type { WalkUnit } from './walkContainer.ts'
-import type { WalkDeparture } from './walkDeparture.ts'
+import type { DepartureRecord, WalkDeparture } from './walkDeparture.ts'
 import type {
   CutForRange,
   CutForRangeOptions,
@@ -4663,4 +4664,42 @@ test('a unit of a sequence of 0 bp, stating [0, 0), is read by no window', async
   })
   expect(fragments).toEqual([])
   expect(served).toEqual([])
+})
+
+describe('departure records at a window edge', () => {
+  const window = { start: 1000, end: 2000 }
+  const record = (leavePos: number, rejoinPos: number, ownBp = 0) =>
+    ({
+      name: 'A#1#c',
+      hapStart: 0,
+      ownBp,
+      missingBp: 0,
+      leavePos,
+      leaveReversed: false,
+      leavePasses: 1,
+      rejoinPos,
+      rejoinReversed: false,
+      rejoinPasses: 1,
+      fromSteps: false,
+    }) satisfies DepartureRecord
+  const reach = (r: DepartureRecord) => recordsReach([r], window)
+
+  test('a deletion abutting either edge does not widen the window', () => {
+    expect(reach(record(900, 1000))).toEqual(window)
+    expect(reach(record(2000, 2100))).toEqual(window)
+  })
+
+  test('a deletion crossing an edge by 1 bp widens the window to its far end', () => {
+    expect(reach(record(901, 1001))).toEqual({ start: 901, end: 2000 })
+    expect(reach(record(1999, 2099))).toEqual({ start: 1000, end: 2099 })
+  })
+
+  test('an insertion at either edge touches the window without widening it', () => {
+    expect(reach(record(1000, 1000, 100))).toEqual(window)
+    expect(reach(record(2000, 2000, 100))).toEqual(window)
+  })
+
+  test('a tandem copy joined inside the window widens it to the start of the stretch it copies', () => {
+    expect(reach(record(1500, 900))).toEqual({ start: 900, end: 2000 })
+  })
 })
