@@ -94,11 +94,16 @@ interface Change {
   plain: boolean
 }
 
+// A stretch touches [start, end) where it covers some of it, a point where
+// it lies within its edges, both included
 const touches = (
   m: { refStart: number; refEnd: number },
   start: number,
   end: number,
-) => m.refStart <= end && m.refEnd >= start
+) =>
+  m.refStart === m.refEnd
+    ? m.refStart >= start && m.refStart <= end
+    : m.refEnd > start && m.refStart < end
 
 // Whether two changes are at one place on R, a point taking 1 bp: each covers
 // at least half of the other, or they overlap and their starts and their ends

@@ -555,8 +555,10 @@ const unreadPast = (
     !covers(covered, d.refStart - joinBp, d.refStart)) ||
   (d.refEnd > window.end && !covers(covered, d.refEnd, d.refEnd + joinBp))
 
-const overlaps = (covered: [number, number][], start: number, end: number) =>
-  covered.some(([a, b]) => a <= end && b >= start)
+const overlaps = (
+  covered: [number, number][],
+  window: { start: number; end: number },
+) => covered.some(([a, b]) => touchesWindow({ refStart: a, refEnd: b }, window))
 
 interface Span {
   start: number
@@ -747,7 +749,7 @@ function siteSpans(marks: Mark[], common: Set<Mark>) {
   return [...commonSpans, ...unionSpans(apart)].sort((a, b) => a[0] - b[0])
 }
 
-// The indices of the sites `m` overlaps
+// The indices of the sites `m` touches
 function sitesOver(
   sites: [number, number][],
   m: Pick<Mark, 'refStart' | 'refEnd'>,
@@ -764,7 +766,9 @@ function sitesOver(
   }
   const over: number[] = []
   for (let i = lo; i < sites.length && sites[i]![0] <= m.refEnd; i++) {
-    over.push(i)
+    if (touchesWindow(m, { start: sites[i]![0], end: sites[i]![1] })) {
+      over.push(i)
+    }
   }
   return over
 }
@@ -882,7 +886,7 @@ export function structuralForms(
         : NO_CALL_STATE,
     ),
   )
-  const inWindow = called.map(c => overlaps(c, window.start, window.end))
+  const inWindow = called.map(c => overlaps(c, window))
   const windowCount = inWindow.filter(Boolean).length
   const edge = raw.map(
     states =>

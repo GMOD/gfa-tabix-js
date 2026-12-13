@@ -1897,3 +1897,45 @@ describe('a change at a window edge', () => {
     expect(kept(d)).toEqual([['insertion', 2000, 2000]])
   })
 })
+
+describe('pieces and walks that only abut a window or a site', () => {
+  const window = { start: 1000, end: 2000 }
+  const near = (...input: Parameters<typeof structuralForms>) =>
+    structuralForms(input[0], { window, floorBp: 50, ...input[1] })
+
+  test('a small piece ending where the window starts adds into no site, and the checker agrees', () => {
+    const input = [
+      ...haps('R', 4),
+      ...haps('W', 4, [dep(1000, 1100, 0)]),
+      ...haps('A', 4, [dep(970, 1000, 0), dep(1060, 1090, 0)]),
+    ]
+    const result = near(input)
+    expect(result.forms.find(f => f.members.includes('A0#1'))!.states).toEqual([
+      REFERENCE_STATE,
+    ])
+    expect(formContradictions(input, result, { window })).toEqual([])
+  })
+
+  test('a small piece ending where a site starts adds into it not, and the checker agrees', () => {
+    const input = [
+      ...haps('R', 4),
+      ...haps('W', 4, [dep(1500, 1600, 0)]),
+      ...haps('A', 4, [dep(1470, 1500, 0), dep(1500, 1600, 0)]),
+    ]
+    const result = near(input)
+    const stateOf = (name: string) =>
+      result.forms.find(f => f.members.includes(name))!.states
+    expect(stateOf('A0#1')).toEqual(stateOf('W0#1'))
+    expect(formContradictions(input, result, { window })).toEqual([])
+  })
+
+  test('a haplotype whose walks end where the window starts or start where it ends is not placed', () => {
+    const result = near([
+      hap('IN#1', [], [[0, 3000]]),
+      hap('BEFORE#1', [], [[0, 1000]]),
+      hap('AFTER#1', [], [[2000, 3000]]),
+    ])
+    expect(result.placed).toBe(1)
+    expect(result.unplaced.toSorted()).toEqual(['AFTER#1', 'BEFORE#1'])
+  })
+})
