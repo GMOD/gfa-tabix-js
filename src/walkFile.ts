@@ -890,17 +890,23 @@ async function withTries<T>(
   }
 }
 
-// Adds the placeholders among `ids` to those `into` holds for `name`
+// Adds the placeholders among `ids` to those `into`, and `also` where given,
+// hold for `name`
 function addPlaceholders(
-  into: Map<string, Set<number>>,
   name: string,
   ids: Int32Array | undefined,
+  into: Map<string, Set<number>>,
+  also?: Map<string, Set<number>>,
 ) {
-  for (const id of ids ?? []) {
-    if (isPlaceholder(id)) {
-      const own = into.get(name) ?? new Set<number>()
-      into.set(name, own)
-      own.add(id)
+  if (ids) {
+    for (const id of ids) {
+      if (isPlaceholder(id)) {
+        for (const map of also ? [into, also] : [into]) {
+          const own = map.get(name) ?? new Set<number>()
+          map.set(name, own)
+          own.add(id)
+        }
+      }
     }
   }
 }
@@ -915,11 +921,10 @@ function hollowWalks(
   const held = new Map<string, Set<number>>()
   const onFragments = new Map<string, Set<number>>()
   for (const fragment of fragments) {
-    addPlaceholders(held, fragment.name, fragment.ids)
-    addPlaceholders(onFragments, fragment.name, fragment.ids)
+    addPlaceholders(fragment.name, fragment.ids, held, onFragments)
   }
   for (const departure of departures) {
-    addPlaceholders(held, departure.name, departure.steps?.ids)
+    addPlaceholders(departure.name, departure.steps?.ids, held)
   }
   const bpOf = (ids: Set<number> | undefined) => {
     let bp = 0
@@ -2220,7 +2225,7 @@ export class WalkFile {
     )
     const { kept, fragments, departures } = cut
     const abridged = choice.result(
-      hollowWalks(fragments, departures, graph.nodes),
+      placeholders === 0 ? [] : hollowWalks(fragments, departures, graph.nodes),
       [...fragments, ...departures]
         .map(walk => walk.name)
         .filter(name => name !== refName),

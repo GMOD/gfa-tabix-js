@@ -54,6 +54,7 @@ import {
 import { RegionTooLargeError } from './util.ts'
 import { WalkFormatError } from './walkContainer.ts'
 import { ATTACH_BP } from './walkDeparture.ts'
+import { isPlaceholder } from './walkRows.ts'
 
 import type { AbridgedCut, AbridgedWalk } from './abridgedWalks.ts'
 import type { CutForRange, WalkCutOptions } from './walkFile.ts'
@@ -210,6 +211,35 @@ test.each(SWEPT)(
       }
     }
     expect(listed > 0).toBe(lists)
+  },
+)
+
+test.each(SWEPT)(
+  'over windows of $fixture, every placeholder a piece steps is one the cut keeps and counts',
+  async ({ fixture, refName, lists }) => {
+    const reader = open(fixture)
+    const length = await reader.getSequenceLength(refName)
+    let stepped = 0
+    for (let start = 0; start < length; start += 5) {
+      for (const opts of OPTIONS) {
+        const cut = await reader.getCutForRange(
+          refName,
+          start,
+          start + 20,
+          opts,
+        )
+        const placeholders = [
+          ...cut.fragments.map(fragment => fragment.ids),
+          ...cut.departures.map(departure => departure.steps?.ids),
+        ].flatMap(ids => Array.from(ids ?? []).filter(isPlaceholder))
+        stepped += placeholders.length
+        expect(placeholders.filter(id => !cut.kept.has(id))).toEqual([])
+        expect(cut.placeholders).toBe(
+          [...cut.kept].filter(isPlaceholder).length,
+        )
+      }
+    }
+    expect(stepped > 0).toBe(lists)
   },
 )
 
