@@ -1,3 +1,15 @@
+## [14.1.2](https://github.com/GMOD/gfa-tabix-js/compare/v14.1.1...v14.1.2) (2026-12-14)
+
+### Performance Improvements
+
+- A cut skips looking for hollow walks where it kept no placeholder, and scans each piece once where it did: 11.0.0 made each cut about 15% slower on MC chr22 windows that read no abridged walk, and this brings it back to 10.3.0's time ([eb70e67](https://github.com/GMOD/gfa-tabix-js/commit/eb70e67f0cb43582bfef92566cc82f2dc9b7c344))
+
+  A test over every swept abridged fixture holds what the skip rests on:
+  each placeholder a fragment or departure steps is in the cut's kept set,
+  and the cut's placeholder count is the kept placeholders. Planting a
+  markAttached that leaves placeholders out of kept fails it on 6 of the 7
+  fixtures, the seventh listing no hollow walk.
+
 ## [14.1.1](https://github.com/GMOD/gfa-tabix-js/compare/v14.1.0...v14.1.1) (2026-12-14)
 
 ### Bug Fixes
