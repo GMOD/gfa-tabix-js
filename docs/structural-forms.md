@@ -47,8 +47,9 @@ result.forms.map(f => formTag(f, result))
   - `passedTwice`, the reference it passes two or more times, such as a tandem
     copy, absent where there is none
 - `calledOver(haplotype, start, end, window)` says whether a haplotype has a
-  call over a span: `covered` holds it, and each stretch of `passedTwice`
-  touching it lies wholly inside it, clear of the window's edges
+  call over a span: `covered` holds it, each stretch of `passedTwice` touching
+  it lies wholly inside it, clear of the window's edges, and no departure with
+  `loaded: false` touches it
 - `getFormsForRange` keeps to `FORMS_STEP_BUDGET` steps, or to a larger
   `stepBudget`
 - `getFormsForRange` also takes `byteBudget`, and throws a `RegionTooLargeError`
@@ -94,6 +95,9 @@ const result = structuralForms(read.haplotypes, { window: read })
 - `whole` is false where that window would be wider than `maxBp`, 300 kb by
   default, or past a budget. The read is then the range alone, and a change
   running past its edge states nothing
+- A departure with `loaded: false` whose far end lies past `maxBp` widens
+  nothing. The other changes are still read whole, and its haplotype has no call
+  where it lies
 - `exclude` names samples whose changes widen nothing, as `structuralForms`
   takes it
 - `crossedSpan(haplotypes, window)` is one widening step on departures you

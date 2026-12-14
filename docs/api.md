@@ -328,7 +328,9 @@ is absent where there is none. A stretch passed twice is still in `covered`.
 call over `start`-`end`. It needs `covered` to hold the span and each stretch of
 `passedTwice` that touches it to lie wholly inside it, clear of the edges of
 `window` where one is given. A site holding a whole copy is entered and left
-once, as VCF callers see it; a site inside a copy is passed twice.
+once, as VCF callers see it; a site inside a copy is passed twice. A span that
+one of the haplotype's departures with `loaded: false` touches has no call: the
+read did not load the walk there.
 
 ```ts
 import { calledOver } from '@gmod/gfa-tabix'

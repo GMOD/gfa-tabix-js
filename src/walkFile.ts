@@ -3103,7 +3103,10 @@ export class WalkFile {
    * widens to the change's far end and WHOLE_FORMS_PAD_BP more, its departures
    * joined as structuralForms joins them (crossedSpan), and on until no
    * change crosses either edge. The departure records' ends give the first
-   * widening and each read's departures confirm it. `start` and `end` are
+   * widening and each read's departures confirm it. A departure over contig
+   * the read did not load widens it too, so that the wider read loads it,
+   * unless that window would be wider than `maxBp`: it then widens nothing,
+   * and its haplotype has no call where it lies. `start` and `end` are
    * the window read, to pass structuralForms as its `window`. Where that
    * window would be wider than `maxBp`, or past a budget, the read is the
    * range alone and `whole` is false: a change running past its edge states
@@ -3138,7 +3141,10 @@ export class WalkFile {
     }): Promise<WholeForms | undefined> => {
       const haplotypes = await read(window)
       askedRead = window === asked ? haplotypes : askedRead
-      const crossed = crossedSpan(haplotypes, window, { exclude })
+      const reach = crossedSpan(haplotypes, window, { exclude })
+      const crossed = fits(padded(reach, window))
+        ? reach
+        : crossedSpan(haplotypes, window, { exclude, loadedOnly: true })
       const next = padded(crossed, window)
       return within(crossed, window)
         ? { ...window, whole: true, haplotypes }

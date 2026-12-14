@@ -422,7 +422,8 @@ function coveredOutside(covered: [number, number][], gaps: Joined[]) {
  * either of its edges, each change a haplotype's departures nearer than
  * `joinBp` on R joined, as structuralForms joins them; `window` itself where
  * none does. The haplotypes `exclude` names, as structuralForms takes it,
- * widen nothing.
+ * widen nothing, and with `loadedOnly` neither do the departures over contig
+ * the read did not load, whose far ends may lie megabases off.
  */
 export function crossedSpan(
   haplotypes: HaplotypeDepartures[],
@@ -430,14 +431,22 @@ export function crossedSpan(
   {
     joinBp = STRUCTURAL_BP,
     exclude = [],
-  }: { joinBp?: number; exclude?: string[] } = {},
+    loadedOnly = false,
+  }: { joinBp?: number; exclude?: string[]; loadedOnly?: boolean } = {},
 ) {
   return reachOf(
     haplotypes
       .filter(
         h => !exclude.some(prefix => panSNMatchesPrefix(h.haplotype, prefix)),
       )
-      .flatMap(h => joinDepartures(h.departures, joinBp)),
+      .flatMap(h =>
+        joinDepartures(
+          loadedOnly
+            ? h.departures.filter(d => d.loaded !== false)
+            : h.departures,
+          joinBp,
+        ),
+      ),
     window,
   )
 }

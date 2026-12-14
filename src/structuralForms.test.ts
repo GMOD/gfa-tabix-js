@@ -1875,6 +1875,17 @@ describe('a change at a window edge', () => {
     expect(kept(d)).toEqual([])
   })
 
+  test('a departure not loaded widens the window to its far end, and nothing with loadedOnly, where the change beside it still does', () => {
+    const haplotypes = [
+      hap('A#1', [dep(0, 990, 1000, { loaded: false }), dep(990, 1100, 0)]),
+    ]
+    expect(crossedSpan(haplotypes, window)).toEqual({ start: 0, end: 2000 })
+    expect(crossedSpan(haplotypes, window, { loadedOnly: true })).toEqual({
+      start: 990,
+      end: 2000,
+    })
+  })
+
   test('a deletion crossing the start by 1 bp widens the window to its start', () => {
     expect(reach(dep(901, 1001, 0))).toEqual({ start: 901, end: 2000 })
   })

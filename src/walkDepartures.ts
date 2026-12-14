@@ -195,13 +195,18 @@ function passesTwice(chains: ChainEvent[][], departures: WalkDeparture[][]) {
 
 /**
  * Whether a haplotype has a call over R's `start`-`end`: one of its
- * `covered` spans holds it, and each span of `passedTwice` touching it lies
- * wholly inside it, clear of the read's `window` edges where one is given.
- * A site holding a whole copy is entered and left once, as vg deconstruct
- * calls it; a site inside a copy, or straddling its end, is passed twice.
+ * `covered` spans holds it, each span of `passedTwice` touching it lies
+ * wholly inside it, clear of the read's `window` edges where one is given,
+ * and none of its `departures` over contig the read did not load touches
+ * it, a point at either end included. A site holding a whole copy is entered
+ * and left once, as vg deconstruct calls it; a site inside a copy, or
+ * straddling its end, is passed twice. Under a departure not loaded, the R
+ * may be walked in the contig the read lacks, or in a piece it holds that
+ * the path walks the other way.
  */
 export function calledOver(
-  h: Pick<HaplotypeDepartures, 'covered' | 'passedTwice'>,
+  h: Pick<HaplotypeDepartures, 'covered' | 'passedTwice'> &
+    Partial<Pick<HaplotypeDepartures, 'departures'>>,
   start: number,
   end: number,
   window?: { start: number; end: number },
@@ -211,9 +216,15 @@ export function calledOver(
     lo >= start &&
     hi <= end &&
     (!window || (lo > window.start && hi < window.end))
+  const unloadedOver = (d: Departure) =>
+    d.loaded === false &&
+    (d.refStart === d.refEnd
+      ? d.refStart >= start && d.refStart <= end
+      : d.refStart < end && d.refEnd > start)
   return (
     h.covered.some(([a, b]) => a <= start && b >= end) &&
-    (h.passedTwice ?? []).every(span => !touches(span) || heldWhole(span))
+    (h.passedTwice ?? []).every(span => !touches(span) || heldWhole(span)) &&
+    !(h.departures ?? []).some(unloadedOver)
   )
 }
 

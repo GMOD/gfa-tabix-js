@@ -553,6 +553,37 @@ test("a contig's second visit to the window is passed twice over the R both reac
   expect(calledOver(a!, 200, 300)).toBe(false)
 })
 
+test('an inversion whose far end the read does not hold has no call on the R it walks against, where its one departure is not loaded', () => {
+  const [a] = departuresOf(
+    [
+      walk('A#1#c', '-4', { hapStart: 110 }),
+      walk('A#1#c', '+5 +6', { hapStart: 50_020 }),
+    ],
+    [
+      record('A#1#c', 100, 10, '+100', '-1700'),
+      record('A#1#c', 50_000, 20, '-200', '+1700'),
+    ],
+  )
+  expect(a).toEqual({
+    haplotype: 'A#1',
+    covered: [[100, 1900]],
+    departures: [
+      {
+        refStart: 100,
+        refEnd: 1700,
+        altLength: 49_920,
+        invertedBp: 1000,
+        repeatedBp: 0,
+        loaded: false,
+      },
+    ],
+  })
+  expect(calledOver(a!, 800, 900)).toBe(false)
+  expect(calledOver(a!, 1650, 1750)).toBe(false)
+  expect(calledOver(a!, 1750, 1850)).toBe(true)
+  expect(calledOver({ covered: a!.covered }, 800, 900)).toBe(true)
+})
+
 test("a contig's second visit that begins with a jump back from past the cut is passed twice over the R both reach", () => {
   const [a] = departuresOf(
     [
@@ -1196,6 +1227,17 @@ describe('a whole forms read', () => {
       unplaced: ['DEL#1', 'SWAP#1'],
       pastEdge: ['DEL#1', 'SWAP#1'],
     })
+  })
+
+  // unread.R.gfa, over 11500-12600: G#1's 8000 bp deletion crossing the start
+  // lies beside a departure the read did not load, whose far end is 2000 bp
+  // further off
+  test('a departure not loaded that would widen the read past maxBp widens nothing, and the changes beside it are still read whole', async () => {
+    const read = await new HollowWalkFile({
+      walksFilehandle: new LocalFile(`${DATA}unread.R.walks.gz`),
+      idxFilehandle: new LocalFile(`${DATA}unread.R.walks.gz.idx`),
+    }).getWholeFormsForRange('chr', 11_500, 12_600, { maxBp: 11_000 })
+    expect([read.start, read.end, read.whole]).toEqual([2000, 12_600, true])
   })
 
   test('reads a range no change crosses as getFormsForRange does', async () => {
