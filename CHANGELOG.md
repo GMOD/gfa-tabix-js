@@ -1,3 +1,38 @@
+## [14.1.1](https://github.com/GMOD/gfa-tabix-js/compare/v14.1.0...v14.1.1) (2026-12-14)
+
+### Bug Fixes
+
+- A summed change's bar spans every piece its label counts ([5ce5596](https://github.com/GMOD/gfa-tabix-js/commit/5ce5596789cdc37221d18377ca5670ee47c12cfd))
+
+  - At a site up to 1 kb wide, `structuralForms` sums a haplotype's plain
+    pieces (its insertions, deletions, replacements and changes under the
+    floor there) into one summed change. That mark's `refStart`–`refEnd` now
+    spans every piece it sums, the same pieces its `refLength`, `altLength`
+    and `delta` add up
+  - It spanned only the pieces reaching the floor alone, while its sides
+    counted every piece, so its bar could be narrower than the bp its label
+    says it leaves out: at HPRC chr1:108,374,700-108,375,000 "repl 86bp->4bp"
+    spanned 52 bp and now spans 116
+  - The sides keep counting every piece because the net change they make is
+    what the floor applies to and what the state keys on; spanning the larger
+    pieces alone would leave a label true of the bar only by dropping the
+    small pieces of a repeat's change that the sum exists to add up
+  - `refLength` stays the bp of R the pieces leave out, as for any joined
+    mark, so a bar can still be wider than that where unchanged R lies
+    between pieces ("repl 7bp->63bp" there spans 94 bp)
+- A change that only abuts a window's edge neither widens a whole forms read nor counts as touching the window: a stretch touches where it covers some of the window, a point where it lies within its edges ([27c14ac](https://github.com/GMOD/gfa-tabix-js/commit/27c14ac20c4e2dc7ba10d0a3fd2d12e051c3be66))
+- Forms and their checker take a piece, a site or a walk as at a window or site only where it covers some of it or is a point within its edges, never where it only abuts it ([609199b](https://github.com/GMOD/gfa-tabix-js/commit/609199bd338d1614e8794757f37b587f3574ea96))
+
+  What consumers now see differ, with the commit before:
+  - pastEdge no longer lists an unplaced haplotype whose only crossing change abuts a window edge, so jb2hubs no longer shows it as not read whole
+  - a small piece abutting the window or a site no longer adds into a summed site there, so its haplotype keeps the state its own change at the site makes
+  - a haplotype whose walks end where the window starts, or start where it ends, is unplaced rather than placed in the reference form, and no longer counts toward the haplotypes in the window
+  - formContradictions decides touching by the same rule, so it reports no net contradiction for a piece forms leaves out at an edge
+
+### Chores
+
+- The release gate hands the claims gate jb2hubs' hubtools and lanes sources beside its website's, which the page imports and gate-ada.sh stages from there ([04d2c15](https://github.com/GMOD/gfa-tabix-js/commit/04d2c15079ebfd603259cad3af173f03969372f2))
+
 ## [14.1.0](https://github.com/GMOD/gfa-tabix-js/compare/v14.0.0...v14.1.0) (2026-12-11)
 
 ### Features
