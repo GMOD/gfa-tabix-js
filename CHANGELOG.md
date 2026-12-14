@@ -1,3 +1,111 @@
+## [14.2.0](https://github.com/GMOD/gfa-tabix-js/compare/v14.1.2...v14.2.0) (2026-12-14)
+
+### Bug Fixes
+
+- A walk that turns round on R outside a read's drawn stretch is covered and passed twice over the window as a wider read sees it ([9c88beb](https://github.com/GMOD/gfa-tabix-js/commit/9c88beba6d7cade3a113ef3c34e24ffbb9d3b24a))
+
+  walkDepartures took a fragment's place on R from its first and last steps
+  and its listed departures only, so where a path turned round beyond the
+  drawn stretch, where the cut lists no departure, it closed each pass at the
+  last departure as a point and dropped the R walked between it and the turn
+  on both passes. It now also reads each turn from the fragment's own steps.
+- A haplotype's covered and passedTwice over a window no longer change with how far the read reaches where the read lacks part of its path between two departures, or holds a pass along R and a pass against it that end near each other ([c81f1e9](https://github.com/GMOD/gfa-tabix-js/commit/c81f1e9ba5456edc523548e03cacf16c52f997c3))
+
+  walkDepartures read each run of touching fragments and departures of a path
+  as a chain of its own, and dropped from covered the R two chains reached.
+  Contig the read does not hold broke the chain: between one departure
+  record's rejoin and the next one's leave, or the next piece over the drawn
+  stretch, a path's pieces lie in tiles the cut does not read. A wider read
+  held them, read one chain and covered the same R. All the cut holds of a
+  path is now one chain. A cut holds every piece and lists every departure
+  over its drawn stretch, so in such a gap the path is neither on the drawn
+  stretch nor jumping over it: it reads as R the path follows where the gap
+  is as long on R as on the contig, the same way round, and as bp of the
+  path's own otherwise.
+
+  A chain that walks R both ways was read back to front where its last
+  stretch with length ended behind where its first began. Those two ends are
+  where the read's edge and the path's last small departures fall, so a walk
+  that turned round in the read was forward in one read and backwards in
+  another. The chain's own first and last places on R decide now, a departure
+  record's far end included.
+
+  Consumer-visible, in getFormsForRange and the reads built on it:
+  - R a contig visits twice with unread contig between is covered and listed
+    in passedTwice, as a read holding both visits gave it, where it was left
+    out of covered. calledOver still gives it no call
+  - the unread contig between two such visits is a departure: a jump back
+    with its copied stretch, or R replaced by the gap's bp
+  - a walk that turns round reads forward wherever a departure record places
+    it on R before the turn, so the R it skips there is one departure across
+    the window rather than R with no call
+
+  On the HPRC v2.1 MC walk file, haplotypes whose covered over the window
+  differs from a wider read's: chr16:14,932,805-14,952,805 against
+  14,900,000-14,990,000, 1 before and 0 now; chr22:18,682,622-18,782,622
+  against 18,500,000-18,950,000, 100 before and 9 now. passedTwice differs
+  for none before or now. The 9 hold only steps against R in the narrow read,
+  which reads them back to front, and steps along R in the wide one.
+
+  structuralForms.test.ts is formatted as oxfmt gives it.
+- A departure over contig the read did not load says so (loaded: false) and states no change: structuralForms and formsCheck read it as unread, so it makes no mark or site, its haplotype has no call at any site it touches, a point included, and an unplaced haplotype with one is in pastEdge ([3cb310f](https://github.com/GMOD/gfa-tabix-js/commit/3cb310fc5907fa5adcb609512098e12ac7b6faa7))
+
+  chainCrossings already knew a crossing ran over unread contig, but readPath
+  dropped it, so a consumer could not tell such a departure, whose sides are
+  sums over contig the read never held, from a real one. On chr22 HG00126#1
+  read "18,783,703-18,863,181: 79,478 bp replaced by 81,072 bp", where the
+  steps hold 430 small changes, the largest a 1,446 bp insertion. Departure
+  now carries `loaded: false` there; invertedBp, repeatedBp and `copied` count
+  only what the read holds.
+
+  Consumer-visible, in getFormsForRange, getWholeFormsForRange and
+  structuralForms:
+  - such departures carry `loaded: false`
+  - a joined piece holding one is unread wherever it lies, as a piece past an
+    edge not read whole is: it makes no mark, and the haplotype has no call at
+    the sites it touches and on the R under it
+  - pastEdge also lists an unplaced haplotype with such a piece in the window
+  - formContradictions decides by the same rule, and reports a change or call
+    stated over unloaded contig
+
+  walkRuns' fixture sweep compares departures without `loaded`: the runs read
+  a placeholder or a departure record's own bp as not loaded, which
+  walkDepartures reads whole.
+
+  On the HPRC v2.1 MC walk file, with jb2hubs' page, against 14e5f89: no row
+  name or count differs at chr16:14,932,805-14,952,805 or
+  chr22:18,682,622-18,782,622; at chr22 NA21309#2 moves to not read whole.
+- CalledOver gives no call over a span a departure with loaded: false touches, and getWholeFormsForRange no longer gives up reading whole where such a departure's far end lies past maxBp ([1e9fbef](https://github.com/GMOD/gfa-tabix-js/commit/1e9fbef896c3b7f57487a4b9e9b32ae40c40c742))
+
+  Since 14e5f89 all a cut holds of a path is one chain, and contig the read
+  does not hold between two of its pieces is a departure with loaded: false.
+  structuralForms and formsCheck read such a departure as no call, but
+  calledOver, which takes covered and passedTwice, still answered that the
+  haplotype has a call under it. gfa-to-tabix's nightly VCF check decides as
+  calledOver does, and read 1,170 calls as contradicting the VCF:
+
+  - chr2:12.50 Mb, HG02074#1 and chr22:20.33 Mb, HG03471#2: the window lies
+    inside an inversion of 11.4 Mb and of 970 kb. The read holds the pass
+    against R over the window and both breakpoint records, not the contig
+    between, so the chain reads one departure from breakpoint to breakpoint,
+    not loaded, over R the VCF genotypes from the pass against R
+  - chr22:20.33 Mb, HG01175#1: the pass along R leaves at 20,355,358 and
+    rejoins at 20,367,762 over 14.5 kb the read does not hold, and the R
+    between is walked once, against R, 1.9 Mb earlier on the contig
+
+  Before 14e5f89 each piece was a chain of its own and those calls agreed
+  with the VCF. A wider read holding the contig between reads the same
+  departures loaded, so the one chain stays; the calls are now no call.
+
+  A departure not loaded also widened a whole read: at chr10:1,541,886 one
+  from NA18967#1's contig start at 12,622 to the read's first step, beside a
+  1.8 kb deletion crossing the window's start, asked for a 1.5 Mb window, so
+  the read was the range alone and no haplotype's deletion was read whole.
+
+### Documentation
+
+- The 14.1.2 changelog says what the cut speedup means for a caller ([3bce929](https://github.com/GMOD/gfa-tabix-js/commit/3bce929e6eebaa05490fc6175304f40d08b44aa7))
+
 ## [14.1.2](https://github.com/GMOD/gfa-tabix-js/compare/v14.1.1...v14.1.2) (2026-12-14)
 
 ### Performance Improvements
