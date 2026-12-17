@@ -46,6 +46,15 @@ result.forms.map(f => formTag(f, result))
   - `covered`, the reference one of its walks spans
   - `passedTwice`, the reference it passes two or more times, such as a tandem
     copy, absent where there is none
+- A visit to a far copy is an insertion where the walk leaves for it, with the
+  copy a second pass over the reference it lies on
+  - A walk makes one where a short stretch of a contig aligns to a copy
+    elsewhere on the chromosome, and the contig carries on from where it left
+  - A stretch counts as one where it lies further off on the reference than the
+    contig is long between leaving and returning. Several copies in turn count
+    together. A tandem copy starts at its junction, so it never counts
+  - Read as two jumps, it would be a deletion and a tandem copy of all the
+    reference between, with no call anywhere there
 - `calledOver(haplotype, start, end, window)` says whether a haplotype has a
   call over a span: `covered` holds it, each stretch of `passedTwice` touching
   it lies wholly inside it, clear of the window's edges, and no departure with
@@ -273,6 +282,10 @@ Forms that become identical at a higher floor merge.
   the reference of nodes 2 and 3 twice as one stretch, so it has no call over
   node 2 alone, though it enters and leaves that span once. The rule errs toward
   no call there
+
+- **A far copy at a contig's end.** A contig that ends at a far copy never
+  returns, so its jump there is still read as a deletion or a tandem copy. A
+  window that sees only one of the two jumps reads it the same way
 
 ## Validation
 

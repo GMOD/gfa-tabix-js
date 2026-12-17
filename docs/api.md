@@ -322,7 +322,9 @@ GRCh38 file all 195 lengths take 25 requests in place of 196.
 `getFormsForRange` gives each haplotype `covered`, the reference one of its
 walks spans, and `passedTwice`, the reference it passes two or more times, such
 as a tandem copy or a stretch it walks forward and again inverted. `passedTwice`
-is absent where there is none. A stretch passed twice is still in `covered`.
+is absent where there is none. A stretch passed twice is still in `covered`. A
+jump to a far copy and back passes none of the reference between (see
+[Reading the departures](structural-forms.md#reading-the-departures)).
 
 `calledOver(haplotype, start, end, window?)` says whether the haplotype has a
 call over `start`-`end`. It needs `covered` to hold the span and each stretch of

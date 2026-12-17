@@ -1341,7 +1341,7 @@ export function runEvents(runs: WalkRuns, p: number, ends = false) {
         hi: pos,
         reversed: walks.before.reversed[p] === 1,
       },
-      { kind: 'own', bp: walks.before.ownBp[p]!, loaded: false },
+      { kind: 'own', bp: walks.before.ownBp[p]! },
     )
   }
   let held: Extract<ChainEvent, { kind: 'on' }> | undefined
@@ -1373,7 +1373,7 @@ export function runEvents(runs: WalkRuns, p: number, ends = false) {
   if (ends && endRejoins(walks.after.kinds[p]!)) {
     const pos = walks.after.pos[p]!
     events.push(
-      { kind: 'own', bp: walks.after.ownBp[p]!, loaded: false },
+      { kind: 'own', bp: walks.after.ownBp[p]! },
       { kind: 'on', lo: pos, hi: pos, reversed: walks.after.reversed[p] === 1 },
     )
   }
@@ -1393,7 +1393,9 @@ export interface RunDeparture {
  * where it leaves a stretch along its way and rejoins the next, with the bp
  * of its own runs between and of the stretches it takes the other way,
  * `loaded` false where a run between holds a placeholder. Its way is the
- * one walkDepartures reads it in.
+ * one walkDepartures reads it in. A visit to a far copy stays the jumps the
+ * fragment makes there and back, where walkDepartures reads it as the walk's
+ * own sequence.
  */
 export function runDepartures(runs: WalkRuns, p: number): RunDeparture[] {
   const { flip, crossings } = chainCrossings(runEvents(runs, p))

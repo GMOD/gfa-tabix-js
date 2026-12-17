@@ -380,6 +380,203 @@ test('one flank is enough to tell an inversion from a walk stored back to front'
   })
 })
 
+// A chain's stretches on R, forward where lo is first, each two joined by bp
+// of the path's own
+const chainOf = (...events: ([number, number] | number)[]) =>
+  events.map(e =>
+    typeof e === 'number'
+      ? { kind: 'own' as const, bp: e }
+      : {
+          kind: 'on' as const,
+          lo: Math.min(e[0], e[1]),
+          hi: Math.max(e[0], e[1]),
+          reversed: e[0] > e[1],
+        },
+  )
+
+describe('a visit to a far copy', () => {
+  const visited = {
+    haplotype: '',
+    covered: [
+      [1000, 9000],
+      [500_000, 501_300],
+    ],
+    departures: [{ refStart: 5000, refEnd: 5000, altLength: 1400, ...plain }],
+  }
+
+  test('is sequence of the walk’s own where it leaves, not a deletion and a tandem copy of the R between', () => {
+    expect(
+      chainDepartures(
+        chainOf([1000, 5000], 60, [500_000, 501_300], 40, [5000, 9000]),
+      ),
+    ).toEqual(visited)
+  })
+
+  test('reads the same on a contig stored against R', () => {
+    expect(
+      chainDepartures(
+        chainOf([9000, 5000], 40, [501_300, 500_000], 60, [5000, 1000]),
+      ),
+    ).toEqual(visited)
+  })
+
+  test('replaces the R between where the walk returns further on', () => {
+    expect(
+      chainDepartures(
+        chainOf([500_000, 600_000], 0, [1000, 2000], 0, [600_700, 700_000]),
+      ),
+    ).toEqual({
+      haplotype: '',
+      covered: [
+        [500_000, 700_000],
+        [1000, 2000],
+      ],
+      departures: [
+        { refStart: 600_000, refEnd: 600_700, altLength: 1000, ...plain },
+      ],
+    })
+  })
+
+  test('to several copies in turn is one insertion, whichever strand it walks them on', () => {
+    expect(
+      chainDepartures(
+        chainOf(
+          [1000, 5000],
+          0,
+          [500_000, 501_000],
+          0,
+          [900_000, 900_500],
+          0,
+          [700_300, 700_000],
+          0,
+          [5000, 9000],
+        ),
+      ),
+    ).toEqual({
+      haplotype: '',
+      covered: [
+        [1000, 9000],
+        [900_000, 900_500],
+        [500_000, 501_000],
+      ],
+      departures: [
+        {
+          refStart: 5000,
+          refEnd: 5000,
+          altLength: 1800,
+          invertedBp: 300,
+          repeatedBp: 0,
+        },
+      ],
+    })
+  })
+
+  test('keeps the departures the walk makes inside the copy', () => {
+    expect(
+      chainDepartures(
+        chainOf(
+          [1000, 5000],
+          0,
+          [500_000, 501_000],
+          0,
+          [501_200, 502_000],
+          0,
+          [5000, 9000],
+        ),
+      ).departures,
+    ).toEqual([
+      { refStart: 5000, refEnd: 5000, altLength: 1800, ...plain },
+      { refStart: 501_000, refEnd: 501_200, altLength: 0, ...plain },
+    ])
+  })
+
+  test('counts a change inside the copy once, in the length of the visit, where the walk passes that R in its place too', () => {
+    const { departures } = chainDepartures(
+      chainOf(
+        [0, 5000],
+        0,
+        [500_000, 501_000],
+        0,
+        [501_200, 502_000],
+        0,
+        [5000, 600_000],
+      ),
+    )
+    expect(departures).toEqual([
+      { refStart: 5000, refEnd: 5000, altLength: 1800, ...plain },
+    ])
+  })
+
+  test('is none where the stretch lies no further off than the contig there and back is long, as in a tandem copy', () => {
+    expect(
+      chainDepartures(chainOf([1000, 5000], 0, [2000, 5000], 0, [5000, 9000]))
+        .departures,
+    ).toEqual([
+      {
+        refStart: 5000,
+        refEnd: 5000,
+        altLength: 3000,
+        invertedBp: 0,
+        repeatedBp: 3000,
+        copied: [2000, 5000],
+      },
+    ])
+    expect(
+      chainDepartures(
+        chainOf([1000, 5000], 1000, [8000, 10_000], 0, [5000, 9000]),
+      ).departures.map(d => [d.refStart, d.refEnd]),
+    ).toEqual([
+      [5000, 8000],
+      [10_000, 10_000],
+    ])
+  })
+
+  test('leaves what the walk does the other way round between leaving and returning as it was', () => {
+    const { covered, departures } = chainDepartures([
+      ...chainOf(
+        [0, 2000],
+        0,
+        [2300, 2000],
+        0,
+        [2300, 10_000],
+        0,
+        [10_200, 30_000],
+        0,
+        [-90_000, -90_500],
+      ),
+      { kind: 'own', bp: 10, loaded: false },
+      ...chainOf([31_000, 30_700]),
+    ])
+    expect(covered).toEqual([
+      [0, 30_000],
+      [-90_500, -90_000],
+    ])
+    expect(departures).toEqual([
+      {
+        refStart: 2000,
+        refEnd: 2300,
+        altLength: 300,
+        invertedBp: 300,
+        repeatedBp: 0,
+      },
+      { refStart: 10_000, refEnd: 10_200, altLength: 0, ...plain },
+    ])
+  })
+
+  test('leaves a call over the R it jumps across, and none inside a copy the walk passes in its place too', () => {
+    const [a] = departuresOf([walk('A#1#c', '+1 +2 +3 +4 +1 +5 +6')])
+    expect(a).toEqual({
+      haplotype: 'A#1',
+      covered: [[0, 1900]],
+      departures: [{ refStart: 1700, refEnd: 1700, altLength: 100, ...plain }],
+      passedTwice: [[0, 100]],
+    })
+    expect(calledOver(a!, 700, 1700)).toBe(true)
+    expect(calledOver(a!, 1700, 1700)).toBe(true)
+    expect(calledOver(a!, 20, 80)).toBe(false)
+  })
+})
+
 test('a point on R where a chain rejoins far ahead does not turn round the stretches it walks', () => {
   expect(
     chainDepartures([
@@ -1229,15 +1426,27 @@ describe('a whole forms read', () => {
     })
   })
 
-  // unread.R.gfa, over 11500-12600: G#1's 8000 bp deletion crossing the start
+  // unreadlong.R.gfa, unread.R.gfa with 9000 bp of its own on the way back, over 11500-12600: G#1's 8000 bp deletion crossing the start
   // lies beside a departure the read did not load, whose far end is 2000 bp
   // further off
   test('a departure not loaded that would widen the read past maxBp widens nothing, and the changes beside it are still read whole', async () => {
     const read = await new HollowWalkFile({
-      walksFilehandle: new LocalFile(`${DATA}unread.R.walks.gz`),
-      idxFilehandle: new LocalFile(`${DATA}unread.R.walks.gz.idx`),
+      walksFilehandle: new LocalFile(`${DATA}unreadlong.R.walks.gz`),
+      idxFilehandle: new LocalFile(`${DATA}unreadlong.R.walks.gz.idx`),
     }).getWholeFormsForRange('chr', 11_500, 12_600, { maxBp: 11_000 })
     expect([read.start, read.end, read.whole]).toEqual([2000, 12_600, true])
+  })
+
+  // there G#1 leaves 4000 bp before its tandem copy for nodes 3 and 4, 8000 bp
+  // off, with 2820 bp of contig between
+  test('a visit to a far copy over the range crosses neither edge', async () => {
+    const read = await new HollowWalkFile({
+      walksFilehandle: new LocalFile(`${DATA}unread.R.walks.gz`),
+      idxFilehandle: new LocalFile(`${DATA}unread.R.walks.gz.idx`),
+    }).getWholeFormsForRange('chr', 11_500, 11_900, { maxBp: 4000 })
+    expect([read.start, read.end, read.whole]).toEqual([11_500, 11_900, true])
+    const g = read.haplotypes.find(h => h.haplotype === 'G#1')!
+    expect(calledOver(g, 11_600, 11_800, read)).toBe(true)
   })
 
   test('reads a range no change crosses as getFormsForRange does', async () => {

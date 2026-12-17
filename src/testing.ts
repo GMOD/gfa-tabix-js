@@ -788,6 +788,56 @@ export function ownAgainstCut(runs: WalkRuns, departures: DepartureTable) {
   return out
 }
 
+interface RawStep {
+  first: number
+  final: number
+  from: number
+  to: number
+}
+
+/**
+ * A walk on one strand of a contig as the runs of steps left once its visits
+ * to far copies are taken out, each visit's runs apart from the walk's own:
+ * the steps i+1 to j-1 are a visit where each lies further on R from where i
+ * ends and j begins than the walk is long between them. Every pair is tried,
+ * and the visit of the fewest bp goes first.
+ */
+function withoutVisits<T extends RawStep>(steps: T[]): T[][] {
+  const off = (s: T, a: number, b: number) =>
+    Math.max(
+      Math.min(s.first, s.final) - Math.max(a, b),
+      Math.min(a, b) - Math.max(s.first, s.final),
+    ) - 1
+  const visits = steps.flatMap((before, i) =>
+    steps.flatMap((after, j) => {
+      const bp = after.from - before.to
+      return j > i + 1 &&
+        steps.slice(i + 1, j).every(s => off(s, before.final, after.first) > bp)
+        ? [{ i, j, bp }]
+        : []
+    }),
+  )
+  const [visit] = visits.toSorted((a, b) => a.bp - b.bp || a.i - b.i)
+  if (!visit) {
+    return [steps]
+  }
+  const { i, j, bp } = visit
+  const copies: T[][] = []
+  for (const s of steps.slice(i + 1, j)) {
+    const copy = copies.at(-1)
+    const last = copy?.at(-1)
+    if (copy && last && off(s, last.final, last.final) <= bp) {
+      copy.push(s)
+    } else {
+      copies.push([s])
+    }
+  }
+  return [
+    ...withoutVisits([...steps.slice(0, i + 1), ...steps.slice(j)]),
+    ...copies,
+  ]
+}
+
 /**
  * How many times a haplotype's walks cross a point of a reference contig,
  * read from a GFA's S and W lines alone: each step on the reference runs
@@ -797,7 +847,8 @@ export function ownAgainstCut(runs: WalkRuns, departures: DepartureTable) {
  * and is crossed wherever a step has a base on either side of it, or a join
  * passes it in the direction its steps walk R, as a deletion does; a join
  * back, as at a tandem copy, crosses nothing, the steps it leads to walking
- * the R again.
+ * the R again. Nor does a join to a far copy or back (withoutVisits): the
+ * steps before and after the visit join instead.
  * Segments of no length are left out.
  * A contig's W lines join in the order of their start. `ambiguous` lists
  * the contigs whose reference walks a segment more than once.
@@ -869,29 +920,42 @@ export function gfaCrossings(gfa: string, reference: string) {
       .map(lines =>
         lines
           .toSorted((a, b) => a.start - b.start)
-          .map(w =>
-            w.steps.flatMap(([id, rev]) => {
+          .map(w => {
+            let hap = w.start
+            return w.steps.flatMap(([id, rev]) => {
               const node = nodes.get(id)
               const bp = lengths.get(id)!
               const along = rev === node?.rev
+              const from = hap
+              hap += bp
               return node && bp > 0
                 ? [
                     {
                       along,
+                      from,
+                      to: hap,
                       first: along ? node.at : node.at + bp - 1,
                       final: along ? node.at + bp - 1 : node.at,
                     },
                   ]
                 : []
-            }),
-          ),
+            })
+          }),
       )
+  }
+  const runsMemo = new Map<string, ReturnType<typeof walkedOnce>[number]>()
+  const runs = (haplotype: string, contig: string) => {
+    const key = `${haplotype}\t${contig}`
+    const known =
+      runsMemo.get(key) ??
+      walked(haplotype, contig).flatMap(lines => withoutVisits(lines.flat()))
+    runsMemo.set(key, known)
+    return known
   }
   const crossings = (haplotype: string, contig: string, x: number) => {
     const side = (base: number) => (base < x ? 0 : 1)
     let count = 0
-    for (const lines of walked(haplotype, contig)) {
-      const steps = lines.flat()
+    for (const steps of runs(haplotype, contig)) {
       steps.forEach((step, k) => {
         const before = steps[k - 1]
         count += side(step.first) === side(step.final) ? 0 : 1
@@ -910,14 +974,14 @@ export function gfaCrossings(gfa: string, reference: string) {
       const steps = lines.flat()
       return steps.some(step => step.along !== steps[0]!.along)
     })
-  // the points each of a haplotype's W lines begins or ends at on the
-  // contig, and the ends of the stretch its walks reach there, where a
+  // the points each of a haplotype's W lines, and each copy a visit walks,
+  // begins or ends at on the contig, and the ends of the stretch its walks, or one of those, reach there, where a
   // crossing has no meaning
   const walkEnds = (haplotype: string, contig: string) => {
     const lines = walked(haplotype, contig).flat()
-    const bases = lines.flat().flatMap(step => [step.first, step.final])
+    const copies = runs(haplotype, contig)
     return new Set(
-      lines
+      [...lines, ...(copies.length > 1 ? copies : [])]
         .flatMap(steps => {
           const head = steps[0]
           const tail = steps.at(-1)
@@ -929,8 +993,13 @@ export function gfaCrossings(gfa: string, reference: string) {
             : []
         })
         .concat(
-          bases.reduce((low, b) => Math.min(low, b), Infinity),
-          bases.reduce((high, b) => Math.max(high, b), -Infinity) + 1,
+          [lines.flat(), ...copies].flatMap(steps => {
+            const bases = steps.flatMap(step => [step.first, step.final])
+            return [
+              bases.reduce((low, b) => Math.min(low, b), Infinity),
+              bases.reduce((high, b) => Math.max(high, b), -Infinity) + 1,
+            ]
+          }),
         ),
     )
   }

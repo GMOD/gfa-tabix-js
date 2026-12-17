@@ -51,10 +51,12 @@ export interface DepartureSource {
 
 // What a path does along its contig: follows R over [lo, hi), along or
 // against it, or runs `bp` of its own, `loaded` false where the read did not
-// load all of it
+// load all of it. `at` is the `hapStart` of the departure it was read from,
+// and `visit` marks one that stands for a visit to a far copy
+// (withoutFarVisits)
 export type ChainEvent =
   | { kind: 'on'; lo: number; hi: number; reversed: boolean }
-  | { kind: 'own'; bp: number; loaded?: boolean }
+  | { kind: 'own'; bp: number; loaded?: boolean; at?: number; visit?: true }
 
 type Event = ChainEvent
 
@@ -69,6 +71,7 @@ interface Anchor {
   reversed: boolean
   exit?: true
   own?: number
+  at?: number
 }
 
 // A fragment or departure as the bp of its contig it holds
@@ -93,7 +96,9 @@ const onR = (start: number) => !Number.isNaN(start)
  * copy, and sequence between a contig's W lines as the path's own. R that
  * two paths of a haplotype reach has no call; R the haplotype passes twice,
  * such as a contig's second visit to the window, is covered and listed in
- * `passedTwice`. A piece the cut did not load reads as any other, from its
+ * `passedTwice`. A visit to a far copy is the path's own sequence where it
+ * leaves for it, and the copy a pass over the R it lies on
+ * (withoutFarVisits). A piece the cut did not load reads as any other, from its
  * steps on R and the bp of its own between them. The walks on R's own
  * haplotype are left out.
  */
@@ -126,7 +131,7 @@ export function walkDepartures(
   }
   const byHaplotype = new Map<
     string,
-    { h: HaplotypeDepartures; chains: ChainEvent[][]; jumps: WalkDeparture[][] }
+    { h: HaplotypeDepartures; chains: ChainEvent[][]; jumps: Jumps[] }
   >()
   for (const [name, items] of byPath) {
     const haplotype = panSNHaplotypeOrSample(name)
@@ -143,11 +148,15 @@ export function walkDepartures(
       byHaplotype.set(haplotype, read)
     }
     const chain = pathEvents(items, length)
-    readPath(chain, read.h)
+    const visits = withoutFarVisits(chain)
+    readPath(visits, read.h)
     read.chains.push(chain)
-    read.jumps.push(
-      items.flatMap(item => ('departure' in item ? [item.departure] : [])),
-    )
+    read.jumps.push({
+      departures: items.flatMap(item =>
+        'departure' in item ? [item.departure] : [],
+      ),
+      visits,
+    })
   }
   return [...byHaplotype.values()].map(({ h, chains, jumps }) => {
     h.departures.sort((a, b) => a.refStart - b.refStart || a.refEnd - b.refEnd)
@@ -160,16 +169,23 @@ export function walkDepartures(
   })
 }
 
+// A path's departures and its chain's visits to far copies
+interface Jumps {
+  departures: WalkDeparture[]
+  visits: FarVisits
+}
+
 /**
  * The spans of R a haplotype passes two or more times, in order, from its
  * paths' chains and departures, one list per path: a pass is a stretch a
  * chain walks on R, either strand, or a departure jumping over the R between
  * its ends forward on one strand, either strand, counted once however many
- * records list it. A chain walks the steps its fragments hold once however many
+ * records list it. A jump to a far copy or back passes nothing: the path goes
+ * from where it left for the copy to where it returns. A chain walks the steps its fragments hold once however many
  * fragments hold them, so in a file with `revisited:i:0`, where every read
  * holding a base holds each of its passes, the spans agree at every zoom.
  */
-function passesTwice(chains: ChainEvent[][], departures: WalkDeparture[][]) {
+function passesTwice(chains: ChainEvent[][], jumps: Jumps[]) {
   const starts: number[] = []
   const ends: number[] = []
   for (const chain of chains) {
@@ -180,9 +196,13 @@ function passesTwice(chains: ChainEvent[][], departures: WalkDeparture[][]) {
       }
     }
   }
-  for (const path of departures) {
-    const seen = new Set<number>()
-    for (const d of path) {
+  for (const { departures, visits } of jumps) {
+    const seen = new Set(visits.jumps)
+    for (const [lo, hi] of visits.passed) {
+      starts.push(lo)
+      ends.push(hi)
+    }
+    for (const d of departures) {
       if (!seen.has(d.hapStart) && departureKind(d) === 'forward') {
         seen.add(d.hapStart)
         starts.push(Math.min(d.leavePos, d.rejoinPos))
@@ -369,6 +389,7 @@ function pathEvents(items: Item[], length: (id: number) => number) {
           pos: d.leavePos,
           reversed: d.leaveReversed,
           own: d.ownBp,
+          at: d.hapStart,
         },
         {
           hap: d.hapStart + d.ownBp,
@@ -424,11 +445,239 @@ function pathEvents(items: Item[], length: (id: number) => number) {
       cur ??= { pos: a.pos, reversed: a.reversed }
       end = a.pos
       close()
-      events.push({ kind: 'own', bp: a.own ?? 0 })
+      events.push({ kind: 'own', bp: a.own ?? 0, at: a.at })
     }
   }
   close()
   return events
+}
+
+interface FarVisits {
+  // the chain with each visit as the path's own sequence
+  trunk: ChainEvent[]
+  // the stretches the visits walk, each run of them on one copy a chain
+  copies: ChainEvent[][]
+  // the `hapStart` of each departure that jumps to a copy or back
+  jumps: Set<number>
+  // the R the trunk leaves out between leaving for a copy and returning
+  passed: [number, number][]
+}
+
+type On = Extract<ChainEvent, { kind: 'on' }>
+type OwnEvent = Extract<ChainEvent, { kind: 'own' }>
+
+// Where a stretch begins and ends on R, the way the path walks it
+const entry = (e: On) => (e.reversed ? e.hi : e.lo)
+const exit = (e: On) => (e.reversed ? e.lo : e.hi)
+
+// A stretch, its index in its chain and where it starts on the path's contig,
+// counted from the chain's start
+interface Place {
+  e: On
+  index: number
+  hap: number
+}
+
+// The bp of R between two stretches, or a stretch and the span p-q
+const apart = (e: { lo: number; hi: number }, p: number, q: number) =>
+  Math.max(e.lo - Math.max(p, q), Math.min(p, q) - e.hi)
+
+/**
+ * The visit to a far copy that runs the fewest bp of the path's contig: a
+ * path leaves R at p and takes it up again at q, the same way round, and
+ * every stretch it walks that way between them lies further from p-q on R
+ * than the contig is long between them. A tandem copy starts at its
+ * junction, so it is no visit; nor is a deletion, which does not come back.
+ * The distances are between departures' ends, and the contig's length holds
+ * what the read did not load, so every read listing the departures there
+ * and back finds it. Contig not loaded on the way there or back is no visit's
+ * where it may follow R instead (mayFollowR). `from` and `to` are the stretches it leaves and returns on.
+ */
+function shortestFarVisit(events: ChainEvent[]) {
+  const ons: Place[] = []
+  let hap = 0
+  events.forEach((e, index) => {
+    if (e.kind === 'on') {
+      ons.push({ e, index, hap })
+      hap += e.hi - e.lo
+    } else {
+      hap += e.bp
+    }
+  })
+  let best: { from: Place; to: Place; bp: number } | undefined
+  for (let i = 0; i + 2 < ons.length; i++) {
+    const from = ons[i]!
+    const left = exit(from.e)
+    const leftHap = from.hap + from.e.hi - from.e.lo
+    // how far the first stretch of the visit lies: no visit runs longer
+    let limit = best?.bp ?? Infinity
+    let last: On | undefined
+    for (let j = i + 1; j < ons.length; j++) {
+      const to = ons[j]!
+      const bp = to.hap - leftHap
+      if (bp >= limit) {
+        break
+      }
+      if (to.e.reversed === from.e.reversed) {
+        const back = entry(to.e)
+        if (!last) {
+          limit = Math.min(limit, apart(to.e, left, left))
+        } else if (
+          apart(last, back, back) > bp &&
+          ons
+            .slice(i + 1, j)
+            .every(
+              ({ e }) =>
+                e.reversed !== from.e.reversed || apart(e, left, back) > bp,
+            ) &&
+          !mayFollowR(events, from.index) &&
+          !mayFollowR(events, ons[j - 1]!.index)
+        ) {
+          best = { from, to, bp }
+          break
+        }
+        last = to.e
+      }
+    }
+  }
+  return best
+}
+
+/**
+ * Whether the contig after the stretch at `index` may hold R up to the next
+ * stretch, where the read did not load it: both run the same way on, and a
+ * walk along R that leaves some of it out explains the contig's length in
+ * fewer bp than one of sequence of its own does
+ */
+function mayFollowR(events: ChainEvent[], index: number) {
+  const from = events[index]
+  const gap = events[index + 1]
+  const to = events[index + 2]
+  if (
+    from?.kind !== 'on' ||
+    to?.kind !== 'on' ||
+    gap?.kind !== 'own' ||
+    gap.loaded !== false ||
+    from.reversed !== to.reversed
+  ) {
+    return false
+  }
+  const onward = from.reversed ? exit(from) - entry(to) : entry(to) - exit(from)
+  return onward > 0 && Math.abs(onward - gap.bp) <= gap.bp
+}
+
+/**
+ * A path's chain without its visits to far copies, as where a short stretch
+ * of a contig aligns to a copy elsewhere on the chromosome. Read as jumps,
+ * the way there and the way back state a deletion and a tandem copy of all
+ * the R between. A visit is the path's own sequence instead, where it leaves
+ * for the copy, and the stretches it walks there are chains of their own, so
+ * that their R is covered, and passed twice where the path walks it in its
+ * place too. Visits are taken out from the shortest, so that one inside
+ * another, or inside a long stretch of R, does not hide it. What a visit
+ * walks of the copy the other way stays in the chain as inverted.
+ */
+function withoutFarVisits(events: ChainEvent[]): FarVisits {
+  const copies: ChainEvent[][] = []
+  const jumps = new Set<number>()
+  let trunk = events
+  for (;;) {
+    const visit = shortestFarVisit(trunk)
+    if (!visit) {
+      break
+    }
+    const { from, to, bp } = visit
+    const inside = trunk.slice(from.index + 1, to.index)
+    const own: ChainEvent[] = []
+    // the copy being walked, and the events since the last stretch either way
+    let copy: ChainEvent[] = []
+    let since: OwnEvent[] = []
+    let last = from.e
+    // the bp walked since the last stretch the other way, where they hold a
+    // stretch of the visit, and whether the read loaded the way there
+    let visiting: { bp: number; loaded: boolean } | undefined
+    const endCopy = () => {
+      if (copy.length > 0) {
+        copies.push(copy)
+      }
+      copy = []
+    }
+    for (const e of [...inside, to.e]) {
+      if (e.kind === 'own') {
+        since.push(e)
+      } else {
+        const visits = e !== to.e && e.reversed === from.e.reversed
+        const gap = since.reduce((sum, o) => sum + o.bp, 0)
+        const loaded = since.every(o => o.loaded !== false)
+        const far = apart(e, exit(last), exit(last)) > bp
+        if (far && last.reversed === e.reversed) {
+          for (const { at } of since) {
+            if (at !== undefined) {
+              jumps.add(at)
+            }
+          }
+        }
+        if (visits) {
+          const follows = copy.length > 0 && !far
+          if (!follows) {
+            endCopy()
+          }
+          copy = follows ? [...copy, ...since, e] : [e]
+          // a gap inside a copy not loaded is off the window, as a cut holds
+          // or lists all a path does over it; one on the way there leaves
+          // open where the path leaves R
+          visiting = {
+            bp: (visiting?.bp ?? 0) + gap + e.hi - e.lo,
+            loaded: visiting?.loaded ?? loaded,
+          }
+        } else {
+          endCopy()
+          if (visiting) {
+            own.push({
+              kind: 'own',
+              bp: visiting.bp + gap,
+              visit: true,
+              ...(visiting.loaded && loaded ? {} : { loaded: false }),
+            })
+          } else {
+            for (const o of since) {
+              own.push(o)
+            }
+          }
+          visiting = undefined
+          if (e !== to.e) {
+            own.push(e)
+          }
+        }
+        since = []
+        last = e
+      }
+    }
+    trunk = [
+      ...trunk.slice(0, from.index + 1),
+      ...own,
+      ...trunk.slice(to.index),
+    ]
+  }
+  const passed = [trunk, ...copies].flatMap(chain =>
+    chain.flatMap((e, i): [number, number][] => {
+      const a = chain[i - 1]
+      const b = chain[i + 1]
+      if (
+        e.kind !== 'own' ||
+        !e.visit ||
+        e.loaded === false ||
+        a?.kind !== 'on' ||
+        b?.kind !== 'on' ||
+        a.reversed !== b.reversed
+      ) {
+        return []
+      }
+      const [lo, hi] = a.reversed ? [b.hi, a.lo] : [a.hi, b.lo]
+      return hi > lo ? [[lo, hi]] : []
+    }),
+  )
+  return { trunk, copies, jumps, passed }
 }
 
 /**
@@ -466,6 +715,14 @@ function readsBackToFront(events: Event[]) {
     : progress < 0
 }
 
+interface Crossing {
+  from: number
+  to: number
+  ownBp: number
+  invertedBp: number
+  loaded: boolean
+}
+
 /**
  * A chain's crossings in the forward view: its stretches along R in order,
  * turned round where it reads R back to front, and between each two, from
@@ -480,13 +737,7 @@ function readsBackToFront(events: Event[]) {
  */
 export function chainCrossings(events: ChainEvent[]) {
   const flip = readsBackToFront(events)
-  const crossings: {
-    from: number
-    to: number
-    ownBp: number
-    invertedBp: number
-    loaded: boolean
-  }[] = []
+  const crossings: Crossing[] = []
   const spans: [number, number][] = []
   let prevEnd = Number.NaN
   let own = 0
@@ -538,35 +789,74 @@ function merged(spans: [number, number][]) {
 }
 
 /**
- * A path's departures in the forward view: its chain's crossings, each a
+ * A path's departures in the forward view: its chain's crossings, and those
+ * of the stretches its visits to far copies walk there, each a
  * departure from where it leaves R to where it rejoins, a jump back a point
  * at the junction with the bp walked again as `repeatedBp`, and the R it
  * covers, in spans that neither overlap nor touch, so that no two of them
  * read as two paths over the same R.
  */
-function readPath(events: Event[], h: HaplotypeDepartures) {
-  const { crossings, covered } = chainCrossings(events)
-  for (const c of crossings) {
-    const repeated = c.to < c.from ? c.from - c.to : 0
-    h.departures.push({
-      refStart: c.from,
-      refEnd: repeated > 0 ? c.from : c.to,
-      altLength: c.ownBp + c.invertedBp + repeated,
-      invertedBp: c.invertedBp,
-      repeatedBp: repeated,
-      ...(repeated > 0 ? { copied: [c.to, c.from] } : {}),
-      ...(c.loaded ? {} : { loaded: false }),
-    })
+function readPath({ trunk, copies }: FarVisits, h: HaplotypeDepartures) {
+  const own = chainCrossings(trunk)
+  let reached = own.covered
+  for (const c of own.crossings) {
+    h.departures.push(departureOf(c))
   }
-  for (const span of covered) {
+  for (const span of reached) {
     h.covered.push(span)
   }
+  // a copy covers the R the path reaches nowhere else, in spans of its own,
+  // as no walk crosses from it to R that another stretch covers. Its changes
+  // count there alone: elsewhere the visit's own length holds them already
+  for (const { crossings, covered } of copies.map(chainCrossings)) {
+    for (const c of crossings) {
+      const [lo, hi] = [Math.min(c.from, c.to), Math.max(c.from, c.to)]
+      if (!reached.some(([a, b]) => a <= hi && b >= lo)) {
+        h.departures.push(departureOf(c))
+      }
+    }
+    for (const span of covered.flatMap(c => outside(c, reached))) {
+      h.covered.push(span)
+    }
+    reached = merged([...reached, ...covered])
+  }
+}
+
+function departureOf(c: Crossing): Departure {
+  const repeated = c.to < c.from ? c.from - c.to : 0
+  return {
+    refStart: c.from,
+    refEnd: repeated > 0 ? c.from : c.to,
+    altLength: c.ownBp + c.invertedBp + repeated,
+    invertedBp: c.invertedBp,
+    repeatedBp: repeated,
+    ...(repeated > 0 ? { copied: [c.to, c.from] } : {}),
+    ...(c.loaded ? {} : { loaded: false }),
+  }
+}
+
+// The parts of a span outside `spans`, which are in order and apart
+function outside([lo, hi]: [number, number], spans: [number, number][]) {
+  const out: [number, number][] = []
+  let from = lo
+  for (const [a, b] of spans) {
+    if (b > from && a < hi) {
+      if (a > from) {
+        out.push([from, a])
+      }
+      from = b
+    }
+  }
+  if (from < hi) {
+    out.push([from, hi])
+  }
+  return out
 }
 
 // One chain's departures and the R it covers, as walkDepartures reads them
 export function chainDepartures(events: ChainEvent[]) {
   const h: HaplotypeDepartures = { haplotype: '', covered: [], departures: [] }
-  readPath(events, h)
+  readPath(withoutFarVisits(events), h)
   return h
 }
 
