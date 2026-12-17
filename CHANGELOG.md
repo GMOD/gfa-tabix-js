@@ -1,3 +1,18 @@
+## [14.2.1](https://github.com/GMOD/gfa-tabix-js/compare/v14.2.0...v14.2.1) (2026-12-17)
+
+### Bug Fixes
+
+- A visit to a far copy reads as an insertion ([96c6fa4](https://github.com/GMOD/gfa-tabix-js/commit/96c6fa4a664a6883be46b935def053e8c4065a59))
+
+  - A walk whose short stretch aligns to a copy elsewhere on the chromosome, and
+    which then carries on from where it left, is an insertion there in
+    `walkDepartures`, `getFormsForRange` and `getWholeFormsForRange`. It was a
+    deletion and a tandem copy of all the reference between
+  - `calledOver` gives a call over the reference such a walk jumps across, where
+    it gave none. `passedTwice` lists the copy where the walk passes it in its
+    place too
+  - `covered` lists a copy the walk passes nowhere else as a span of its own
+
 ## [14.2.0](https://github.com/GMOD/gfa-tabix-js/compare/v14.1.2...v14.2.0) (2026-12-14)
 
 ### Bug Fixes
