@@ -1,0 +1,80 @@
+{
+ "header": "#events\twalks:Z:70df6a9e59a51347",
+ "sequences": [
+  {
+   "refName": "REF#0#chrA",
+   "length": 12000,
+   "units": [
+    "coarse",
+    "fine"
+   ],
+   "cover": [
+    {
+     "start": 0,
+     "end": 12000,
+     "haps": [
+      0,
+      1
+     ]
+    }
+   ],
+   "coarse": [],
+   "fine": [
+    {
+     "start": 5999,
+     "end": 6001,
+     "leavePos": 6000,
+     "leaveStrand": "+",
+     "rejoinPos": 6000,
+     "rejoinStrand": "+",
+     "ownBp": 12000,
+     "missingBp": 0,
+     "haps": [
+      1
+     ],
+     "times": [
+      1
+     ]
+    }
+   ],
+   "all": [
+    {
+     "start": 5999,
+     "end": 6001,
+     "leavePos": 6000,
+     "leaveStrand": "+",
+     "rejoinPos": 6000,
+     "rejoinStrand": "+",
+     "ownBp": 12000,
+     "missingBp": 0,
+     "haps": [
+      1
+     ],
+     "times": [
+      1
+     ]
+    }
+   ]
+  },
+  {
+   "refName": "REF#0#chrB",
+   "length": 12000,
+   "units": [
+    "coarse"
+   ],
+   "cover": [
+    {
+     "start": 0,
+     "end": 12000,
+     "haps": [
+      0,
+      1
+     ]
+    }
+   ],
+   "coarse": [],
+   "fine": [],
+   "all": []
+  }
+ ]
+}

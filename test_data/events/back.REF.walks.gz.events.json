@@ -1,0 +1,71 @@
+{
+ "header": "#events\twalks:Z:ae4149b8d9e1eda8",
+ "sequences": [
+  {
+   "refName": "REF#0#chr",
+   "length": 30000,
+   "units": [
+    "coarse",
+    "fine"
+   ],
+   "cover": [
+    {
+     "start": 0,
+     "end": 12000,
+     "haps": [
+      0
+     ]
+    },
+    {
+     "start": 12000,
+     "end": 24000,
+     "haps": []
+    },
+    {
+     "start": 24000,
+     "end": 30000,
+     "haps": [
+      0
+     ]
+    }
+   ],
+   "coarse": [],
+   "fine": [
+    {
+     "start": 0,
+     "end": 30000,
+     "leavePos": 0,
+     "leaveStrand": "-",
+     "rejoinPos": 30000,
+     "rejoinStrand": "-",
+     "ownBp": 0,
+     "missingBp": 0,
+     "haps": [
+      0
+     ],
+     "times": [
+      1
+     ]
+    }
+   ],
+   "all": [
+    {
+     "start": 0,
+     "end": 30000,
+     "leavePos": 0,
+     "leaveStrand": "-",
+     "rejoinPos": 30000,
+     "rejoinStrand": "-",
+     "ownBp": 0,
+     "missingBp": 0,
+     "haps": [
+      0
+     ],
+     "times": [
+      1
+     ]
+    }
+   ]
+  }
+ ]
+}

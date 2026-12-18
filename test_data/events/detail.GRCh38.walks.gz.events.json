@@ -1,0 +1,304 @@
+{
+ "header": "#events\twalks:Z:521e502352400a5c",
+ "sequences": [
+  {
+   "refName": "GRCh38#0#chr",
+   "length": 30500,
+   "units": [
+    "coarse",
+    "fine"
+   ],
+   "cover": [
+    {
+     "start": 0,
+     "end": 24500,
+     "haps": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ]
+    },
+    {
+     "start": 24500,
+     "end": 30500,
+     "haps": [
+      0,
+      1,
+      2,
+      3,
+      5,
+      6,
+      7
+     ]
+    }
+   ],
+   "coarse": [
+    {
+     "start": 11999,
+     "end": 12001,
+     "leavePos": 12000,
+     "leaveStrand": "+",
+     "rejoinPos": 12000,
+     "rejoinStrand": "+",
+     "ownBp": 120000,
+     "missingBp": 0,
+     "haps": [
+      7
+     ],
+     "times": [
+      1
+     ]
+    }
+   ],
+   "fine": [
+    {
+     "start": 0,
+     "end": 24501,
+     "leavePos": 0,
+     "leaveStrand": "-",
+     "rejoinPos": 24500,
+     "rejoinStrand": "-",
+     "ownBp": 0,
+     "missingBp": 0,
+     "haps": [
+      3
+     ],
+     "times": [
+      1
+     ]
+    },
+    {
+     "start": 5999,
+     "end": 12001,
+     "leavePos": 6000,
+     "leaveStrand": "+",
+     "rejoinPos": 12000,
+     "rejoinStrand": "+",
+     "ownBp": 50000,
+     "missingBp": 50000,
+     "haps": [
+      2
+     ],
+     "times": [
+      1
+     ]
+    },
+    {
+     "start": 11999,
+     "end": 12501,
+     "leavePos": 12000,
+     "leaveStrand": "+",
+     "rejoinPos": 12500,
+     "rejoinStrand": "-",
+     "ownBp": 0,
+     "missingBp": 0,
+     "haps": [
+      0
+     ],
+     "times": [
+      1
+     ]
+    },
+    {
+     "start": 11999,
+     "end": 12501,
+     "leavePos": 12000,
+     "leaveStrand": "-",
+     "rejoinPos": 12500,
+     "rejoinStrand": "+",
+     "ownBp": 0,
+     "missingBp": 0,
+     "haps": [
+      0
+     ],
+     "times": [
+      1
+     ]
+    },
+    {
+     "start": 11999,
+     "end": 18501,
+     "leavePos": 12000,
+     "leaveStrand": "+",
+     "rejoinPos": 18500,
+     "rejoinStrand": "+",
+     "ownBp": 0,
+     "missingBp": 0,
+     "haps": [
+      5
+     ],
+     "times": [
+      1
+     ]
+    },
+    {
+     "start": 12499,
+     "end": 18501,
+     "leavePos": 12500,
+     "leaveStrand": "+",
+     "rejoinPos": 18500,
+     "rejoinStrand": "+",
+     "ownBp": 0,
+     "missingBp": 0,
+     "haps": [
+      6
+     ],
+     "times": [
+      1
+     ]
+    },
+    {
+     "start": 18499,
+     "end": 18501,
+     "leavePos": 18500,
+     "leaveStrand": "+",
+     "rejoinPos": 18500,
+     "rejoinStrand": "+",
+     "ownBp": 3000,
+     "missingBp": 0,
+     "haps": [
+      1
+     ],
+     "times": [
+      2
+     ]
+    }
+   ],
+   "all": [
+    {
+     "start": 0,
+     "end": 24501,
+     "leavePos": 0,
+     "leaveStrand": "-",
+     "rejoinPos": 24500,
+     "rejoinStrand": "-",
+     "ownBp": 0,
+     "missingBp": 0,
+     "haps": [
+      3
+     ],
+     "times": [
+      1
+     ]
+    },
+    {
+     "start": 5999,
+     "end": 12001,
+     "leavePos": 6000,
+     "leaveStrand": "+",
+     "rejoinPos": 12000,
+     "rejoinStrand": "+",
+     "ownBp": 50000,
+     "missingBp": 50000,
+     "haps": [
+      2
+     ],
+     "times": [
+      1
+     ]
+    },
+    {
+     "start": 11999,
+     "end": 12001,
+     "leavePos": 12000,
+     "leaveStrand": "+",
+     "rejoinPos": 12000,
+     "rejoinStrand": "+",
+     "ownBp": 120000,
+     "missingBp": 0,
+     "haps": [
+      7
+     ],
+     "times": [
+      1
+     ]
+    },
+    {
+     "start": 11999,
+     "end": 12501,
+     "leavePos": 12000,
+     "leaveStrand": "+",
+     "rejoinPos": 12500,
+     "rejoinStrand": "-",
+     "ownBp": 0,
+     "missingBp": 0,
+     "haps": [
+      0
+     ],
+     "times": [
+      1
+     ]
+    },
+    {
+     "start": 11999,
+     "end": 12501,
+     "leavePos": 12000,
+     "leaveStrand": "-",
+     "rejoinPos": 12500,
+     "rejoinStrand": "+",
+     "ownBp": 0,
+     "missingBp": 0,
+     "haps": [
+      0
+     ],
+     "times": [
+      1
+     ]
+    },
+    {
+     "start": 11999,
+     "end": 18501,
+     "leavePos": 12000,
+     "leaveStrand": "+",
+     "rejoinPos": 18500,
+     "rejoinStrand": "+",
+     "ownBp": 0,
+     "missingBp": 0,
+     "haps": [
+      5
+     ],
+     "times": [
+      1
+     ]
+    },
+    {
+     "start": 12499,
+     "end": 18501,
+     "leavePos": 12500,
+     "leaveStrand": "+",
+     "rejoinPos": 18500,
+     "rejoinStrand": "+",
+     "ownBp": 0,
+     "missingBp": 0,
+     "haps": [
+      6
+     ],
+     "times": [
+      1
+     ]
+    },
+    {
+     "start": 18499,
+     "end": 18501,
+     "leavePos": 18500,
+     "leaveStrand": "+",
+     "rejoinPos": 18500,
+     "rejoinStrand": "+",
+     "ownBp": 3000,
+     "missingBp": 0,
+     "haps": [
+      1
+     ],
+     "times": [
+      2
+     ]
+    }
+   ]
+  }
+ ]
+}

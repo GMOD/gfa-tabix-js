@@ -55,6 +55,7 @@ import {
   squeezer,
 } from './walkDeparture.ts'
 import { FORMS_STEP_BUDGET, walkDepartures } from './walkDepartures.ts'
+import { checkPairing, mergeEvents, parseEventsUnit } from './walkEvents.ts'
 import {
   WalkGraph,
   byteBudgetError,
@@ -106,6 +107,7 @@ import type {
 import type { CountUnit, CountWalk } from './walkCounts.ts'
 import type { DepartureRecord, WalkDeparture } from './walkDeparture.ts'
 import type { HaplotypeDepartures } from './walkDepartures.ts'
+import type { EventsLevel, WalkEvents } from './walkEvents.ts'
 import type {
   BudgetNames,
   WalkFragment,
@@ -768,7 +770,36 @@ export type WalkFileOptions = WalkCacheOptions &
     | (Exclude<WalksSource, { walksFilehandle: WalkFilehandle }> &
         (IdxSource | NoIdx))
     | (Extract<WalksSource, { walksFilehandle: WalkFilehandle }> & IdxSource)
-  )
+  ) &
+  EventsOptions
+
+type EventsSource = OneOf<{
+  eventsUrl: string
+  eventsPath: string
+  eventsFilehandle: WalkFilehandle
+}>
+
+type EventsIdxSource = OneOf<{
+  eventsIdxUrl: string
+  eventsIdxPath: string
+  eventsIdxFilehandle: WalkFilehandle
+}>
+
+type NoEventsIdx = Partial<Record<keyof EventsIdxSource, never>>
+
+/**
+ * Where the events file beside the walk file is, if one is to be read: one
+ * of `eventsUrl`, `eventsPath` or `eventsFilehandle`, and one of
+ * `eventsIdxUrl`, `eventsIdxPath` or `eventsIdxFilehandle`, which may be
+ * left out beside a URL or a path as the walk file's may. None is looked
+ * for where none is given
+ */
+export type EventsOptions =
+  | (Partial<Record<keyof EventsSource, never>> & NoEventsIdx)
+  | (Exclude<EventsSource, { eventsFilehandle: WalkFilehandle }> &
+      (EventsIdxSource | NoEventsIdx))
+  | (Extract<EventsSource, { eventsFilehandle: WalkFilehandle }> &
+      EventsIdxSource)
 
 const directoryOf = (url: string) => url.replace(/(?=$|[?#])/, '.idx')
 
@@ -801,6 +832,45 @@ function openWalkFile(opts: WalkFileOptions) {
           ? new LocalFile(`${opts.walksPath}.idx`)
           : new RemoteFile(directoryOf(opts.walksUrl)))
   return new WalkContainer(walks, idx, opts)
+}
+
+function openEventsFile(opts: WalkFileOptions) {
+  const given = sourcesGiven(
+    opts.eventsUrl,
+    opts.eventsPath,
+    opts.eventsFilehandle,
+  )
+  const idxGiven = sourcesGiven(
+    opts.eventsIdxUrl,
+    opts.eventsIdxPath,
+    opts.eventsIdxFilehandle,
+  )
+  if (given === 0 && idxGiven === 0) {
+    return undefined
+  } else if (
+    given !== 1 ||
+    idxGiven > 1 ||
+    (idxGiven === 0 && opts.eventsFilehandle !== undefined)
+  ) {
+    throw new TypeError(
+      'A WalkFile takes at most one of eventsUrl, eventsPath or eventsFilehandle, and with one at most one of eventsIdxUrl, eventsIdxPath or eventsIdxFilehandle, which an eventsFilehandle needs',
+    )
+  }
+  const events =
+    opts.eventsFilehandle ??
+    (opts.eventsPath !== undefined
+      ? new LocalFile(opts.eventsPath)
+      : new RemoteFile(opts.eventsUrl!))
+  const idx =
+    opts.eventsIdxFilehandle ??
+    (opts.eventsIdxPath !== undefined
+      ? new LocalFile(opts.eventsIdxPath)
+      : opts.eventsIdxUrl !== undefined
+        ? new RemoteFile(opts.eventsIdxUrl)
+        : opts.eventsPath !== undefined
+          ? new LocalFile(`${opts.eventsPath}.idx`)
+          : new RemoteFile(directoryOf(opts.eventsUrl!)))
+  return new WalkContainer(events, idx, opts, '#events')
 }
 
 type Kept = Omit<Overflow, 'decoded'>
@@ -968,14 +1038,19 @@ function hollowWalks(
  */
 export class WalkFile {
   private readonly container: WalkContainer
+  private readonly events: WalkContainer | undefined
+  private readonly eventsReads = new Map<string, () => Promise<WalkEvents>>()
 
   constructor(opts: WalkFileOptions) {
     this.container = openWalkFile(opts)
+    this.events = openEventsFile(opts)
   }
 
   // Drops every unit the file holds, which the next cut of each reads again
   clearCache() {
     this.container.clearCache()
+    this.events?.clearCache()
+    this.eventsReads.clear()
   }
 
   private readonly readHeader = once(async () => {
@@ -1064,6 +1139,86 @@ export class WalkFile {
       )
     }
     return { refName: name, sample }
+  }
+
+  /**
+   * The events file's rows for a reference sequence, or undefined where the
+   * WalkFile was given no events file. `coarse` reads the sequence's coarse
+   * unit alone: its cover rows and its events of 100 kb or more, which draw
+   * a whole chromosome. `all` reads its fine unit too, every event of
+   * 1,000 bp or more or on the other strand, merged in row order. A
+   * haplotype is the number of its line in `getHeader().haplotypes`. The
+   * walk file's directory and header and the events file's directory,
+   * header and table are read once; each sequence and level once.
+   *
+   * Throws EventsPairingError where the events file's `walks:Z:` is not
+   * the hash of the walk file's directory
+   */
+  async getEvents(
+    refName: string,
+    opts: {
+      level?: EventsLevel
+      referenceSample?: string
+      signal?: AbortSignal
+    } = {},
+  ): Promise<WalkEvents | undefined> {
+    const { events } = this
+    if (!events) {
+      return undefined
+    }
+    const { level = 'coarse', signal } = opts
+    const [{ refName: name }] = await Promise.all([
+      this.resolve(refName, opts),
+      raceAbort(this.eventsPaired(), signal),
+    ])
+    const key = `${level}\t${name}`
+    const read =
+      this.eventsReads.get(key) ??
+      once(() => this.readEvents(events, name, level))
+    this.eventsReads.set(key, read)
+    return raceAbort(read(), signal)
+  }
+
+  private readonly eventsPaired = once(async () => {
+    const events = this.events!
+    const [[line = ''], walkDirectory] = await Promise.all([
+      events.header(),
+      this.container.directoryBytes(),
+    ])
+    checkPairing(line, walkDirectory)
+  })
+
+  private async readEvents(
+    events: WalkContainer,
+    refName: string,
+    level: EventsLevel,
+  ): Promise<WalkEvents> {
+    const [header, units, [length = 0]] = await Promise.all([
+      this.readHeader(),
+      events.units(refName),
+      events.lengths([refName]),
+      this.eventsPaired(),
+    ])
+    const coarse = units.find(unit => unit.kind === 'coarse')
+    const fine = units.find(unit => unit.kind === 'fine')
+    if (!coarse) {
+      throw new WalkFormatError(
+        `The events file has no coarse unit for ${refName}`,
+      )
+    }
+    const wanted = level === 'all' && fine ? [coarse, fine] : [coarse]
+    const [coarseRows = [], fineRows = []] = await events.read(wanted)
+    const shared = { refName, length, haplotypes: header.haplotypes.length }
+    const coarseParsed = parseEventsUnit(coarseRows, {
+      ...shared,
+      kind: 'coarse',
+    })
+    const fineParsed = parseEventsUnit(fineRows, { ...shared, kind: 'fine' })
+    return {
+      length,
+      cover: coarseParsed.cover,
+      events: mergeEvents(coarseParsed.events, fineParsed.events),
+    }
   }
 
   /**

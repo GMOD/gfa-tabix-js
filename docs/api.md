@@ -35,14 +35,16 @@ const walks = new WalkFile({
 })
 ```
 
-| Option            | Effect                                                                           |
-| ----------------- | -------------------------------------------------------------------------------- |
-| `walksUrl`        | The walk file by URL, read by HTTP range requests                                |
-| `walksPath`       | The walk file by local path                                                      |
-| `walksFilehandle` | The walk file already open, as a generic-filehandle2 handle                      |
-| `idxUrl`          | The directory by URL; by default `walksUrl` plus `.idx`, before any query string |
-| `idxPath`         | The directory by local path; by default `walksPath` plus `.idx`                  |
-| `idxFilehandle`   | The directory already open, which a `walksFilehandle` needs                      |
+| Option                                                 | Effect                                                                                   |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| `walksUrl`                                             | The walk file by URL, read by HTTP range requests                                        |
+| `walksPath`                                            | The walk file by local path                                                              |
+| `walksFilehandle`                                      | The walk file already open, as a generic-filehandle2 handle                              |
+| `idxUrl`                                               | The directory by URL; by default `walksUrl` plus `.idx`, before any query string         |
+| `idxPath`                                              | The directory by local path; by default `walksPath` plus `.idx`                          |
+| `idxFilehandle`                                        | The directory already open, which a `walksFilehandle` needs                              |
+| `eventsUrl`, `eventsPath`, `eventsFilehandle`          | The events file beside the walk file ([Events](#events)); none by default                |
+| `eventsIdxUrl`, `eventsIdxPath`, `eventsIdxFilehandle` | Its directory; by default the events file plus `.idx`, which an `eventsFilehandle` needs |
 
 | Cache option         | Effect                                                                     | Default |
 | -------------------- | -------------------------------------------------------------------------- | ------- |
@@ -297,6 +299,7 @@ The GFA tabix file holds the graph's segments and links with no walks.
 | `AmbiguousSequenceError` | The contig is on more than one haplotype of the reference sample                                            |
 | `RegionTooLargeError`    | A cut is over a budget or limit ([Large genomic regions](reads.md))                                         |
 | `DepartureReadError`     | The departure read is over `departureByteBudget`                                                            |
+| `EventsPairingError`     | The events file's `walks:Z:` is not the hash of the walk file's directory                                   |
 | `RunsRefusedError`       | `getRunsForRange` on a file whose header does not state `revisited:i:0`                                     |
 
 ## File information
@@ -316,6 +319,40 @@ sequence's length is in the walk file's directory when gfa-to-tabix wrote
 table, and calling `getSequenceLength` for each sequence costs one range request
 per table. `getSequenceLengths()` reads the tables together, so on the HPRC
 GRCh38 file all 195 lengths take 25 requests in place of 196.
+
+## Events
+
+An events file, which `gfa-to-tabix events` writes beside a walk file, draws a
+whole chromosome without reading its tiles: which haplotypes step the reference
+over each run of tiles, and each place a haplotype leaves the sequence and
+rejoins it by 1,000 bp or more, or on the other strand. gfa-to-tabix's
+`docs/events-format.md` defines the rows and what they may and may not be read
+to mean.
+
+```ts
+const walks = new WalkFile({
+  walksUrl: url,
+  eventsUrl: `${url}.events.gz`,
+})
+const { length, cover, events } = await walks.getEvents('chr1')
+```
+
+| Option  | Effect                                                                                                   | Default  |
+| ------- | -------------------------------------------------------------------------------------------------------- | -------- |
+| `level` | `coarse` reads the cover rows and the events of 100 kb or more; `all` adds the rest, merged in row order | `coarse` |
+
+- `cover` is `{ start, end, haps }` per run of tiles with the same haplotypes
+- `events` is
+  `{ start, end, leavePos, leaveStrand, rejoinPos, rejoinStrand, ownBp, missingBp, haps, times }`,
+  where haplotype `haps[k]` takes the event `times[k]` times
+- A haplotype is a number: its place in `getHeader().haplotypes`
+- `getEvents` gives undefined for a `WalkFile` opened with no events file, and
+  looks for none
+- It throws `EventsPairingError` where the events file was built from another
+  walk file: its `walks:Z:` is not the hash of the walk file's `.idx`
+- Each sequence and level is read once. On the HPRC GRCh38 walk file, chr1 at
+  `coarse` takes 6 requests and 69 kB, 44 kB of them its coarse unit; at `all`
+  362 kB
 
 ## Calls over a span
 

@@ -18,12 +18,20 @@ export type {
   RunsForRange,
   RunsForRangeOptions,
   WalkCountOptions,
+  EventsOptions,
   WalkCutOptions,
   WalkFileHeader,
   WholeFormsForRange,
   WholeFormsOptions,
   WalkFileOptions,
 } from './walkFile.ts'
+export { EventsPairingError, fnv1a64 } from './walkEvents.ts'
+export type {
+  EventCover,
+  EventsLevel,
+  WalkEvent,
+  WalkEvents,
+} from './walkEvents.ts'
 export { GfaTabixFile } from './gfaTabixFile.ts'
 export type {
   GfaTabixFileOptions,

@@ -245,16 +245,25 @@ function formatError(format: number) {
   )
 }
 
-function parseDirectory(text: string): Directory {
+/**
+ * What a container's directory starts with: `#walks` for a walk file, whose
+ * format the reader checks, or `#events` for an events file beside one,
+ * which shares the walk file's container and states no format
+ */
+export type ContainerKind = '#walks' | '#events'
+
+function parseDirectory(text: string, kind: ContainerKind): Directory {
   const [first = '', ...rest] = text.split('\n').filter(line => line !== '')
   const fields = first.split('\t')
-  if (fields[0] !== '#walks') {
+  if (fields[0] !== kind) {
     throw new WalkFormatError(
-      `This is not a walk file's directory: its first line starts ${JSON.stringify(first.slice(0, 40))}, not #walks`,
+      kind === '#walks'
+        ? `This is not a walk file's directory: its first line starts ${JSON.stringify(first.slice(0, 40))}, not #walks`
+        : `This is not an events file's directory: its first line starts ${JSON.stringify(first.slice(0, 40))}, not #events`,
     )
   }
   const format = integerTag(fields, 'format') ?? 1
-  if (format !== WALK_FORMAT) {
+  if (kind === '#walks' && format !== WALK_FORMAT) {
     throw formatError(format)
   }
   let header: Directory['header'] | undefined
@@ -405,6 +414,8 @@ export class WalkContainer {
     () => Promise<{ length: number; units: WalkUnit[] }>
   >()
   private readonly unitBytes: SharedReadCache<WalkUnit, Uint8Array>
+  private readonly kind: ContainerKind
+  private readonly noun: string
 
   constructor(
     data: WalkFilehandle,
@@ -414,9 +425,12 @@ export class WalkContainer {
       cacheIdleTimeoutMs = DEFAULT_CACHE_IDLE_TIMEOUT_MS,
       cacheBudget,
     }: WalkCacheOptions = {},
+    kind: ContainerKind = '#walks',
   ) {
     this.data = data
     this.directory = directory
+    this.kind = kind
+    this.noun = kind === '#walks' ? 'walk file' : 'events file'
     this.unitBytes = new SharedReadCache<WalkUnit, Uint8Array>({
       cacheKey: unit => `${unit.offset}:${unit.length}`,
       sizeOf: bytes => bytes.byteLength,
@@ -430,8 +444,11 @@ export class WalkContainer {
     this.unitBytes.clear()
   }
 
+  // The directory's bytes as stored, which an events file's walks:Z: hashes
+  readonly directoryBytes = once(() => this.directory.readFile())
+
   private readonly readDirectory = once(async () =>
-    parseDirectory(await this.directory.readFile('utf8')),
+    parseDirectory(decoder.decode(await this.directoryBytes()), this.kind),
   )
 
   // The header unit's lines, once the directory and the data agree
@@ -445,11 +462,11 @@ export class WalkContainer {
     const { size } = await this.data.stat()
     if (header[0] !== directory.walks.join('\t')) {
       throw new WalkFormatError(
-        `The walk file's directory does not match its data: the directory states ${directory.walks.join(' ')}, the data ${header[0] ?? 'no #walks line'}`,
+        `The ${this.noun}'s directory does not match its data: the directory states ${directory.walks.join(' ')}, the data ${header[0] ?? `no ${this.kind} line`}`,
       )
     } else if (size > 0 && directory.bytes !== size) {
       throw new WalkFormatError(
-        `The walk file's directory does not match its data: the directory states ${directory.bytes ?? 'no'} bytes, the data holds ${size}`,
+        `The ${this.noun}'s directory does not match its data: the directory states ${directory.bytes ?? 'no'} bytes, the data holds ${size}`,
       )
     }
     return header

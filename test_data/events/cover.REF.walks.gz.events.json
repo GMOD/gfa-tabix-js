@@ -1,0 +1,32 @@
+{
+ "header": "#events\twalks:Z:9d3dbe22da379903",
+ "sequences": [
+  {
+   "refName": "REF#0#chr",
+   "length": 52000,
+   "units": [
+    "coarse"
+   ],
+   "cover": [
+    {
+     "start": 5000,
+     "end": 17000,
+     "haps": [
+      0,
+      1
+     ]
+    },
+    {
+     "start": 40000,
+     "end": 52000,
+     "haps": [
+      0
+     ]
+    }
+   ],
+   "coarse": [],
+   "fine": [],
+   "all": []
+  }
+ ]
+}

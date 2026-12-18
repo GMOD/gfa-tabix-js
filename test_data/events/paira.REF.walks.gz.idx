@@ -1,0 +1,4 @@
+#walks	format:i:8	tile:i:1000000	revisited:i:0	stay:i:311	abridge:i:1000000	abridgebytes:i:3000000	graph:Z:8ab1117763299c01	leftout:i:0	bytes:i:439
+#header	0	166
+REF#0#chr	332	79
+#length	REF#0#chr	30000

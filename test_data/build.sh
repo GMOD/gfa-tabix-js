@@ -7,7 +7,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 B=${1:?the gfa-to-tabix binary}
-BROKEN=${2:?the gfa-to-tabix checkout}/docs/departures/scripts/broken
+CHECKOUT=${2:?the gfa-to-tabix checkout}
+BROKEN=$CHECKOUT/docs/departures/scripts/broken
 CORRUPT=$BROKEN/corrupt.py
 build() {
   local name=$1 gfa=$2; shift 2
@@ -102,6 +103,31 @@ addition() {
 addition tags --tag zz:i:1
 addition unit-kind $'#unit\tR#0#c\t0\t36\ttable\t.\n' $'#unit\tR#0#c\t0\t36\tfuture\tx\nR#0#c\t0\t36\tfuture\tanything\n#unit\tR#0#c\t0\t36\ttable\t.\n'
 addition header-line $'#reference\tR\n' $'#reference\tR\n#future\tx\n'
+# events/: walk files of gfa-to-tabix's tests/data/events*.gfa, built with
+# gfa-to-tabix 6.3.0, each with the events file `gfa-to-tabix events` writes
+# beside it and the rows the checkout's scripts/check-events.py computes
+# from the walk file alone, as JSON, which check-events.py also checks the
+# events file against
+events() {
+  local name=$1 gfa=$2; shift 2
+  build "events/$name" "events/$gfa" "$@"
+  local walks
+  for walks in events/"$name".*.walks.gz; do
+    "$B" events "$walks" > /dev/null
+    python3 -I "$CHECKOUT/scripts/check-events.py" "$walks" "$walks.events.gz" --procs 1 > /dev/null
+    python3 -I events/expected.py "$CHECKOUT/scripts/check-events.py" "$walks" > "$walks.events.json"
+  done
+}
+events events events.gfa --refs GRCh38 --tile 10000
+events detail events.gfa --refs GRCh38 --tile 10000 --abridge-bytes 1
+events size events-size.gfa --refs REF --tile 10000
+events sizewhole events-size.gfa --refs REF --tile 1000000
+events tworef events-tworef.gfa --refs REF --tile 10000
+events misc events-misc.gfa --refs REF --tile 10000
+events cover events-cover.gfa --refs REF --tile 10000
+events back events-back.gfa --refs REF --tile 10000
+events paira events-pair-a.gfa --refs REF --tile 1000000
+events pairb events-pair-b.gfa --refs REF --tile 1000000
 # planted/: files that checkout's broken.sh breaks by hand, as they are: three
 # with a step on a node the reference passes once filed away from its pass,
 # entry-dropped, whose table leaves out a unit's entry, and length-disagrees,
