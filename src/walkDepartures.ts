@@ -482,6 +482,32 @@ interface Place {
 const apart = (e: { lo: number; hi: number }, p: number, q: number) =>
   Math.max(e.lo - Math.max(p, q), Math.min(p, q) - e.hi)
 
+// A visit to a far copy: the stretches it leaves R on and returns on, and the
+// bp of the path's contig between them
+interface FarVisit {
+  from: Place
+  to: Place
+  bp: number
+}
+
+// What tells two visits of the same bp apart, the same whichever way the
+// contig is stored: the lower and the higher of where on R the path leaves and
+// returns, and the events between
+const visitOrder = ({ from, to }: FarVisit) => {
+  const p = exit(from.e)
+  const q = entry(to.e)
+  return [Math.min(p, q), Math.max(p, q), to.index - from.index]
+}
+
+// Whether visit `a` is taken out before `b`: the shorter, and of two as long
+// the one that sorts first by visitOrder
+function visitsFirst(a: FarVisit, b: FarVisit) {
+  const x = visitOrder(a)
+  const y = visitOrder(b)
+  const k = x.findIndex((value, n) => value !== y[n])
+  return a.bp !== b.bp ? a.bp < b.bp : k >= 0 && x[k]! < y[k]!
+}
+
 /**
  * The visit to a far copy that runs the fewest bp of the path's contig: a
  * path leaves R at p and takes it up again at q, the same way round, and
@@ -489,9 +515,13 @@ const apart = (e: { lo: number; hi: number }, p: number, q: number) =>
  * than the contig is long between them. A tandem copy starts at its
  * junction, so it is no visit; nor is a deletion, which does not come back.
  * The distances are between departures' ends, and the contig's length holds
- * what the read did not load, so every read listing the departures there
- * and back finds it. Contig not loaded on the way there or back is no visit's
- * where it may follow R instead (mayFollowR). `from` and `to` are the stretches it leaves and returns on.
+ * what the read did not load, so every read listing the departures there and
+ * back finds it. Contig not loaded on the way there or back is no visit's
+ * where it may follow R instead (mayFollowR). `from` and `to` are the
+ * stretches it leaves and returns on. Every test reads the same on the chain
+ * turned round, where `from` and `to` change places, and so does the choice
+ * between two visits as long (visitsFirst), so a contig reads the same stored
+ * either way.
  */
 function shortestFarVisit(events: ChainEvent[]) {
   const ons: Place[] = []
@@ -504,24 +534,24 @@ function shortestFarVisit(events: ChainEvent[]) {
       hap += e.bp
     }
   })
-  let best: { from: Place; to: Place; bp: number } | undefined
+  let best: FarVisit | undefined
   for (let i = 0; i + 2 < ons.length; i++) {
     const from = ons[i]!
     const left = exit(from.e)
     const leftHap = from.hap + from.e.hi - from.e.lo
     // how far the first stretch of the visit lies: no visit runs longer
-    let limit = best?.bp ?? Infinity
+    let limit = Infinity
     let last: On | undefined
     for (let j = i + 1; j < ons.length; j++) {
       const to = ons[j]!
       const bp = to.hap - leftHap
-      if (bp >= limit) {
+      if (bp >= limit || (best && bp > best.bp)) {
         break
       }
       if (to.e.reversed === from.e.reversed) {
         const back = entry(to.e)
         if (!last) {
-          limit = Math.min(limit, apart(to.e, left, left))
+          limit = apart(to.e, left, left)
         } else if (
           apart(last, back, back) > bp &&
           ons
@@ -533,8 +563,10 @@ function shortestFarVisit(events: ChainEvent[]) {
           !mayFollowR(events, from.index) &&
           !mayFollowR(events, ons[j - 1]!.index)
         ) {
-          best = { from, to, bp }
-          break
+          const visit = { from, to, bp }
+          if (!best || visitsFirst(visit, best)) {
+            best = visit
+          }
         }
         last = to.e
       }
@@ -609,7 +641,10 @@ function withoutFarVisits(events: ChainEvent[]): FarVisits {
         const visits = e !== to.e && e.reversed === from.e.reversed
         const gap = since.reduce((sum, o) => sum + o.bp, 0)
         const loaded = since.every(o => o.loaded !== false)
-        const far = apart(e, exit(last), exit(last)) > bp
+        // further on R from where the path left the stretch before than
+        // the visit is long, measured between the two ends so that it is
+        // the same read from either
+        const far = Math.abs(entry(e) - exit(last)) > bp
         if (far && last.reversed === e.reversed) {
           for (const { at } of since) {
             if (at !== undefined) {
@@ -691,7 +726,8 @@ function withoutFarVisits(events: ChainEvent[]): FarVisits {
  * record's far end included: where its first and last stretches with length
  * end is where the read's edge falls, which differs from read to read. The
  * bp walked each way decide only for a chain that is last on R where it was
- * first.
+ * first, and the order of its events where those are equal too
+ * (twinSortsFirst).
  */
 function readsBackToFront(events: Event[]) {
   const all = events.filter(e => e.kind === 'on')
@@ -710,9 +746,25 @@ function readsBackToFront(events: Event[]) {
       ? (last.reversed ? last.lo : last.hi) -
         (first.reversed ? first.hi : first.lo)
       : 0
-  return along === 0 || against === 0 || progress === 0
+  return along === 0 || against === 0 || (progress === 0 && along !== against)
     ? against > along
-    : progress < 0
+    : progress === 0
+      ? twinSortsFirst(events)
+      : progress < 0
+}
+
+// Whether a chain turned round sorts before the chain as it stands, by its
+// events in order: what decides for one that walks as many bp of R each way
+// and ends where it began, so that it and its twin still read as one
+function twinSortsFirst(events: Event[]) {
+  const key = (e: Event, turned: boolean) =>
+    e.kind === 'on'
+      ? [e.lo, e.hi, Number(e.reversed !== turned)]
+      : [-1, e.bp, 0]
+  const own = events.flatMap(e => key(e, false))
+  const twin = events.toReversed().flatMap(e => key(e, true))
+  const k = own.findIndex((value, n) => value !== twin[n])
+  return k >= 0 && twin[k]! < own[k]!
 }
 
 interface Crossing {
@@ -808,7 +860,10 @@ function readPath({ trunk, copies }: FarVisits, h: HaplotypeDepartures) {
   // a copy covers the R the path reaches nowhere else, in spans of its own,
   // as no walk crosses from it to R that another stretch covers. Its changes
   // count there alone: elsewhere the visit's own length holds them already
-  for (const { crossings, covered } of copies.map(chainCrossings)) {
+  // in their order on R, which is the same whichever way the contig is
+  // stored, so that of two copies over the same R the same one has it
+  const read = copies.map(chainCrossings).toSorted(byPlaceOnR)
+  for (const { crossings, covered } of read) {
     for (const c of crossings) {
       const [lo, hi] = [Math.min(c.from, c.to), Math.max(c.from, c.to)]
       if (!reached.some(([a, b]) => a <= hi && b >= lo)) {
@@ -820,6 +875,23 @@ function readPath({ trunk, copies }: FarVisits, h: HaplotypeDepartures) {
     }
     reached = merged([...reached, ...covered])
   }
+}
+
+type CopyRead = ReturnType<typeof chainCrossings>
+
+// Two copies by where the R they cover starts and then where it ends, and
+// two over the same R by all else read of them, which no storage order changes
+function byPlaceOnR(a: CopyRead, b: CopyRead) {
+  const rest = () => {
+    const x = JSON.stringify([a.covered, a.crossings])
+    const y = JSON.stringify([b.covered, b.crossings])
+    return x < y ? -1 : Number(x > y)
+  }
+  return (
+    (a.covered[0]?.[0] ?? 0) - (b.covered[0]?.[0] ?? 0) ||
+    (a.covered.at(-1)?.[1] ?? 0) - (b.covered.at(-1)?.[1] ?? 0) ||
+    rest()
+  )
 }
 
 function departureOf(c: Crossing): Departure {

@@ -53,6 +53,7 @@ result.forms.map(f => formTag(f, result))
   - A stretch counts as one where it lies further off on the reference than the
     contig is long between leaving and returning. Several copies in turn count
     together. A tandem copy starts at its junction, so it never counts
+  - A contig reads the same whichever way the file stores it
   - Read as two jumps, it would be a deletion and a tandem copy of all the
     reference between, with no call anywhere there
 - `calledOver(haplotype, start, end, window)` says whether a haplotype has a

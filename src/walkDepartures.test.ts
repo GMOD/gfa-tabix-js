@@ -18,7 +18,7 @@ import { DepartureReadError } from './walkFile.ts'
 import { walkCut } from './walkRows.ts'
 
 import type { WalkDeparture } from './walkDeparture.ts'
-import type { HaplotypeDepartures } from './walkDepartures.ts'
+import type { ChainEvent, HaplotypeDepartures } from './walkDepartures.ts'
 import type { FormsProgress, WholeFormsForRange } from './walkFile.ts'
 import type { WalkNode, WalkRun } from './walkRows.ts'
 
@@ -394,6 +394,116 @@ const chainOf = (...events: ([number, number] | number)[]) =>
         },
   )
 
+// A chain as the same contig stored the other way gives it: its events in the
+// other order, each stretch on the other strand
+const twinOf = (events: ChainEvent[]) =>
+  events
+    .toReversed()
+    .map(e => (e.kind === 'on' ? { ...e, reversed: !e.reversed } : e))
+
+// What a chain reads as, in an order that does not depend on the order the
+// reading lists it in
+function readingOf(events: ChainEvent[]) {
+  const { covered, departures } = chainDepartures(events)
+  return {
+    covered: covered.toSorted((a, b) => a[0] - b[0] || a[1] - b[1]),
+    departures: departures.map(d => JSON.stringify(d)).toSorted(),
+  }
+}
+
+describe('a contig reads the same stored either way', () => {
+  // a chain 14.2.1 read as two tandem copies one way and one the other
+  const threeJumps = chainOf(
+    [1_000_000, 1_000_600],
+    0,
+    [111_000, 113_000],
+    1500,
+    [141_000, 143_000],
+    0,
+    [134_000, 134_100],
+  )
+
+  test('a chain of three jumps reads as its twin does', () => {
+    expect(readingOf(threeJumps)).toEqual(readingOf(twinOf(threeJumps)))
+  })
+
+  test('a visit over a deletion longer than the visit', () => {
+    const visit = chainOf(
+      [1000, 5000],
+      0,
+      [500_000, 501_000],
+      0,
+      [8000, 12_000],
+    )
+    expect(readingOf(visit)).toEqual(readingOf(twinOf(visit)))
+    expect(chainDepartures(visit).departures).toEqual([
+      { refStart: 5000, refEnd: 8000, altLength: 1000, ...plain },
+    ])
+  })
+
+  test('a chain with as many bp each way that ends where it began reads as its twin does', () => {
+    const tied = chainOf(
+      [108_127, 108_227],
+      0,
+      [1_010_000, 1_009_500],
+      1500,
+      [110_627, 111_927],
+      1760,
+      [109_027, 108_127],
+    )
+    expect(readingOf(tied)).toEqual(readingOf(twinOf(tied)))
+  })
+
+  // chains of four to seven stretches, so three or more jumps: about half
+  // of the stretches within 10 kb of one place and the rest near two places
+  // far off, on a 500 bp grid with lengths that often repeat, so that visits
+  // nest, overlap and tie
+  test('on 200,000 random chains of three or more jumps', () => {
+    let state = 12_345
+    const next = () => {
+      state = (state + 0x6d2b79f5) >>> 0
+      let t = state
+      t = Math.imul(t ^ (t >>> 15), t | 1)
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+      return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296
+    }
+    const below = (n: number) => Math.floor(next() * n)
+    const differing: string[] = []
+    let visits = 0
+    for (let k = 0; k < 200_000; k++) {
+      const far = [100_000 + below(50_000), 2_000_000 + below(50_000)]
+      const events: ChainEvent[] = []
+      const stretches = 4 + below(4)
+      for (let n = 0; n < stretches; n++) {
+        const lo =
+          next() < 0.5
+            ? 1_000_000 + below(20) * 500
+            : far[below(2)]! + below(80) * 500
+        const length = next() < 0.3 ? 100 * (1 + below(20)) : 1 + below(3000)
+        if (n > 0 && next() < 0.5) {
+          events.push({
+            kind: 'own',
+            bp: next() < 0.5 ? 500 * (1 + below(6)) : 1 + below(3000),
+          })
+        }
+        events.push({
+          kind: 'on',
+          lo,
+          hi: lo + length,
+          reversed: next() < 0.12,
+        })
+      }
+      const reading = JSON.stringify(readingOf(events))
+      visits += chainDepartures(events).covered.length > 1 ? 1 : 0
+      if (reading !== JSON.stringify(readingOf(twinOf(events)))) {
+        differing.push(JSON.stringify(events))
+      }
+    }
+    expect(visits).toBeGreaterThan(10_000)
+    expect(differing).toEqual([])
+  }, 120_000)
+})
+
 describe('a visit to a far copy', () => {
   const visited = {
     haplotype: '',
@@ -456,8 +566,8 @@ describe('a visit to a far copy', () => {
       haplotype: '',
       covered: [
         [1000, 9000],
-        [900_000, 900_500],
         [500_000, 501_000],
+        [900_000, 900_500],
       ],
       departures: [
         {
