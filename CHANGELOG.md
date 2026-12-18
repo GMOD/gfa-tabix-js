@@ -1,3 +1,39 @@
+## [14.3.0](https://github.com/GMOD/gfa-tabix-js/compare/v14.2.2...v14.3.0) (2026-12-18)
+
+### Bug Fixes
+
+- GetEvents holds parsed rows within the cache bounds ([88e17e2](https://github.com/GMOD/gfa-tabix-js/commit/88e17e2cf628c20916eb3eccad07f09cf26d98e0))
+
+  - Each events unit's parsed rows are kept within `maxCacheBytes`,
+    `cacheIdleTimeoutMs` and `cacheBudget`, weighed by the memory they hold;
+    coarse and fine are held once each, and `all` merges them on return
+  - Each call returns its own arrays, and every row is frozen, so a caller
+    that changes its result changes no other caller's
+  - `getEvents` throws a `TypeError` for a `level` other than `'coarse'` or
+    `'all'`
+  - A unit whose rows are refused is read again on the next call rather than
+    refused from the bytes held
+
+### Features
+
+- GetEvents reads an events file beside the walk file ([1aa2648](https://github.com/GMOD/gfa-tabix-js/commit/1aa2648c3fbcc69ca8f02198fbb7c592286ff72b))
+
+  - `WalkFile` takes `eventsUrl`, `eventsPath` or `eventsFilehandle`, and
+    `eventsIdxUrl`, `eventsIdxPath` or `eventsIdxFilehandle` for its
+    directory. An events file is what `gfa-to-tabix events` (6.3.0) writes:
+    per reference sequence, the runs of tiles each haplotype steps and each
+    place a haplotype leaves the sequence and rejoins it by 1,000 bp or more,
+    or on the other strand. None is looked for where none is given
+  - `getEvents(refName, { level })` gives `{ length, cover, events }`, or
+    undefined with no events file. `level: 'coarse'` (the default) reads the
+    sequence's coarse unit alone, its cover rows and events of 100 kb or more;
+    `'all'` adds the fine unit, merged in row order. A haplotype is its place
+    in `getHeader().haplotypes`; `times[k]` is how often `haps[k]` takes the
+    event
+  - `EventsPairingError` is thrown where the events file's `walks:Z:` is not
+    the FNV-1a 64 hash of the walk file's `.idx`
+  - `fnv1a64` is exported
+
 ## [14.2.2](https://github.com/GMOD/gfa-tabix-js/compare/v14.2.1...v14.2.2) (2026-12-18)
 
 ### Bug Fixes
