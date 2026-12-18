@@ -1,3 +1,15 @@
+## [14.2.2](https://github.com/GMOD/gfa-tabix-js/compare/v14.2.1...v14.2.2) (2026-12-18)
+
+### Bug Fixes
+
+- A visit to a far copy reads the same on a contig stored either way ([9b22ea3](https://github.com/GMOD/gfa-tabix-js/commit/9b22ea30975b00a3c8f1c2e4319820e1a5e0b324))
+
+  - A contig and the same contig stored on the other strand give the same
+    departures and `covered` in `walkDepartures`, `getFormsForRange` and
+    `getWholeFormsForRange`. Since 14.2.1 some chains of three or more jumps
+    read differently one way than the other
+  - Copies a walk visits are listed in `covered` in reference order
+
 ## [14.2.1](https://github.com/GMOD/gfa-tabix-js/compare/v14.2.0...v14.2.1) (2026-12-17)
 
 ### Bug Fixes
