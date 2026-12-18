@@ -30,9 +30,9 @@ export type EventsLevel = 'coarse' | 'all'
  * tile, not every base
  */
 export interface EventCover {
-  start: number
-  end: number
-  haps: number[]
+  readonly start: number
+  readonly end: number
+  readonly haps: readonly number[]
 }
 
 /**
@@ -43,18 +43,22 @@ export interface EventCover {
  * `times[k]` how many times `haps[k]` does
  */
 export interface WalkEvent {
-  start: number
-  end: number
-  leavePos: number
-  leaveStrand: '+' | '-'
-  rejoinPos: number
-  rejoinStrand: '+' | '-'
-  ownBp: number
-  missingBp: number
-  haps: number[]
-  times: number[]
+  readonly start: number
+  readonly end: number
+  readonly leavePos: number
+  readonly leaveStrand: '+' | '-'
+  readonly rejoinPos: number
+  readonly rejoinStrand: '+' | '-'
+  readonly ownBp: number
+  readonly missingBp: number
+  readonly haps: readonly number[]
+  readonly times: readonly number[]
 }
 
+/**
+ * A sequence's events as `getEvents` gives them: the arrays are the
+ * caller's own, and each row is frozen, shared with the reader's cache
+ */
 export interface WalkEvents {
   length: number
   cover: EventCover[]
@@ -102,9 +106,13 @@ const TAG = /^[A-Za-z][A-Za-z0-9]*:[A-Za-z]:/
 
 const FIXED = { cover: 5, event: 11 } as const
 
+// A count in decimal as the writer writes it, with no leading zero, so a
+// row's bytes can be written again from its fields
 function decimal(text: string | undefined) {
   const value = Number(text)
-  return text !== undefined && /^\d+$/.test(text) && Number.isSafeInteger(value)
+  return text !== undefined &&
+    /^(?:0|[1-9]\d*)$/.test(text) &&
+    Number.isSafeInteger(value)
     ? value
     : undefined
 }
@@ -146,9 +154,30 @@ function parseHaps(
   return { haps, times }
 }
 
-export interface EventRow {
-  event: WalkEvent
-  line: string
+/**
+ * One unit's rows, frozen, as `parseEventsUnit` gives them: a fine unit
+ * has no cover rows
+ */
+export interface EventsUnit {
+  cover: readonly EventCover[]
+  events: readonly WalkEvent[]
+}
+
+// What a unit's rows hold in memory, about: a row's object and its arrays,
+// and each number in an array. Fitted to the heap the HPRC GRCh38 file's
+// rows hold read whole, 133 MB for 239,463 rows, within 3%
+const ROW_BYTES = 250
+const HAP_BYTES = 24
+
+export const unitBytes = ({ cover, events }: EventsUnit) => {
+  let bytes = 0
+  for (const row of cover) {
+    bytes += ROW_BYTES + HAP_BYTES * row.haps.length
+  }
+  for (const row of events) {
+    bytes += ROW_BYTES + 2 * HAP_BYTES * row.haps.length
+  }
+  return bytes
 }
 
 /**
@@ -173,7 +202,8 @@ export function parseEventsUnit(
   },
 ) {
   const cover: EventCover[] = []
-  const events: EventRow[] = []
+  const events: WalkEvent[] = []
+  let previous = ''
   const refuse = (row: string, why: string) =>
     new WalkFormatError(
       `${refName}'s ${kind} unit of the events file holds a row ${why}: ${JSON.stringify(row.slice(0, 120))}`,
@@ -227,7 +257,9 @@ export function parseEventsUnit(
           'of cover that is empty or starts before the row above it ends',
         )
       }
-      cover.push({ start, end, haps: parsed.haps })
+      cover.push(
+        Object.freeze({ start, end, haps: Object.freeze(parsed.haps) }),
+      )
     } else {
       const leavePos = decimal(cols[4])
       const leaveStrand = strand(cols[5])
@@ -275,18 +307,15 @@ export function parseEventsUnit(
       if (
         before &&
         compareRows(
-          {
-            start: before.event.start,
-            end: before.event.end,
-            line: before.line,
-          },
+          { start: before.start, end: before.end, line: previous },
           { start, end, line: row },
         ) > 0
       ) {
         throw refuse(row, 'out of order of start, end and bytes')
       }
-      events.push({
-        event: {
+      previous = row
+      events.push(
+        Object.freeze({
           start,
           end,
           leavePos,
@@ -295,13 +324,13 @@ export function parseEventsUnit(
           rejoinStrand,
           ownBp,
           missingBp,
-          ...parsed,
-        },
-        line: row,
-      })
+          haps: Object.freeze(parsed.haps),
+          times: Object.freeze(parsed.times),
+        }),
+      )
     }
   }
-  return { cover, events }
+  return { cover, events } as EventsUnit
 }
 
 // The order of event rows: start, end, then their bytes. Rows are ASCII but
@@ -317,15 +346,32 @@ function compareRows(
   )
 }
 
-function eventOrder(a: EventRow, b: EventRow) {
-  return compareRows(
-    { start: a.event.start, end: a.event.end, line: a.line },
-    { start: b.event.start, end: b.event.end, line: b.line },
-  )
-}
+// An event row's columns after its start and end, as the writer writes
+// them, which order two rows of the same start and end
+const tail = (e: WalkEvent) =>
+  [
+    e.leavePos,
+    e.leaveStrand,
+    e.rejoinPos,
+    e.rejoinStrand,
+    e.ownBp,
+    e.missingBp,
+    e.haps
+      .map((hap, k) => (e.times[k]! > 1 ? `${hap}*${e.times[k]}` : hap))
+      .join(','),
+  ].join('\t')
 
-// Two units' event rows, each in row order, merged in row order
-export function mergeEvents(a: EventRow[], b: EventRow[]) {
+const eventOrder = (a: WalkEvent, b: WalkEvent) =>
+  a.start - b.start ||
+  a.end - b.end ||
+  compareRows(
+    { start: 0, end: 0, line: tail(a) },
+    { start: 0, end: 0, line: tail(b) },
+  )
+
+// Two units' event rows, each in row order, merged in row order into a new
+// array
+export function mergeEvents(a: readonly WalkEvent[], b: readonly WalkEvent[]) {
   const merged: WalkEvent[] = []
   let i = 0
   let j = 0
@@ -333,10 +379,10 @@ export function mergeEvents(a: EventRow[], b: EventRow[]) {
     const x = a[i]
     const y = b[j]
     if (x && (!y || eventOrder(x, y) <= 0)) {
-      merged.push(x.event)
+      merged.push(x)
       i++
     } else if (y) {
-      merged.push(y.event)
+      merged.push(y)
       j++
     }
   }

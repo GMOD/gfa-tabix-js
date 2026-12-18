@@ -1,3 +1,4 @@
+import { SharedReadCache } from '@gmod/shared-read-cache'
 import { LocalFile, RemoteFile } from 'generic-filehandle2'
 
 import { abridgedRuns } from './abridgedWalks.ts'
@@ -41,6 +42,8 @@ import {
   unloadedRow,
 } from './walkChunk.ts'
 import {
+  DEFAULT_CACHE_IDLE_TIMEOUT_MS,
+  DEFAULT_MAX_CACHE_BYTES,
   WalkContainer,
   WalkFormatError,
   once,
@@ -55,7 +58,12 @@ import {
   squeezer,
 } from './walkDeparture.ts'
 import { FORMS_STEP_BUDGET, walkDepartures } from './walkDepartures.ts'
-import { checkPairing, mergeEvents, parseEventsUnit } from './walkEvents.ts'
+import {
+  checkPairing,
+  mergeEvents,
+  parseEventsUnit,
+  unitBytes,
+} from './walkEvents.ts'
 import {
   WalkGraph,
   byteBudgetError,
@@ -107,7 +115,7 @@ import type {
 import type { CountUnit, CountWalk } from './walkCounts.ts'
 import type { DepartureRecord, WalkDeparture } from './walkDeparture.ts'
 import type { HaplotypeDepartures } from './walkDepartures.ts'
-import type { EventsLevel, WalkEvents } from './walkEvents.ts'
+import type { EventsLevel, EventsUnit, WalkEvents } from './walkEvents.ts'
 import type {
   BudgetNames,
   WalkFragment,
@@ -1039,18 +1047,30 @@ function hollowWalks(
 export class WalkFile {
   private readonly container: WalkContainer
   private readonly events: WalkContainer | undefined
-  private readonly eventsReads = new Map<string, () => Promise<WalkEvents>>()
+  // Each events unit's rows once parsed, weighed in bytes they hold, within
+  // the same bounds as the units' bytes
+  private readonly eventsUnits: SharedReadCache<WalkUnit, EventsUnit>
 
   constructor(opts: WalkFileOptions) {
     this.container = openWalkFile(opts)
     this.events = openEventsFile(opts)
+    this.eventsUnits = new SharedReadCache<WalkUnit, EventsUnit>({
+      cacheKey: unit => `${unit.offset}:${unit.length}`,
+      sizeOf: unitBytes,
+      maxSize: opts.maxCacheBytes ?? DEFAULT_MAX_CACHE_BYTES,
+      idleTimeoutMs:
+        typeof setInterval === 'function'
+          ? (opts.cacheIdleTimeoutMs ?? DEFAULT_CACHE_IDLE_TIMEOUT_MS)
+          : 0,
+      budget: opts.cacheBudget,
+    })
   }
 
   // Drops every unit the file holds, which the next cut of each reads again
   clearCache() {
     this.container.clearCache()
     this.events?.clearCache()
-    this.eventsReads.clear()
+    this.eventsUnits.clear()
   }
 
   private readonly readHeader = once(async () => {
@@ -1149,7 +1169,10 @@ export class WalkFile {
    * 1,000 bp or more or on the other strand, merged in row order. A
    * haplotype is the number of its line in `getHeader().haplotypes`. The
    * walk file's directory and header and the events file's directory,
-   * header and table are read once; each sequence and level once.
+   * header and table are read once. Each unit's rows are parsed once and
+   * kept within `maxCacheBytes`, `cacheIdleTimeoutMs` and `cacheBudget`, as
+   * the units' bytes are; the arrays returned are the caller's own and each
+   * row is frozen.
    *
    * Throws EventsPairingError where the events file's `walks:Z:` is not
    * the hash of the walk file's directory
@@ -1163,20 +1186,66 @@ export class WalkFile {
     } = {},
   ): Promise<WalkEvents | undefined> {
     const { events } = this
-    if (!events) {
+    const { signal } = opts
+    // a caller in plain JS can pass anything
+    const level: string = opts.level ?? 'coarse'
+    if (level !== 'coarse' && level !== 'all') {
+      throw new TypeError(
+        `getEvents takes level 'coarse' or 'all', not ${JSON.stringify(level)}`,
+      )
+    } else if (!events) {
       return undefined
     }
-    const { level = 'coarse', signal } = opts
     const [{ refName: name }] = await Promise.all([
       this.resolve(refName, opts),
       raceAbort(this.eventsPaired(), signal),
     ])
-    const key = `${level}\t${name}`
-    const read =
-      this.eventsReads.get(key) ??
-      once(() => this.readEvents(events, name, level))
-    this.eventsReads.set(key, read)
-    return raceAbort(read(), signal)
+    const [header, units, [length = 0]] = await raceAbort(
+      Promise.all([
+        this.readHeader(),
+        events.units(name),
+        events.lengths([name]),
+      ]),
+      signal,
+    )
+    const coarse = units.find(unit => unit.kind === 'coarse')
+    const fine = units.find(unit => unit.kind === 'fine')
+    if (!coarse) {
+      throw new WalkFormatError(
+        `The events file has no coarse unit for ${name}`,
+      )
+    }
+    const wanted = level === 'all' && fine ? [coarse, fine] : [coarse]
+    const unheld = wanted.filter(unit => !this.eventsUnits.has(unit))
+    // units not parsed yet are fetched together, in one read where they touch
+    const fetched =
+      unheld.length > 1
+        ? events.read(unheld, signal).catch(() => undefined)
+        : undefined
+    const [coarseRows, fineRows] = await Promise.all(
+      wanted.map(unit =>
+        this.eventsUnits.get(unit, signal, async reading => {
+          await fetched
+          const [rows = []] = await events.read([unit], reading)
+          try {
+            return parseEventsUnit(rows, {
+              refName: name,
+              length,
+              kind: unit.kind === 'fine' ? 'fine' : 'coarse',
+              haplotypes: header.haplotypes.length,
+            })
+          } catch (error) {
+            events.forget(unit)
+            throw error
+          }
+        }),
+      ),
+    )
+    return {
+      length,
+      cover: [...coarseRows!.cover],
+      events: mergeEvents(coarseRows!.events, fineRows?.events ?? []),
+    }
   }
 
   private readonly eventsPaired = once(async () => {
@@ -1187,39 +1256,6 @@ export class WalkFile {
     ])
     checkPairing(line, walkDirectory)
   })
-
-  private async readEvents(
-    events: WalkContainer,
-    refName: string,
-    level: EventsLevel,
-  ): Promise<WalkEvents> {
-    const [header, units, [length = 0]] = await Promise.all([
-      this.readHeader(),
-      events.units(refName),
-      events.lengths([refName]),
-      this.eventsPaired(),
-    ])
-    const coarse = units.find(unit => unit.kind === 'coarse')
-    const fine = units.find(unit => unit.kind === 'fine')
-    if (!coarse) {
-      throw new WalkFormatError(
-        `The events file has no coarse unit for ${refName}`,
-      )
-    }
-    const wanted = level === 'all' && fine ? [coarse, fine] : [coarse]
-    const [coarseRows = [], fineRows = []] = await events.read(wanted)
-    const shared = { refName, length, haplotypes: header.haplotypes.length }
-    const coarseParsed = parseEventsUnit(coarseRows, {
-      ...shared,
-      kind: 'coarse',
-    })
-    const fineParsed = parseEventsUnit(fineRows, { ...shared, kind: 'fine' })
-    return {
-      length,
-      cover: coarseParsed.cover,
-      events: mergeEvents(coarseParsed.events, fineParsed.events),
-    }
-  }
 
   /**
    * The compressed bytes a cut of the range reads when it keeps every walk

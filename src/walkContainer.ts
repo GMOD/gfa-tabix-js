@@ -444,6 +444,11 @@ export class WalkContainer {
     this.unitBytes.clear()
   }
 
+  // Drops a unit's bytes, as for one whose rows a reader refused
+  forget(unit: WalkUnit) {
+    this.unitBytes.delete(unit)
+  }
+
   // The directory's bytes as stored, which an events file's walks:Z: hashes
   readonly directoryBytes = once(() => this.directory.readFile())
 

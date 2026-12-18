@@ -2,7 +2,18 @@ import { readFileSync, readdirSync } from 'node:fs'
 
 import { BlobFile, LocalFile } from 'generic-filehandle2'
 
-import { readsOf } from './testing.ts'
+import { bgzf, readsOf } from './testing.ts'
+
+const bgzfBytes = (text: string) => {
+  const blocks = bgzf(text)
+  const bytes = new Uint8Array(blocks.reduce((sum, b) => sum + b.length, 0))
+  let at = 0
+  for (const block of blocks) {
+    bytes.set(block, at)
+    at += block.length
+  }
+  return bytes
+}
 import { WalkContainer, WalkFormatError } from './walkContainer.ts'
 import {
   EventsPairingError,
@@ -227,6 +238,124 @@ test('an events header line that does not match its directory is refused', async
   )
 })
 
+// An events file for one sequence of `walks`, paired with it, holding
+// `rows` as its coarse unit
+function eventsFileOf(
+  walks: string,
+  refName: string,
+  length: number,
+  rows: string[],
+) {
+  const hash = fnv1a64(readFileSync(`${DATA}${walks}.idx`))
+  const head = bgzfBytes(`#events\twalks:Z:${hash}\n`)
+  const coarse = bgzfBytes(
+    [`#unit\t${refName}\t0\t${length}\tcoarse\t.`, ...rows, ''].join('\n'),
+  )
+  const table = bgzfBytes(
+    `#unit\t${refName}\t0\t${length}\ttable\t.\n#entry\t${refName}\t0\t${length}\tcoarse\t.\t${head.length}\t${coarse.length}\n`,
+  )
+  const eof = Uint8Array.from([
+    0x1f, 0x8b, 8, 4, 0, 0, 0, 0, 0, 0xff, 6, 0, 0x42, 0x43, 2, 0, 0x1b, 0, 3,
+    0, 0, 0, 0, 0, 0, 0, 0, 0,
+  ])
+  const data = new Uint8Array(
+    head.length + coarse.length + table.length + eof.length,
+  )
+  data.set(head)
+  data.set(coarse, head.length)
+  data.set(table, head.length + coarse.length)
+  data.set(eof, head.length + coarse.length + table.length)
+  const tableAt = head.length + coarse.length
+  const idx = `#events\twalks:Z:${hash}\tbytes:i:${data.length}\n#header\t0\t${head.length}\n${refName}\t${tableAt}\t${table.length}\n#length\t${refName}\t${length}\n`
+  return {
+    data: new BlobFile(new Blob([data])),
+    idx: new BlobFile(new Blob([idx])),
+    coarse: { offset: head.length, length: coarse.length },
+  }
+}
+
+test('a unit whose rows are refused is read again, not refused from held bytes', async () => {
+  const walks = 'events.GRCh38.walks.gz'
+  const built = eventsFileOf(walks, 'GRCh38#0#chr', 30500, [
+    'GRCh38#0#chr\t0\t30500\tcover\tx',
+  ])
+  const reads = readsOf(built.data)
+  const file = new WalkFile({
+    walksPath: `${DATA}${walks}`,
+    eventsFilehandle: built.data,
+    eventsIdxFilehandle: built.idx,
+  })
+  const unitReads = () =>
+    reads.filter(read => overlaps(read, built.coarse)).length
+  await expect(file.getEvents('GRCh38#0#chr')).rejects.toThrow(WalkFormatError)
+  expect(unitReads()).toBe(1)
+  await expect(file.getEvents('GRCh38#0#chr')).rejects.toThrow(WalkFormatError)
+  expect(unitReads()).toBe(2)
+})
+
+test("a built events file of a good row reads as the writer's would", async () => {
+  const walks = 'events.GRCh38.walks.gz'
+  const built = eventsFileOf(walks, 'GRCh38#0#chr', 30500, [
+    'GRCh38#0#chr\t0\t30500\tcover\t0',
+  ])
+  const file = new WalkFile({
+    walksPath: `${DATA}${walks}`,
+    eventsFilehandle: built.data,
+    eventsIdxFilehandle: built.idx,
+  })
+  expect(await file.getEvents('GRCh38#0#chr')).toEqual({
+    length: 30500,
+    cover: [{ start: 0, end: 30500, haps: [0] }],
+    events: [],
+  })
+})
+
+test("a caller that changes its result changes no other caller's", async () => {
+  const file = opened('events.GRCh38.walks.gz')
+  for (const level of ['coarse', 'all'] as const) {
+    const first = await file.getEvents('GRCh38#0#chr', { level })
+    const again = structuredClone(first)
+    first!.events.length = 0
+    first!.cover.pop()
+    expect(() => {
+      ;(first!.cover[0] as { start: number }).start = 7
+    }).toThrow(TypeError)
+    expect(() => {
+      ;(first!.cover[0]!.haps as number[]).push(9)
+    }).toThrow(TypeError)
+    expect(await file.getEvents('GRCh38#0#chr', { level })).toEqual(again)
+  }
+})
+
+test('a level other than coarse or all is refused', async () => {
+  for (const file of [
+    opened('events.GRCh38.walks.gz'),
+    new WalkFile({ walksPath: `${DATA}events.GRCh38.walks.gz` }),
+  ]) {
+    await expect(
+      // @ts-expect-error a level the method does not take
+      file.getEvents('GRCh38#0#chr', { level: 'fine' }),
+    ).rejects.toThrow(TypeError)
+  }
+})
+
+test('parsed units are held within maxCacheBytes', async () => {
+  const walks = 'tworef.REF.walks.gz'
+  const data = new LocalFile(`${DATA}${walks}.events.gz`)
+  const reads = readsOf(data)
+  const file = new WalkFile({
+    walksPath: `${DATA}${walks}`,
+    eventsFilehandle: data,
+    eventsIdxFilehandle: new LocalFile(`${DATA}${walks}.events.gz.idx`),
+    maxCacheBytes: 1,
+  })
+  await file.getEvents('REF#0#chrA')
+  await file.getEvents('REF#0#chrB')
+  const before = reads.length
+  await file.getEvents('REF#0#chrA')
+  expect(reads.length).toBeGreaterThan(before)
+})
+
 describe('the rows of a unit', () => {
   const unit = (rows: string[], kind: 'coarse' | 'fine' = 'fine') =>
     parseEventsUnit(
@@ -238,7 +367,7 @@ describe('the rows of a unit', () => {
     const { events } = unit([
       'R#0#c 5999 18001 event 6000 + 18000 + 0 0 0,5,6*2',
     ])
-    expect(events.map(row => row.event)).toEqual([
+    expect(events).toEqual([
       {
         start: 5999,
         end: 18001,

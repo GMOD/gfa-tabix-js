@@ -350,9 +350,12 @@ const { length, cover, events } = await walks.getEvents('chr1')
   looks for none
 - It throws `EventsPairingError` where the events file was built from another
   walk file: its `walks:Z:` is not the hash of the walk file's `.idx`
-- Each sequence and level is read once. On the HPRC GRCh38 walk file, chr1 at
-  `coarse` takes 6 requests and 69 kB, 44 kB of them its coarse unit; at `all`
-  362 kB
+- `level` is checked: anything else throws a `TypeError`
+- Each unit's rows are parsed once and kept within the cache options, as the
+  units' bytes are. The arrays returned are the caller's; each row is frozen
+- On the HPRC GRCh38 walk file, chr1 at `coarse` takes 6 requests and 69 kB, 44
+  kB of them its coarse unit; at `all` 362 kB. Every sequence's rows hold about
+  137 MB, so the default 64 MiB keeps about half of them
 
 ## Calls over a span
 
