@@ -411,8 +411,10 @@ export const MOVED_TAG = 'mv:i:1'
 
 // The header tag of an anchored cut, which holds every bubble under its
 // window whole: an allele end no link meets is a dead end of the graph, not
-// one running out of the cut. A cut that hops along links, as a contig
-// layout's does, can stop partway through an allele and has no tag.
+// one running out of the cut, except on a segment tagged MOVED_TAG, whose
+// links to the rest of its component the cut lacks. A cut that hops along
+// links, as a contig layout's does, can stop partway through an allele and
+// has no tag.
 export const WHOLE_BUBBLES_TAG = 'wb:i:1'
 
 export interface StableSpan {

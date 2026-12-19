@@ -286,9 +286,10 @@ The GFA tabix file holds the graph's segments and links with no walks.
 - A segment tagged `mv:i:1` belongs to a component that gfa-to-tabix's
   `--max-component` left on separate coordinates, for a viewer to draw as a stub
 - The anchored layout's text carries `wb:i:1` in its header: every bubble under
-  the range is whole, so an allele end with no link is a dead end of the graph.
-  The contig layout's text has no such tag, since its cut can stop partway
-  through an allele
+  the range is whole, so an allele end with no link is a dead end of the graph,
+  except on a segment tagged `mv:i:1`, whose links to the rest of its moved
+  component the text lacks. The contig layout's text has no such tag, since its
+  cut can stop partway through an allele
 - `parseSegmentRow`, `parseLinkLine` and `segmentSamples` read single rows of
   format 1
 - `parseGraphHeader` and `parseGraphRow` read single rows of format 2
