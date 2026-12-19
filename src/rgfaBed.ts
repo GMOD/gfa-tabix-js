@@ -233,6 +233,15 @@ export function addLink(
 // segments those lead to, plus links of neither kind, which are dropped here.
 // A backbone link that jumps the whole window, as a deletion or inversion
 // spanning it does, touches nothing in `under` and is kept by its own rule.
+//
+// gfa-to-tabix files a bubble under the whole span of each reference segment
+// it touches, so a long segment through the window brings bubbles that hang
+// from its far end, or from the backbone past it, megabases outside. An
+// allele whose every link to the window's reference lands outside the window
+// on one side is dropped (strandedAlleles), and so is a backbone link between
+// places outside it on one side (landsOutside). The step onto the flank each
+// side stays, and an allele landing in the window, or on both sides of it as
+// one standing for a deletion of the window does, stays whole.
 export function anchoredCut(
   under: Map<string, RgfaSegment>,
   found: RgfaLink[],
@@ -246,19 +255,29 @@ export function anchoredCut(
         : segment.start >= window.end
           ? 1
           : 0
-  const segments = new Map(under)
-  const links = new Map<string, RgfaLink>()
-  for (const link of found) {
-    if (
+  const touching = found.filter(
+    link =>
       under.has(link.source) ||
       under.has(link.target) ||
-      side(link.sourceSegment) * side(link.targetSegment) === -1
-    ) {
+      side(link.sourceSegment) * side(link.targetSegment) === -1,
+  )
+  const stranded = strandedAlleles(touching, window)
+  const kept = (link: RgfaLink) =>
+    !stranded.has(link.source) &&
+    !stranded.has(link.target) &&
+    !landsOutside(link, window)
+  const segments = new Map(under)
+  for (const id of stranded) {
+    segments.delete(id)
+  }
+  const links = new Map<string, RgfaLink>()
+  for (const link of touching) {
+    if (kept(link)) {
       addLink(segments, links, link)
     }
   }
   for (const link of found) {
-    if (segments.has(link.source) && segments.has(link.target)) {
+    if (segments.has(link.source) && segments.has(link.target) && kept(link)) {
       links.set(linkKey(link), link)
     }
   }
@@ -274,6 +293,96 @@ export function anchoredCut(
     }
   }
   return { segments, links }
+}
+
+// Where a link meets a segment: the base boundary it leaves from or lands on.
+// A link leaves `a+` from a's end and lands on `b+` at b's start.
+export function landing(segment: RgfaSegment, strand: string, leaves: boolean) {
+  return (strand === '+') === leaves ? segment.end : segment.start
+}
+
+const onReference = (segment: RgfaSegment, window: StableSpan) =>
+  segment.rank === 0 && segment.refName === window.refName
+
+const sideOf = (at: number, window: StableSpan) =>
+  at < window.start ? -1 : at > window.end ? 1 : 0
+
+// Whether a backbone link steps between two places on the window's reference
+// that lie outside the window on one side, which nothing in the window
+// reaches. The step from one segment onto the next, the flank, and a jump
+// over the window are kept, as is every link with an end off the reference.
+export function landsOutside(link: RgfaLink, window: StableSpan) {
+  if (
+    !onReference(link.sourceSegment, window) ||
+    !onReference(link.targetSegment, window)
+  ) {
+    return false
+  }
+  const from = landing(link.sourceSegment, link.sourceStrand, true)
+  const to = landing(link.targetSegment, link.targetStrand, false)
+  const side = sideOf(from, window)
+  return side !== 0 && side === sideOf(to, window) && from !== to
+}
+
+// The segments of each allele, a component off the window's reference, whose
+// every link to that reference lands outside the window on one side: one
+// hanging from the backbone past the window that gfa-to-tabix filed under a
+// segment through it. An allele landing on both sides spans the window and
+// stays, and one with no link to the reference is left alone.
+export function strandedAlleles(links: RgfaLink[], window: StableSpan) {
+  const parent = new Map<string, string>()
+  const root = (id: string): string => {
+    let r = id
+    while (parent.get(r) !== r) {
+      r = parent.get(r)!
+    }
+    parent.set(id, r)
+    return r
+  }
+  const add = (id: string) => {
+    if (!parent.has(id)) {
+      parent.set(id, id)
+    }
+  }
+  const landings: [string, number][] = []
+  for (const link of links) {
+    const sourceOn = onReference(link.sourceSegment, window)
+    const targetOn = onReference(link.targetSegment, window)
+    if (!sourceOn && !targetOn) {
+      add(link.source)
+      add(link.target)
+      parent.set(root(link.source), root(link.target))
+    } else if (!sourceOn) {
+      add(link.source)
+      landings.push([
+        link.source,
+        landing(link.targetSegment, link.targetStrand, false),
+      ])
+    } else if (!targetOn) {
+      add(link.target)
+      landings.push([
+        link.target,
+        landing(link.sourceSegment, link.sourceStrand, true),
+      ])
+    }
+  }
+  // the one side of the window every landing so far lies on, or 0 once one
+  // lies in it or two lie on opposite sides
+  const side = new Map<string, number>()
+  for (const [id, at] of landings) {
+    const r = root(id)
+    const here = sideOf(at, window)
+    const before = side.get(r)
+    side.set(r, before === undefined || before === here ? here : 0)
+  }
+  const stranded = new Set<string>()
+  for (const id of parent.keys()) {
+    const r = side.get(root(id))
+    if (r !== undefined && r !== 0) {
+      stranded.add(id)
+    }
+  }
+  return stranded
 }
 
 // The tag anchoredCut puts on a segment of a moved component, whose other

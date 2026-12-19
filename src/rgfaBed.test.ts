@@ -1,6 +1,7 @@
 import {
   MOVED_TAG,
   anchoredCut,
+  landsOutside,
   closingLinks,
   closingSpans,
   formatSubgraph,
@@ -175,6 +176,108 @@ test('a backbone segment past the window is not marked moved', () => {
     { refName: 'chr1', start: 0, end: 8 },
   )
   expect(segments.get('s2')!.tags).toBe('')
+})
+
+// The hosted HPRC fold10000 tier at chr5:52-56 Mb, scaled down: s1 runs
+// through the window and past it, and a 61 kb allele hangs from the backbone
+// past its far end, yet is filed under s1's whole span. The cut keeps s1 and
+// the flank s2 and drops the allele and what only it reached.
+test('an allele hanging from the backbone past the window is dropped', () => {
+  const links = [
+    'c 0 75 s1+ s2+ c 0 75 0 c 75 77 0',
+    'c 0 80 s2+ a1+ c 75 77 0 h#1#x 100 160 1',
+    'c 0 80 a1+ a2+ h#1#x 100 160 1 h#1#x 160 170 1',
+    'c 0 80 a2+ s3+ h#1#x 160 170 1 c 77 80 0',
+    'c 0 80 s2+ s3+ c 75 77 0 c 77 80 0',
+  ].map(row => parseLinkLine(tsv(row)))
+  const cut = anchoredCut(
+    under([
+      'c 0 75 s1 0 c 0 75',
+      'c 0 80 a1 1 h#1#x 100 160',
+      'c 0 80 a2 1 h#1#x 160 170',
+    ]),
+    links,
+    { refName: 'c', start: 20, end: 60 },
+  )
+  expect([...cut.segments.keys()].sort()).toEqual(['s1', 's2'])
+  expect([...cut.links.keys()]).toEqual(['s1+s2+'])
+})
+
+// The tier at chr6:12-16 Mb, scaled down: a 25 kb allele at the far end of
+// s1, a segment from 10.74 to 19.22 Mb, lands outside the window on s1 itself
+test('an allele at the far end of a window segment is dropped', () => {
+  const links = [
+    'c 0 110 s1+ s2+ c 0 100 0 c 100 110 0',
+    'c 0 110 s1+ b+ c 0 100 0 h#1#x 0 25 1',
+    'c 0 110 b+ s2+ h#1#x 0 25 1 c 100 110 0',
+  ].map(row => parseLinkLine(tsv(row)))
+  const cut = anchoredCut(
+    under(['c 0 100 s1 0 c 0 100', 'c 0 110 b 1 h#1#x 0 25']),
+    links,
+    { refName: 'c', start: 20, end: 60 },
+  )
+  expect([...cut.segments.keys()].sort()).toEqual(['s1', 's2'])
+  expect([...cut.links.keys()]).toEqual(['s1+s2+'])
+})
+
+// An allele leaving at the window's edge and rejoining past it, as one in
+// E. coli's paa window does, lands in the window and stays whole, with the
+// backbone segment it rejoins
+test('an allele landing in the window stays whole past it', () => {
+  const links = [
+    'c 0 100 s1+ s2+ c 0 40 0 c 40 70 0',
+    'c 0 100 s1+ a+ c 0 40 0 h#1#x 0 5 1',
+    'c 0 100 a+ s3+ h#1#x 0 5 1 c 70 90 0',
+    'c 0 100 s2+ s3+ c 40 70 0 c 70 90 0',
+  ].map(row => parseLinkLine(tsv(row)))
+  const cut = anchoredCut(
+    under(['c 0 40 s1 0 c 0 40', 'c 0 90 a 1 h#1#x 0 5']),
+    links,
+    { refName: 'c', start: 20, end: 40 },
+  )
+  expect([...cut.segments.keys()].sort()).toEqual(['a', 's1', 's2', 's3'])
+  expect([...cut.links.keys()].sort()).toEqual([
+    'a+s3+',
+    's1+a+',
+    's1+s2+',
+    's2+s3+',
+  ])
+})
+
+// An allele leaving before the window and rejoining after it, a 75 bp
+// stretch in place of the 7 kb s324 in E. coli, spans the window and stays
+test('an allele landing on both sides of the window stays', () => {
+  const links = [
+    'c 0 100 s1+ s2+ c 0 10 0 c 10 70 0',
+    'c 0 100 s2+ s3+ c 10 70 0 c 70 90 0',
+    'c 0 100 s1+ a+ c 0 10 0 h#1#x 0 5 1',
+    'c 0 100 a+ s3+ h#1#x 0 5 1 c 70 90 0',
+  ].map(row => parseLinkLine(tsv(row)))
+  const cut = anchoredCut(
+    under(['c 10 70 s2 0 c 10 70', 'c 0 90 a 1 h#1#x 0 5']),
+    links,
+    { refName: 'c', start: 20, end: 40 },
+  )
+  expect([...cut.segments.keys()].sort()).toEqual(['a', 's1', 's2', 's3'])
+  expect(cut.links.size).toBe(4)
+})
+
+// landsOutside drops a backbone link between two places outside the window
+// on one side, and keeps the step onto the flank, a jump over the window, a
+// link landing in it or at its edge, and any link with an end off it
+test('a backbone link between two places outside the window is dropped', () => {
+  const window = { refName: 'c', start: 20, end: 60 }
+  const outside = (row: string) => landsOutside(parseLinkLine(tsv(row)), window)
+  expect(outside('c 60 99 s2+ s4+ c 60 90 0 c 95 99 0')).toBe(true)
+  expect(outside('c 60 99 s2+ s3+ c 60 90 0 c 90 99 0')).toBe(false)
+  expect(outside('c 0 99 s1+ s9+ c 0 10 0 c 90 99 0')).toBe(false)
+  expect(outside('c 0 99 s1+ s9+ c 0 40 0 c 90 99 0')).toBe(false)
+  expect(outside('c 0 99 s1+ s9+ c 0 60 0 c 90 99 0')).toBe(false)
+  expect(outside('c 0 99 s2+ b+ c 60 90 0 h 0 5 1')).toBe(false)
+  // strand picks the end: s1- leaves s1 from its start, 30, inside; s9- to
+  // s1- is s1+ to s9+, which leaves s1 from its end, 90, outside
+  expect(outside('c 0 99 s1- s9- c 30 90 0 c 95 99 0')).toBe(false)
+  expect(outside('c 0 99 s9- s1- c 95 99 0 c 30 90 0')).toBe(true)
 })
 
 test('segmentSamples reads the samples off the tag column', () => {
