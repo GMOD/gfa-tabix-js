@@ -8,6 +8,7 @@ import {
   parseGraphRow,
   parseLinkLine,
   parseSegmentRow,
+  WHOLE_BUBBLES_TAG,
 } from './rgfaBed.ts'
 import { checkRange } from './tabixSource.ts'
 
@@ -179,7 +180,7 @@ async function rgfaCut(
   // graph under the window and there is nothing to hop to or close.
   if (first.anchored) {
     const cut = anchoredCut(segments, windowLinks, window)
-    return formatSubgraph(cut.segments, cut.links)
+    return formatSubgraph(cut.segments, cut.links, [WHOLE_BUBBLES_TAG])
   }
   const linksOver = async (span: StableSpan) =>
     (await readSpan(files, span, false, signal)).links

@@ -262,6 +262,25 @@ test('an allele landing on both sides of the window stays', () => {
   expect(cut.links.size).toBe(4)
 })
 
+// A component --max-component left on its own coordinates comes with no
+// links between its segments: mX and mY are stubs off s1, landing before and
+// after the window, and stay as stubs rather than each being judged alone
+test('the stubs of a moved component are not dropped as hanging outside the window', () => {
+  const links = [
+    'c 0 80 mX+ s1+ h#1#x 0 5 1 c 10 70 0',
+    'c 0 80 s1+ mY+ c 10 70 0 h#1#x 50 55 1',
+  ].map(row => parseLinkLine(tsv(row)))
+  const cut = anchoredCut(under(['c 10 70 s1 0 c 10 70']), links, {
+    refName: 'c',
+    start: 20,
+    end: 60,
+  })
+  expect([...cut.segments.keys()].sort()).toEqual(['mX', 'mY', 's1'])
+  expect(cut.segments.get('mX')!.tags).toBe(MOVED_TAG)
+  expect(cut.segments.get('mY')!.tags).toBe(MOVED_TAG)
+  expect([...cut.links.keys()].sort()).toEqual(['mX+s1+', 's1+mY+'])
+})
+
 // landsOutside drops a backbone link between two places outside the window
 // on one side, and keeps the step onto the flank, a jump over the window, a
 // link landing in it or at its edge, and any link with an end off it

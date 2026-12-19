@@ -1,6 +1,7 @@
 import { TabixIndexedFile } from '@gmod/tabix'
 
 import { GfaTabixFile } from './gfaTabixFile.ts'
+import { WHOLE_BUBBLES_TAG } from './rgfaBed.ts'
 
 const DATA = new URL('../test_data/', import.meta.url).pathname
 
@@ -78,6 +79,24 @@ test('an anchored cut marks the segments of a moved component', async () => {
     'S\ts3\t*\tLN:i:3\tSN:Z:b#1#c\tSO:i:100\tSR:i:1\tmv:i:1',
   ])
   expect(gfa).toContain('L\ts1\t+\ts3\t-\t0M')
+})
+
+// A viewer folds an allele end no link meets as a dead end only where the
+// cut says its bubbles are whole
+test('an anchored cut says in its header that its bubbles are whole, and a contig cut does not', async () => {
+  const header = async (prefix: string) =>
+    (
+      await new GfaTabixFile(files(prefix)).getGraphForRange(
+        window.refName,
+        window.start,
+        window.end,
+        { hops: 1 },
+      )
+    ).split('\n')[0]
+  expect(await header('rgfa_ecoli_anchored')).toBe(
+    `H\tVN:Z:1.0\t${WHOLE_BUBBLES_TAG}`,
+  )
+  expect(await header('rgfa_ecoli')).toBe('H\tVN:Z:1.0')
 })
 
 test('a cut is byte-identical across calls', async () => {

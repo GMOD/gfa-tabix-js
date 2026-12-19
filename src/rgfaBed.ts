@@ -261,7 +261,11 @@ export function anchoredCut(
       under.has(link.target) ||
       side(link.sourceSegment) * side(link.targetSegment) === -1,
   )
-  const stranded = strandedAlleles(touching, window)
+  const stranded = strandedAlleles(
+    touching,
+    window,
+    segment => segment.rank > 0 && !under.has(segment.id),
+  )
   const kept = (link: RgfaLink) =>
     !stranded.has(link.source) &&
     !stranded.has(link.target) &&
@@ -328,8 +332,15 @@ export function landsOutside(link: RgfaLink, window: StableSpan) {
 // every link to that reference lands outside the window on one side: one
 // hanging from the backbone past the window that gfa-to-tabix filed under a
 // segment through it. An allele landing on both sides spans the window and
-// stays, and one with no link to the reference is left alone.
-export function strandedAlleles(links: RgfaLink[], window: StableSpan) {
+// stays, and one with no link to the reference is left alone. So is one
+// holding a `moved` segment, of a component --max-component left on its own
+// coordinates: the cut lacks the links between its segments, so each comes
+// as a stub (MOVED_TAG) that cannot be judged alone.
+export function strandedAlleles(
+  links: RgfaLink[],
+  window: StableSpan,
+  moved: (segment: RgfaSegment) => boolean = () => false,
+) {
   const parent = new Map<string, string>()
   const root = (id: string): string => {
     let r = id
@@ -345,9 +356,15 @@ export function strandedAlleles(links: RgfaLink[], window: StableSpan) {
     }
   }
   const landings: [string, number][] = []
+  const stubs: string[] = []
   for (const link of links) {
     const sourceOn = onReference(link.sourceSegment, window)
     const targetOn = onReference(link.targetSegment, window)
+    for (const segment of [link.sourceSegment, link.targetSegment]) {
+      if (moved(segment)) {
+        stubs.push(segment.id)
+      }
+    }
     if (!sourceOn && !targetOn) {
       add(link.source)
       add(link.target)
@@ -375,6 +392,9 @@ export function strandedAlleles(links: RgfaLink[], window: StableSpan) {
     const before = side.get(r)
     side.set(r, before === undefined || before === here ? here : 0)
   }
+  for (const id of stubs) {
+    side.set(root(id), 0)
+  }
   const stranded = new Set<string>()
   for (const id of parent.keys()) {
     const r = side.get(root(id))
@@ -388,6 +408,12 @@ export function strandedAlleles(links: RgfaLink[], window: StableSpan) {
 // The tag anchoredCut puts on a segment of a moved component, whose other
 // segments the cut lacks, so a viewer can draw it as a stub
 export const MOVED_TAG = 'mv:i:1'
+
+// The header tag of an anchored cut, which holds every bubble under its
+// window whole: an allele end no link meets is a dead end of the graph, not
+// one running out of the cut. A cut that hops along links, as a contig
+// layout's does, can stop partway through an allele and has no tag.
+export const WHOLE_BUBBLES_TAG = 'wb:i:1'
 
 export interface StableSpan {
   refName: string
@@ -511,6 +537,7 @@ function compare(a: string, b: string) {
 export function formatSubgraph(
   segments: Map<string, RgfaSegment>,
   links: Map<string, RgfaLink>,
+  headerTags: string[] = [],
 ) {
   const sortedSegments = [...segments.values()].sort(
     (a, b) =>
@@ -518,7 +545,7 @@ export function formatSubgraph(
   )
   const sortedLinks = [...links.keys()].sort((a, b) => compare(a, b))
   return [
-    'H\tVN:Z:1.0',
+    ['H', 'VN:Z:1.0', ...headerTags].join('\t'),
     ...sortedSegments.map(s => formatSegment(s)),
     ...sortedLinks.map(k => formatLink(links.get(k)!)),
   ].join('\n')
