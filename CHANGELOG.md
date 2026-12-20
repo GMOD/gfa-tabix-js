@@ -1,3 +1,47 @@
+## [14.4.0](https://github.com/GMOD/gfa-tabix-js/compare/v14.3.0...v14.4.0) (2026-12-20)
+
+### Bug Fixes
+
+- An anchored cut drops alleles that hang outside the window ([659a574](https://github.com/GMOD/gfa-tabix-js/commit/659a574ab7bb0238b42b98f9334dfa2705fee2bd))
+
+  - gfa-to-tabix files a bubble under the whole span of each reference
+    segment it touches, so a long segment through the window brought
+    bubbles from its far end, or from the backbone past it, into the cut:
+    at chr5:52-56 Mb on the HPRC fold10000 tier a 61,535 bp allele at
+    57.75 Mb
+  - `anchoredCut` now drops an allele whose every link to the window's
+    reference lands outside the window on one side, read from each link's
+    strand, and a backbone link between two places outside the window on
+    one side. The backbone step onto the flank each side stays, as does a
+    link jumping the window, and an allele landing in the window, or on
+    both sides of it, stays whole
+  - `landsOutside`, `strandedAlleles` and `landing` are exported
+- An anchored cut says its bubbles are whole and keeps moved stubs ([7edee1f](https://github.com/GMOD/gfa-tabix-js/commit/7edee1fe32afde5bf390d9dfae5c03b416867780))
+
+  - The anchored layout's text carries `wb:i:1` in its header
+    (`WHOLE_BUBBLES_TAG`): every bubble under the range is whole, so an
+    allele end with no link is a dead end of the graph and a viewer can fold
+    it by its length. The contig layout's text has no such tag, since a cut
+    that hops along links can stop partway through an allele
+  - A component that gfa-to-tabix's `--max-component` left on its own
+    coordinates comes with no links between its segments, so each segment is
+    a stub, tagged `mv:i:1`, that the cut cannot judge alone. Such stubs are
+    no longer dropped as hanging outside the window, where together they
+    could land on both sides of it
+  - `formatSubgraph` takes the header's extra tags as a third argument, and
+    `strandedAlleles` a test for a moved segment
+
+### Documentation
+
+- A moved stub's bubbles are not whole under `wb:i:1` ([5aa3a6a](https://github.com/GMOD/gfa-tabix-js/commit/5aa3a6adf04faa0bea834615d2b59fc41c8b847e))
+
+  - The anchored cut's `wb:i:1` says an allele end with no link is a dead end
+    of the graph, except on a segment tagged `mv:i:1`: the cut holds none of
+    the links joining it to the rest of its moved component. On the demo's
+    fine tier at chr1:2.7-3.0 Mb, all 242 link-less sides of the cut's moved
+    stubs have links in the whole tier
+  - `WHOLE_BUBBLES_TAG`'s comment says the same
+
 ## [14.3.0](https://github.com/GMOD/gfa-tabix-js/compare/v14.2.2...v14.3.0) (2026-12-18)
 
 ### Bug Fixes
