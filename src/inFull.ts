@@ -1075,8 +1075,14 @@ export class InFullChoice {
   ): AbridgedCut {
     const window = { start: region.start, end: region.end }
     let held: ReturnType<InFullChoice['hollowPlaced']> | undefined
+    // read again for each walk left out, and built from every step kept
+    let keptPlaces: Placed | undefined
+    const keptOnce = () => {
+      keptPlaces ??= kept?.() ?? new Map()
+      return keptPlaces
+    }
     const placed = () => {
-      held ??= this.hollowPlaced(kept?.())
+      held ??= this.hollowPlaced(keptOnce())
       return held
     }
     const read = [...this.walks.values()].filter(walk => walk.read)
@@ -1114,7 +1120,7 @@ export class InFullChoice {
         walk === undefined ||
         this.refusedAlone(walk) ||
         this.aloneNodes(walk) > 1 ||
-        this.overStepBudget(walk, () => kept?.() ?? new Map())
+        this.overStepBudget(walk, keptOnce)
       )
     }
     const statusOf = (name: string) =>

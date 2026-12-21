@@ -343,6 +343,32 @@ test('a cap on the steps read in full leaves the fill the walk that does not fit
   ])
 })
 
+test('the steps a cut kept are placed once, however many walks it left hollow', () => {
+  const names = ['A#1#c', 'B#1#c', 'C#1#c']
+  const tries = new InFullTries()
+  const first = choiceOf('auto', 100, tries)
+  first.choose(names.map(name => piece(name, 4)))
+  const tried = placedSteps(
+    names.map(name => ({ name, refStarts: new Float64Array([10, 20]) })),
+    [],
+    window,
+  )
+  first.overflowed({ over: 1.1, placed: tried })
+  const next = choiceOf('none', 100, tries)
+  next.choose(names.map(name => piece(name, 4)))
+  let times = 0
+  next.result(
+    names.map(name => ({ name, bp: 5, fragmentBp: 5 })),
+    names,
+    region,
+    () => {
+      times++
+      return tried
+    },
+  )
+  expect(times).toBe(1)
+})
+
 test('a cap on the steps read in full is not applied to a replay', () => {
   const pieces = [piece('A#1#c', 6), piece('B#1#c', 6)]
   const replay = sameAs(['A#1#c', 'B#1#c'])
