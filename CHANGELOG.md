@@ -1,3 +1,15 @@
+## [14.4.1](https://github.com/GMOD/gfa-tabix-js/compare/v14.4.0...v14.4.1) (2026-12-22)
+
+### Performance Improvements
+
+- A cut that leaves walks hollow places its steps once ([4d41495](https://github.com/GMOD/gfa-tabix-js/commit/4d41495d9a24fa65b84640cb8087bf0bbca46479))
+
+  - `getGraphForRange` worked out where every kept step lies again for each
+    walk it left hollow, to label it. It does so once, so every HPRC haplotype
+    over LPA's KIV-2 repeat, chr6:160,614,797-160,680,000, takes 3.5 s where
+    it took 11 s
+  - The results are the same
+
 ## [14.4.0](https://github.com/GMOD/gfa-tabix-js/compare/v14.3.0...v14.4.0) (2026-12-20)
 
 ### Bug Fixes
