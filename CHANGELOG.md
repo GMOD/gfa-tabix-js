@@ -1,3 +1,17 @@
+## [14.4.2](https://github.com/GMOD/gfa-tabix-js/compare/v14.4.1...v14.4.2) (2026-12-24)
+
+### Bug Fixes
+
+- Cancelling one graph read no longer fails another ([151cfa4](https://github.com/GMOD/gfa-tabix-js/commit/151cfa43f4d69c84b1f35b08c1ece6a8935db5ed))
+
+  - `GfaTabixFile` reads the header of a one-file graph (`{ graph }`, a
+    `.graph.bed.gz`) once for every `getGraphForRange` call on it. A call
+    cancelled through its `signal` during that read made the calls waiting beside
+    it reject with its `AbortError`. It now rejects alone
+  - A `WalkFile` method given a `signal` that has already aborted, such as
+    `getUnits` or `getReferenceSequences`, leaves no unhandled rejection where its
+    read then fails. Node ends a process on one by default
+
 ## [14.4.1](https://github.com/GMOD/gfa-tabix-js/compare/v14.4.0...v14.4.1) (2026-12-22)
 
 ### Performance Improvements
