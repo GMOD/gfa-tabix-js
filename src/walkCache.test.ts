@@ -39,6 +39,18 @@ async function opened(cache: WalkCacheOptions = {}) {
   }
 }
 
+// A walk file whose every read fails, as one does with the network down
+function failing() {
+  const fail = () => Promise.reject(new Error('network down'))
+  const handle = { read: fail, readFile: fail, stat: fail, source: 'failing' }
+  return {
+    walks: new HollowWalkFile({
+      walksFilehandle: handle,
+      idxFilehandle: handle,
+    }),
+  }
+}
+
 const tablesOf = async (
   walks: WalkFile,
   region: { start: number; end: number },
@@ -187,6 +199,27 @@ test('a read every cut waiting on it has left is aborted, and the next cut reads
   expect(await tablesOf(walks, WHOLE)).toEqual(
     await tablesOf((await opened()).walks, WHOLE),
   )
+})
+
+test('a call on a signal already aborted leaves no rejection unhandled where its read fails', async () => {
+  const unhandled: unknown[] = []
+  const listen = (error: unknown) => {
+    unhandled.push(error)
+  }
+  process.on('unhandledRejection', listen)
+  try {
+    const { walks } = failing()
+    const signal = AbortSignal.abort(new Error('panned away'))
+    await expect(walks.getReferenceSequences({ signal })).rejects.toThrow(
+      'panned away',
+    )
+    await expect(walks.getUnits(REF, { signal })).rejects.toThrow('panned away')
+    await drained()
+    await drained()
+  } finally {
+    process.off('unhandledRejection', listen)
+  }
+  expect(unhandled).toEqual([])
 })
 
 test('a cache too small for a cut reads its units again and cuts the same', async () => {

@@ -334,7 +334,6 @@ export function once<T>(read: () => Promise<T>) {
 export function raceAbort<T>(promise: Promise<T>, signal?: AbortSignal) {
   return signal
     ? new Promise<T>((resolve, reject) => {
-        signal.throwIfAborted()
         const onAbort = () => {
           reject(
             signal.reason instanceof Error
@@ -342,10 +341,12 @@ export function raceAbort<T>(promise: Promise<T>, signal?: AbortSignal) {
               : new Error(String(signal.reason)),
           )
         }
-        signal.addEventListener('abort', onAbort, { once: true })
+        // first, so that a promise failing after its caller left is handled
         promise.then(resolve, reject).finally(() => {
           signal.removeEventListener('abort', onAbort)
         })
+        signal.throwIfAborted()
+        signal.addEventListener('abort', onAbort, { once: true })
       })
     : promise
 }

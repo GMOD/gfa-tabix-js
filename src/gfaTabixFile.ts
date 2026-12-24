@@ -11,6 +11,7 @@ import {
   WHOLE_BUBBLES_TAG,
 } from './rgfaBed.ts'
 import { checkRange } from './tabixSource.ts'
+import { once, raceAbort } from './walkContainer.ts'
 
 import type {
   GraphHeader,
@@ -66,19 +67,19 @@ export type GfaTabixFileOptions =
     }
   | { graph: Pick<TabixSource, 'getLines' | 'getHeaderLines'> }
 
-const headers = new WeakMap<object, Promise<GraphHeader>>()
+const headers = new WeakMap<object, () => Promise<GraphHeader>>()
 
+// A file's header, read once for every cut of it: a cut that aborts stops
+// only its own wait, so the read takes no cut's signal
 function graphHeader(
   file: Pick<TabixSource, 'getHeaderLines'>,
   signal?: AbortSignal,
 ) {
-  let header = headers.get(file)
-  if (!header) {
-    header = file.getHeaderLines({ signal }).then(parseGraphHeader)
-    header.catch(() => headers.delete(file))
-    headers.set(file, header)
-  }
-  return header
+  const read =
+    headers.get(file) ??
+    once(async () => parseGraphHeader(await file.getHeaderLines()))
+  headers.set(file, read)
+  return raceAbort(read(), signal)
 }
 
 function getLines(

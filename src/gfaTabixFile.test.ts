@@ -3,6 +3,8 @@ import { TabixIndexedFile } from '@gmod/tabix'
 import { GfaTabixFile } from './gfaTabixFile.ts'
 import { WHOLE_BUBBLES_TAG } from './rgfaBed.ts'
 
+import type { TabixSource } from './tabixSource.ts'
+
 const DATA = new URL('../test_data/', import.meta.url).pathname
 
 function files(name: string) {
@@ -108,6 +110,44 @@ test('a cut is byte-identical across calls', async () => {
       { hops: 1 },
     )
   expect(await cut()).toBe(await cut())
+})
+
+// Two cuts of one format 2 file, the first cancelled while the file's header
+// is still being read for both
+test('a cut cancelled while the header is read leaves the cut beside it to finish', async () => {
+  const path = `${DATA}pggb_ecoli_anchored.graph.bed.gz`
+  const file = new TabixIndexedFile({ path, tbiPath: `${path}.tbi` })
+  const cutOf = (graph: TabixSource, signal?: AbortSignal) =>
+    new GfaTabixFile({ graph }).getGraphForRange(
+      'K12#1#chr',
+      1_004_500,
+      1_009_500,
+      { signal },
+    )
+  let release = () => {}
+  const released = new Promise<void>(resolve => {
+    release = resolve
+  })
+  let headerReads = 0
+  const slow: TabixSource = {
+    getHeaderLines: async opts => {
+      headerReads++
+      await released
+      opts?.signal?.throwIfAborted()
+      return file.getHeaderLines()
+    },
+    getLines: (refName, start, end, opts) =>
+      file.getLines(refName, start, end, opts),
+    getReferenceSequenceNames: opts => file.getReferenceSequenceNames(opts),
+  }
+  const leaving = new AbortController()
+  const left = cutOf(slow, leaving.signal)
+  const stayed = cutOf(slow, new AbortController().signal)
+  leaving.abort(new Error('panned away'))
+  release()
+  await expect(left).rejects.toThrow('panned away')
+  expect(await stayed).toBe(await cutOf(file))
+  expect(headerReads).toBe(1)
 })
 
 test('a cut refuses a range that is not finite before querying', async () => {
