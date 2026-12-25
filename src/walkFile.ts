@@ -470,13 +470,15 @@ const spanOf = (d: DepartureRecord) => ({
   refEnd: Math.max(d.leavePos, d.rejoinPos),
 })
 
-// `window` widened to the far ends of the departure records touching it
+// `window` widened to the far ends of the departure records touching it, but
+// for one across a gap in an assembly, which no read shows whole
 export const recordsReach = (
   records: DepartureRecord[],
   window: { start: number; end: number },
 ) =>
   reachOf(
     records
+      .filter(({ nBp = 0 }) => nBp === 0)
       .map(spanOf)
       .filter(s => Number.isFinite(s.refStart) && Number.isFinite(s.refEnd)),
     window,

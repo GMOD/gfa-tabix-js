@@ -275,6 +275,10 @@ test("a walk file's header states its graph and the lines it leaves out, by name
     graph: '6f8a0816aa66e2d6',
     leftout: 2,
   })
+  expect(stated).not.toHaveProperty('nRuns')
+  expect(
+    walkHeader([`#walks\t${options}\tleftout:i:2\tnRuns:i:9620`]).nRuns,
+  ).toBe(9620)
   expect(
     walkHeader([
       `#walks\tleftout:i:2\tgraph:Z:6f8a0816aa66e2d6\tzz:i:1\t${options.split('\t').toReversed().join('\t')}`,

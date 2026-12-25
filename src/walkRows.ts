@@ -112,6 +112,9 @@ export interface WalkHeader {
   revisited?: number
   graph?: string
   leftout?: number
+  // how many runs of N in the assemblies the writer read a list of: where it is
+  // absent, a departure with no `nBp` says nothing about N
+  nRuns?: number
 }
 
 function integerTag(line: string, tag: string) {
@@ -119,12 +122,13 @@ function integerTag(line: string, tag: string) {
   return match ? +match[1]! : undefined
 }
 
-const INTEGER_TAGS: ('format' | 'tile' | 'revisited' | 'leftout')[] = [
+const INTEGER_TAGS = [
   'format',
   'tile',
   'revisited',
   'leftout',
-]
+  'nRuns',
+] as const
 
 function stringTag(line: string, tag: string) {
   return new RegExp(`(?:^|\\t)${tag}:Z:([^\\t]+)`).exec(line)?.[1]
@@ -1726,6 +1730,7 @@ function gapTable(
       kinds: Uint8Array.from(segments, x => GAP_KINDS.indexOf(x.kind)),
       bp: Float64Array.from(segments, x => x.bp),
       missingBp: Float64Array.from(segments, x => x.missingBp),
+      nBp: Float64Array.from(segments, x => x.nBp ?? 0),
       before: Float64Array.from(segments, x => x.before),
       after: Float64Array.from(segments, x => x.after),
       stepOffsets,
@@ -1760,6 +1765,7 @@ function departureTable(
   const hapStarts = new Float64Array(n)
   const ownBp = new Float64Array(n)
   const missingBp = new Float64Array(n)
+  const nBp = new Float64Array(n)
   const leavePos = new Float64Array(n)
   const leaveReversed = new Uint8Array(n)
   const leavePasses = new Int32Array(n)
@@ -1775,6 +1781,7 @@ function departureTable(
     hapStarts[k] = d.hapStart
     ownBp[k] = d.ownBp
     missingBp[k] = d.missingBp
+    nBp[k] = d.nBp ?? 0
     leavePos[k] = d.leavePos
     leaveReversed[k] = d.leaveReversed ? 1 : 0
     leavePasses[k] = d.leavePasses
@@ -1790,6 +1797,7 @@ function departureTable(
     hapStarts,
     ownBp,
     missingBp,
+    nBp,
     leavePos,
     leaveReversed,
     leavePasses,

@@ -10,7 +10,7 @@ export const GAP_KINDS: GapKind[] = ['steps', 'read', 'own', 'unread']
 /**
  * One segment of a walk's stretch, by ADR 0001: `steps` the cut attached as
  * own sequence, with their ids; `read`, steps the cut read and kept out;
- * `own`, a record's unread middle, with its `missingBp`; `unread`, pieces
+ * `own`, a record's unread middle, with its `missingBp` and `nBp`; `unread`, pieces
  * the cut did not read, between the breakpoints on the reference it knows
  * `before` and `after` them
  */
@@ -18,6 +18,7 @@ export interface GapSegment {
   kind: GapKind
   bp: number
   missingBp: number
+  nBp?: number
   before: number
   after: number
   ids: number[]
@@ -414,7 +415,15 @@ export function walkGaps({
         }
         for (const x of zeroPlaced) {
           if (x.start === at) {
-            add('own', 0, { missingBp: x.d.missingBp }, x.d)
+            add(
+              'own',
+              0,
+              {
+                missingBp: x.d.missingBp,
+                nBp: x.d.nBp ?? 0,
+              },
+              x.d,
+            )
           }
         }
       }
@@ -439,7 +448,15 @@ export function walkGaps({
             step.attached ? { ids: [step.id], rev: [step.rev] } : {},
           )
         } else if (own) {
-          add('own', bp, { missingBp: own.d.missingBp }, own.d)
+          add(
+            'own',
+            bp,
+            {
+              missingBp: own.d.missingBp,
+              nBp: own.d.nBp ?? 0,
+            },
+            own.d,
+          )
         } else {
           add('unread', bp, breakpointsAround(a, b))
         }

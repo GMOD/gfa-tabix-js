@@ -223,6 +223,7 @@ interface Joined {
   repeatedBp: number
   copied?: [number, number]
   loaded: boolean
+  gap?: true
 }
 
 const refOf = (d: Departure) => d.refEnd - d.refStart
@@ -243,7 +244,7 @@ function joinRun(departures: Departure[], joinBp: number) {
   const out: Joined[] = []
   for (const d of departures) {
     const last = out.at(-1)
-    if (last && d.refStart - last.refEnd < joinBp) {
+    if (last && !last.gap && !d.gap && d.refStart - last.refEnd < joinBp) {
       last.refEnd = Math.max(last.refEnd, d.refEnd)
       last.delta += deltaOf(d)
       last.refBp += refOf(d)
@@ -270,6 +271,7 @@ function joinRun(departures: Departure[], joinBp: number) {
         repeatedBp: d.repeatedBp,
         ...(d.copied ? { copied: d.copied } : {}),
         loaded: d.loaded !== false,
+        ...(d.gap ? { gap: true } : {}),
       })
     }
   }
@@ -279,13 +281,18 @@ function joinRun(departures: Departure[], joinBp: number) {
 // The structural departures nearer than `joinBp` on R joined, summing their
 // sides. A small one joins only another small one, so an indel no mark states
 // alone neither names a change beside it nor widens it, while a repeat's
-// change that walks split into small pieces still adds up
+// change that walks split into small pieces still adds up. A gap in the
+// assembly joins none, and none across it
 export function joinDepartures(departures: Departure[], joinBp: number) {
   const structural = departures.filter(isStructural)
-  return joinRun(structural.filter(isSmall), joinBp)
+  return joinRun(
+    structural.filter(d => d.gap ?? isSmall(d)),
+    joinBp,
+  )
+    .filter(d => !d.gap)
     .concat(
       joinRun(
-        structural.filter(d => !isSmall(d)),
+        structural.filter(d => d.gap ?? !isSmall(d)),
         joinBp,
       ),
     )
@@ -423,7 +430,8 @@ function coveredOutside(covered: [number, number][], gaps: Joined[]) {
  * `joinBp` on R joined, as structuralForms joins them; `window` itself where
  * none does. The haplotypes `exclude` names, as structuralForms takes it,
  * widen nothing, and with `loadedOnly` neither do the departures over contig
- * the read did not load, whose far ends may lie megabases off.
+ * the read did not load, whose far ends may lie megabases off. One across a gap
+ * in an assembly never does: no read shows it whole.
  */
 export function crossedSpan(
   haplotypes: HaplotypeDepartures[],
@@ -441,9 +449,9 @@ export function crossedSpan(
       )
       .flatMap(h =>
         joinDepartures(
-          loadedOnly
-            ? h.departures.filter(d => d.loaded !== false)
-            : h.departures,
+          h.departures.filter(
+            d => !d.gap && (!loadedOnly || d.loaded !== false),
+          ),
           joinBp,
         ),
       ),
@@ -896,7 +904,7 @@ export function structuralForms(
     const end = Math.min(siteEnd, window.end)
     return haplotypes.map((h, j) =>
       calledOver(
-        { covered: called[j]!, passedTwice: h.passedTwice },
+        { covered: called[j]!, passedTwice: h.passedTwice, gaps: h.gaps },
         start,
         end,
         opts.window,

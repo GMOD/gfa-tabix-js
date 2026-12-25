@@ -14,7 +14,9 @@ import type { WalkFragment, WalkNode } from './walkRows.ts'
  * load: its sides are then sums over unread contig, which may hold any
  * number of changes and stretches on R, and `invertedBp`, `repeatedBp` and
  * `copied` count only what the read holds. Such a departure states no
- * change.
+ * change. So does one across a gap in the haplotype's assembly, a run of N,
+ * which has `gap` too: no read shows what lies there, and `altLength` leaves
+ * the N out.
  */
 export interface Departure {
   refStart: number
@@ -24,6 +26,7 @@ export interface Departure {
   repeatedBp: number
   copied?: [number, number]
   loaded?: false
+  gap?: true
 }
 
 /**
@@ -32,13 +35,16 @@ export interface Departure {
  * exactly one of its paths reaches, each span within one path.
  * `passedTwice` spans the R the haplotype passes two or more times, such as
  * a tandem copy or a stretch it walks forward and again inverted, in order;
- * absent where there is none.
+ * absent where there is none. `gaps` lists the places on R where its walks stop
+ * at a gap in its assembly or start again past one, in order; absent where
+ * there are none.
  */
 export interface HaplotypeDepartures {
   haplotype: string
   covered: [number, number][]
   departures: Departure[]
   passedTwice?: [number, number][]
+  gaps?: number[]
 }
 
 // A cut's fragments, its departures and its nodes, as WalkFile's
@@ -53,17 +59,26 @@ export interface DepartureSource {
 // against it, or runs `bp` of its own, `loaded` false where the read did not
 // load all of it. `at` is the `hapStart` of the departure it was read from,
 // and `visit` marks one that stands for a visit to a far copy
-// (withoutFarVisits)
+// (withoutFarVisits). `gap` marks one that holds a run of N, not loaded
+// either, whose `bp` leaves the N out, since how many there are is often a
+// placeholder
 export type ChainEvent =
   | { kind: 'on'; lo: number; hi: number; reversed: boolean }
-  | { kind: 'own'; bp: number; loaded?: boolean; at?: number; visit?: true }
+  | {
+      kind: 'own'
+      bp: number
+      loaded?: boolean
+      gap?: true
+      at?: number
+      visit?: true
+    }
 
 type Event = ChainEvent
 
 // A point on a path's contig: where it is on R until (a fragment's last step
 // or a departure's leave, `order` 0) or from (a fragment's first step or a
 // departure's rejoin, 1). `own` is the bp of the path's own that follow a
-// leave
+// leave, but for the N of a `gap`
 interface Anchor {
   hap: number
   order: 0 | 1
@@ -72,6 +87,7 @@ interface Anchor {
   exit?: true
   own?: number
   at?: number
+  gap?: boolean
 }
 
 // A fragment or departure as the bp of its contig it holds
@@ -150,6 +166,14 @@ export function walkDepartures(
     const chain = pathEvents(items, length)
     const visits = withoutFarVisits(chain)
     readPath(visits, read.h)
+    const gaps = items.flatMap(item =>
+      'departure' in item && (item.departure.nBp ?? 0) > 0
+        ? [item.departure.leavePos, item.departure.rejoinPos]
+        : [],
+    )
+    if (gaps.length > 0) {
+      read.h.gaps = [...(read.h.gaps ?? []), ...gaps].sort((a, b) => a - b)
+    }
     read.chains.push(chain)
     read.jumps.push({
       departures: items.flatMap(item =>
@@ -222,11 +246,12 @@ function passesTwice(chains: ChainEvent[][], jumps: Jumps[]) {
  * and left once, as vg deconstruct calls it; a site inside a copy, or
  * straddling its end, is passed twice. Under a departure not loaded, the R
  * may be walked in the contig the read lacks, or in a piece it holds that
- * the path walks the other way.
+ * the path walks the other way. Nor is there a call at a point where a walk
+ * stops at a gap in the assembly: what others have inserted there may be in it.
  */
 export function calledOver(
   h: Pick<HaplotypeDepartures, 'covered' | 'passedTwice'> &
-    Partial<Pick<HaplotypeDepartures, 'departures'>>,
+    Partial<Pick<HaplotypeDepartures, 'departures' | 'gaps'>>,
   start: number,
   end: number,
   window?: { start: number; end: number },
@@ -244,7 +269,8 @@ export function calledOver(
   return (
     h.covered.some(([a, b]) => a <= start && b >= end) &&
     (h.passedTwice ?? []).every(span => !touches(span) || heldWhole(span)) &&
-    !(h.departures ?? []).some(unloadedOver)
+    !(h.departures ?? []).some(unloadedOver) &&
+    !(start === end && (h.gaps ?? []).includes(start))
   )
 }
 
@@ -388,8 +414,9 @@ function pathEvents(items: Item[], length: (id: number) => number) {
           order: 0,
           pos: d.leavePos,
           reversed: d.leaveReversed,
-          own: d.ownBp,
+          own: d.ownBp - (d.nBp ?? 0),
           at: d.hapStart,
+          gap: (d.nBp ?? 0) > 0,
         },
         {
           hap: d.hapStart + d.ownBp,
@@ -445,7 +472,12 @@ function pathEvents(items: Item[], length: (id: number) => number) {
       cur ??= { pos: a.pos, reversed: a.reversed }
       end = a.pos
       close()
-      events.push({ kind: 'own', bp: a.own ?? 0, at: a.at })
+      events.push({
+        kind: 'own',
+        bp: a.own ?? 0,
+        at: a.at,
+        ...(a.gap === true ? { loaded: false, gap: true } : {}),
+      })
     }
   }
   close()
@@ -626,8 +658,9 @@ function withoutFarVisits(events: ChainEvent[]): FarVisits {
     let since: OwnEvent[] = []
     let last = from.e
     // the bp walked since the last stretch the other way, where they hold a
-    // stretch of the visit, and whether the read loaded the way there
-    let visiting: { bp: number; loaded: boolean } | undefined
+    // stretch of the visit, whether the read loaded the way there, and whether
+    // any of it crosses a gap in the assembly
+    let visiting: { bp: number; loaded: boolean; gap: boolean } | undefined
     const endCopy = () => {
       if (copy.length > 0) {
         copies.push(copy)
@@ -641,6 +674,7 @@ function withoutFarVisits(events: ChainEvent[]): FarVisits {
         const visits = e !== to.e && e.reversed === from.e.reversed
         const gap = since.reduce((sum, o) => sum + o.bp, 0)
         const loaded = since.every(o => o.loaded !== false)
+        const acrossGap = visiting?.gap === true || since.some(o => o.gap)
         // further on R from where the path left the stretch before than
         // the visit is long, measured between the two ends so that it is
         // the same read from either
@@ -664,6 +698,7 @@ function withoutFarVisits(events: ChainEvent[]): FarVisits {
           visiting = {
             bp: (visiting?.bp ?? 0) + gap + e.hi - e.lo,
             loaded: visiting?.loaded ?? loaded,
+            gap: acrossGap,
           }
         } else {
           endCopy()
@@ -673,6 +708,7 @@ function withoutFarVisits(events: ChainEvent[]): FarVisits {
               bp: visiting.bp + gap,
               visit: true,
               ...(visiting.loaded && loaded ? {} : { loaded: false }),
+              ...(acrossGap ? { loaded: false, gap: true } : {}),
             })
           } else {
             for (const o of since) {
@@ -773,6 +809,7 @@ interface Crossing {
   ownBp: number
   invertedBp: number
   loaded: boolean
+  gap: boolean
 }
 
 /**
@@ -795,20 +832,26 @@ export function chainCrossings(events: ChainEvent[]) {
   let own = 0
   let inverted = 0
   let loaded = true
+  let gap = false
   for (const e of flip ? events.toReversed() : events) {
     if (e.kind === 'own') {
       own += e.bp
       loaded &&= e.loaded !== false
+      gap ||= e.gap === true
     } else if (e.reversed !== flip) {
       inverted += e.hi - e.lo
     } else {
-      if (!Number.isNaN(prevEnd) && (e.lo !== prevEnd || own + inverted > 0)) {
+      if (
+        !Number.isNaN(prevEnd) &&
+        (e.lo !== prevEnd || own + inverted > 0 || gap)
+      ) {
         crossings.push({
           from: prevEnd,
           to: e.lo,
           ownBp: own,
           invertedBp: inverted,
           loaded,
+          gap,
         })
         if (e.lo > prevEnd) {
           spans.push([prevEnd, e.lo])
@@ -821,6 +864,7 @@ export function chainCrossings(events: ChainEvent[]) {
       own = 0
       inverted = 0
       loaded = true
+      gap = false
     }
   }
   return { flip, crossings, covered: merged(spans) }
@@ -904,6 +948,7 @@ function departureOf(c: Crossing): Departure {
     repeatedBp: repeated,
     ...(repeated > 0 ? { copied: [c.to, c.from] } : {}),
     ...(c.loaded ? {} : { loaded: false }),
+    ...(c.gap ? { gap: true } : {}),
   }
 }
 

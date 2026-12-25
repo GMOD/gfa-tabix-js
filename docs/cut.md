@@ -96,9 +96,21 @@ once.
 | `leavePasses`, `rejoinPasses`     | How many times the reference passes each end's node                     |
 | `hapStart`, `ownBp`               | Where the walk's own sequence starts on its contig and how far it runs  |
 | `missingBp`                       | The part of `ownBp` between the contig's W lines, which the graph lacks |
+| `nBp`                             | The part of `missingBp` that is N in the walk's assembly, where any is  |
 | `steps`                           | The own steps, `ids` and `rev`, where the cut attaches them             |
 | `breakAt`                         | The index where `steps` is not one run from the leave to the rejoin     |
 | `fromSteps`                       | True where the cut computed the departure from a piece's steps          |
+
+### Gaps in an assembly
+
+- A departure with `nBp` crosses a run of N: the assembler put the two sides in
+  order and did not read what lies between them. The run's length is often a
+  placeholder, so don't join the two sides
+- A walk file has `nBp` where its writer read a list of the runs, and
+  `(await walks.getHeader()).nRuns` is then how many it read. Where `nRuns` is
+  undefined, a departure with no `nBp` says nothing about N
+- In the tables, `nBp` is a column of `departures` and of a gap's segments, 0
+  where none is stated
 
 ### Kinds of departure
 
@@ -188,5 +200,5 @@ Each gap has these fields:
 | ------------ | ------------------------------------------------------------------------------------- |
 | `steps`      | Own steps the cut attached to a departure, with `ids` and `rev`; their nodes are kept |
 | `read`       | Steps the cut read and left out, such as reference steps off the window               |
-| `own`        | A departure's own sequence the cut did not read, with its `missingBp`                 |
+| `own`        | A departure's own sequence the cut did not read, with its `missingBp` and `nBp`       |
 | `unread`     | Pieces the cut did not read, with the reference breakpoints `before` and `after` them |

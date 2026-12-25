@@ -83,6 +83,7 @@ interface Piece {
   invertedBp: number
   repeatedBp: number
   loaded: boolean
+  gap?: true
 }
 
 // A change a haplotype makes, as the tolerance compares it: its net change
@@ -139,7 +140,7 @@ function joinedRun(departures: Departure[], joinBp: number) {
     const ref = d.refEnd - d.refStart
     const delta = d.altLength - ref
     const last = out.at(-1)
-    if (last && d.refStart - last.refEnd < joinBp) {
+    if (last && !last.gap && !d.gap && d.refStart - last.refEnd < joinBp) {
       last.refEnd = Math.max(last.refEnd, d.refEnd)
       last.delta += delta
       last.refBp += ref
@@ -157,6 +158,7 @@ function joinedRun(departures: Departure[], joinBp: number) {
         invertedBp: d.invertedBp,
         repeatedBp: d.repeatedBp,
         loaded: d.loaded !== false,
+        ...(d.gap ? { gap: true } : {}),
       })
     }
   }
@@ -167,7 +169,7 @@ const isSmall = (d: Departure) =>
   d.refEnd - d.refStart < STRUCTURAL_BP && d.altLength < STRUCTURAL_BP
 
 // Departures under STRUCTURAL_BP on both sides join only one another, and the
-// rest only one another
+// rest only one another, neither across a gap in the assembly
 function joined(departures: Departure[], joinBp: number) {
   const structural = departures
     .filter(
@@ -178,10 +180,14 @@ function joined(departures: Departure[], joinBp: number) {
         d.loaded === false,
     )
     .toSorted((a, b) => a.refStart - b.refStart || a.refEnd - b.refEnd)
-  return joinedRun(structural.filter(isSmall), joinBp)
+  return joinedRun(
+    structural.filter(d => d.gap ?? isSmall(d)),
+    joinBp,
+  )
+    .filter(d => !d.gap)
     .concat(
       joinedRun(
-        structural.filter(d => !isSmall(d)),
+        structural.filter(d => d.gap ?? !isSmall(d)),
         joinBp,
       ),
     )

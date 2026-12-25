@@ -181,3 +181,12 @@ test('a cut attaches the own steps of a departure within attachBp that leaves or
   expect(attachesOwnSteps(ends(100, '+', 300, '+', 0), drawn, 0)).toBe(false)
   expect(attachesOwnSteps(ends(200, '+', 300, '+', 0), drawn, 0)).toBe(true)
 })
+
+test('a row gives how many of its missing bp are N from its nBp tag, among tags of any name, and none where it has no such tag', () => {
+  const row = 'departure H#1#h 12 28 22 12 + 1 6 + 1 .'.split(' ')
+  expect(parseDepartureRow([...row, 'zz:Z:nBp:i:9', 'nBp:i:7'], 0).nBp).toBe(7)
+  expect(parseDepartureRow(row, 0)).not.toHaveProperty('nBp')
+  expect(() => parseDepartureRow([...row, 'nBp:i:x'], 0)).toThrow(
+    /not a departure row/,
+  )
+})

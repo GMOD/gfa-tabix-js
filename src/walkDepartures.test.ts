@@ -1,8 +1,10 @@
 import { LocalFile } from 'generic-filehandle2'
 
+import { formContradictions } from './formsCheck.ts'
 import { AmbiguousSequenceError } from './refNames.ts'
 import {
   NO_CALL_STATE,
+  crossedSpan,
   describeForm,
   formStateAt,
   structuralForms,
@@ -18,7 +20,11 @@ import { DepartureReadError } from './walkFile.ts'
 import { walkCut } from './walkRows.ts'
 
 import type { WalkDeparture } from './walkDeparture.ts'
-import type { ChainEvent, HaplotypeDepartures } from './walkDepartures.ts'
+import type {
+  ChainEvent,
+  Departure,
+  HaplotypeDepartures,
+} from './walkDepartures.ts'
 import type { FormsProgress, WholeFormsForRange } from './walkFile.ts'
 import type { WalkNode, WalkRun } from './walkRows.ts'
 
@@ -1620,5 +1626,230 @@ describe('a whole forms read', () => {
       exclude: ['DEL', 'SWAP'],
     })
     expect([read.start, read.end, read.whole]).toEqual([3000, 4000, true])
+  })
+})
+
+// A#1#c leaves R at the end of node 1 and takes it up at `rejoin`, `ownBp` further
+// along its contig, across a break that holds `nBp` N
+const broken = (ownBp: number, rejoin: string, nBp?: number) => ({
+  ...record('A#1#c', 100, ownBp, '+100', rejoin, ownBp),
+  ...(nBp === undefined ? {} : { nBp }),
+})
+const acrossGap = { ...plain, loaded: false, gap: true }
+
+describe('a gap in an assembly', () => {
+  test('makes the departure across it state no change, its N left out, with no call there', () => {
+    const read = (nBp?: number) => {
+      const [a] = departuresOf(
+        [walk('A#1#c', '+1'), walk('A#1#c', '+4 +5', { hapStart: 222 })],
+        [broken(122, '+700', nBp)],
+      )
+      return [a!.departures, calledOver(a!, 200, 600), calledOver(a!, 800, 900)]
+    }
+    const skip = { refStart: 100, refEnd: 700 }
+    expect(read()).toEqual([
+      [{ ...skip, altLength: 122, ...plain }],
+      true,
+      true,
+    ])
+    expect(read(100)).toEqual([
+      [{ ...skip, altLength: 22, ...acrossGap }],
+      false,
+      true,
+    ])
+  })
+
+  test('is no call where its two sides meet at one point, though all of it is N, beside a haplotype with an insertion there', () => {
+    const [a, i, p] = departuresOf(
+      [
+        walk('A#1#c', '+1'),
+        walk('A#1#c', '+2 +3', { hapStart: 200 }),
+        walk('I#1#c', '+1 +50 +2 +3'),
+        walk('P#1#c', '+1 +2 +3'),
+      ],
+      [broken(100, '+100', 100)],
+    )
+    expect(a!.departures).toEqual([
+      { refStart: 100, refEnd: 100, altLength: 0, ...acrossGap },
+    ])
+    expect([a, i, p].map(h => calledOver(h!, 100, 100))).toEqual([
+      false,
+      true,
+      true,
+    ])
+    const { forms } = structuralForms([a!, i!, p!], {
+      window: { start: 0, end: 700 },
+      floorBp: 50,
+      minCarriers: 1,
+    })
+    const together = forms.map(f => f.members)
+    expect(together).toContainEqual(['P#1'])
+    expect(together).toContainEqual(['I#1'])
+  })
+
+  test('is no call for an insertion where the walk stops at it or starts again past it, whichever way it goes on', () => {
+    for (const [rejoin, steps] of [
+      ['+700', '+4 +5'],
+      ['-1700', '-4 -3'],
+    ] as const) {
+      const read = (nBp?: number) => {
+        const [a] = departuresOf(
+          [walk('A#1#c', '+1'), walk('A#1#c', steps, { hapStart: 222 })],
+          [broken(122, rejoin, nBp)],
+        )
+        return a!
+      }
+      expect(read().gaps).toBeUndefined()
+      const a = read(100)
+      expect(a.gaps).toEqual([100, Number(rejoin.slice(1))])
+      expect([50, 100].map(at => calledOver(a, at, at))).toEqual([true, false])
+      const [, i] = departuresOf([
+        walk('B#1#c', '+1 +2'),
+        walk('I#1#c', '+1 +50 +2'),
+      ])
+      const { sites, forms } = structuralForms([a, i!], {
+        window: { start: 0, end: 600 },
+        floorBp: 50,
+        minCarriers: 1,
+      })
+      expect(sites.map(s => [s.refStart, s.refEnd])).toEqual([[100, 100]])
+      expect(forms.map(f => f.members)).toEqual([['I#1']])
+    }
+  })
+
+  // from node 1 to nodes 5 and 6, 1.6 kb off, and back to node 2: a visit to a far copy
+  test('on the way to a far copy or inside it leaves the visit one, of no known length', () => {
+    const steps = (gapAt: 'there' | 'inside') => {
+      const [there, inside] = gapAt === 'there' ? [50, 0] : [0, 50]
+      const gap = { missingBp: 50, nBp: 50 }
+      const [a] = departuresOf(
+        [
+          walk('A#1#c', '+1'),
+          walk('A#1#c', '+5', { hapStart: 100 + there }),
+          walk('A#1#c', '+6', { hapStart: 200 + there + inside }),
+          walk('A#1#c', '+2 +3', { hapStart: 350 }),
+        ],
+        [
+          {
+            ...record('A#1#c', 100, there, '+100', '+1700'),
+            ...(there > 0 ? gap : {}),
+          },
+          {
+            ...record('A#1#c', 200 + there, inside, '+1800', '+1800'),
+            ...(inside > 0 ? gap : {}),
+          },
+          record('A#1#c', 350, 0, '+1900', '+100'),
+        ],
+      )
+      return a!
+    }
+    for (const gapAt of ['there', 'inside'] as const) {
+      const a = steps(gapAt)
+      expect(a.departures).toContainEqual({
+        refStart: 100,
+        refEnd: 100,
+        altLength: 200,
+        ...acrossGap,
+      })
+      expect(a.departures.every(d => d.gap)).toBe(true)
+      expect(calledOver(a, 300, 500)).toBe(true)
+    }
+  })
+
+  test('of any length reads alike, since how many N there are is a placeholder', () => {
+    const read = (nBp: number) =>
+      ['+700', '+1700', '+100', '-1800'].map(rejoin =>
+        departuresOf(
+          [
+            walk('A#1#c', '+1'),
+            walk('A#1#c', rejoin === '-1800' ? '-5' : '+5', {
+              hapStart: 122 + nBp,
+            }),
+            walk('A#1#c', '+2 +3', { hapStart: 222 + nBp }),
+          ],
+          [
+            broken(22 + nBp, rejoin, nBp),
+            record(
+              'A#1#c',
+              222 + nBp,
+              0,
+              rejoin === '-1800' ? '-1700' : '+1800',
+              '+100',
+            ),
+          ],
+        ),
+      )
+    expect(read(100_000)).toEqual(read(10))
+  })
+
+  test('joins no change beside it, nor two either side of it', () => {
+    const insertion = (at: number) => ({
+      refStart: at,
+      refEnd: at,
+      altLength: 300,
+      ...plain,
+    })
+    const haplotype = (name: string, departures: Departure[], gaps = {}) => ({
+      haplotype: name,
+      covered: [[0, 1800]] as [number, number][],
+      departures,
+      ...gaps,
+    })
+    const read = [
+      haplotype('P#1', []),
+      haplotype('I#1', [insertion(100)]),
+      haplotype(
+        'A#1',
+        [
+          insertion(100),
+          { refStart: 120, refEnd: 700, altLength: 0, ...acrossGap },
+        ],
+        { gaps: [120, 700] },
+      ),
+      haplotype(
+        'B#1',
+        [
+          insertion(100),
+          { refStart: 120, refEnd: 120, altLength: 0, ...acrossGap },
+          insertion(140),
+        ],
+        { gaps: [120, 120] },
+      ),
+    ]
+    const options = {
+      window: { start: 0, end: 1800 },
+      floorBp: 50,
+      minCarriers: 1,
+    }
+    const result = structuralForms(read, options)
+    expect(
+      Object.fromEntries(
+        result.forms.map(f => [
+          f.members.join(),
+          f.marks.map(m => m.altLength),
+        ]),
+      ),
+    ).toEqual({
+      'P#1': [],
+      'I#1': [300],
+      'A#1': [300],
+      'B#1': [300, 300],
+    })
+    expect(formContradictions(read, result, options)).toEqual([])
+  })
+
+  test('widens no window to its far end', () => {
+    const window = { start: 0, end: 500 }
+    const past = { refStart: 400, refEnd: 9000, altLength: 0, ...plain }
+    const reach = (d: Departure) =>
+      crossedSpan(
+        [{ haplotype: 'A#1', covered: [[0, 9000]], departures: [d] }],
+        window,
+      )
+    expect(reach(past)).toEqual({ start: 0, end: 9000 })
+    expect(reach({ ...past, loaded: false })).toEqual({ start: 0, end: 9000 })
+    expect(reach({ ...past, ...acrossGap, loaded: false, gap: true })).toEqual(
+      window,
+    )
   })
 })

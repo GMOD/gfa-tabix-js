@@ -79,6 +79,9 @@ export interface GapTable {
     kinds: Uint8Array
     bp: Float64Array
     missingBp: Float64Array
+    // the part of missingBp that is N in the path's contig; absent from tables
+    // another source builds
+    nBp?: Float64Array
     before: Float64Array
     after: Float64Array
     stepOffsets: Int32Array
@@ -102,6 +105,9 @@ export interface DepartureTable {
   hapStarts: Float64Array
   ownBp: Float64Array
   missingBp: Float64Array
+  // the part of missingBp that is N in the path's contig; absent from tables
+  // another source builds
+  nBp?: Float64Array
   leavePos: Float64Array
   leaveReversed: Uint8Array
   leavePasses: Int32Array

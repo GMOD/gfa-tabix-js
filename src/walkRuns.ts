@@ -44,10 +44,11 @@ export type EndKind = (typeof END_KINDS)[number]
  * for a `before` end and its rejoin for an `after` one, `reversed` 1 where
  * that step runs against the reference, `ownBp` the walk's bp between the
  * fragment's stretch and that step, a lead or tail included, and
- * `missingBp` the part between the contig's W lines. For `nowhere`, `ownBp`
+ * `missingBp` the part between the contig's W lines and `nBp` the part of
+ * that which is N in the haplotype's assembly. For `nowhere`, `ownBp`
  * is the rest of the run the read holds past the stretch, all of it off the
  * reference; for `edge` it is NaN. For both, `pos` is NaN and `reversed` and
- * `missingBp` are 0.
+ * `missingBp` and `nBp` are 0.
  */
 export interface WalkEnds {
   kinds: Uint8Array
@@ -55,6 +56,9 @@ export interface WalkEnds {
   reversed: Uint8Array
   ownBp: Float64Array
   missingBp: Float64Array
+  // the part of missingBp that is N in the path's contig; absent from tables
+  // another source builds
+  nBp?: Float64Array
 }
 
 /**
@@ -114,6 +118,9 @@ export interface WalkRuns {
     hapStarts: Float64Array
     ownBp: Float64Array
     missingBp: Float64Array
+    // the part of missingBp that is N in the path's contig; absent from tables
+    // another source builds
+    nBp?: Float64Array
     leavePos: Float64Array
     leaveReversed: Uint8Array
     rejoinPos: Float64Array
@@ -635,6 +642,7 @@ interface Departed {
   reversed: boolean
   ownBp: number
   missingBp: number
+  nBp?: number
 }
 
 interface Fragment {
@@ -673,6 +681,7 @@ interface Departing {
   hapStart: number
   ownBp: number
   missingBp: number
+  nBp?: number
   leavePos: number
   leaveReversed: boolean
   rejoinPos: number
@@ -695,6 +704,7 @@ function departingTable(departing: Departing[]): WalkRuns['departing'] {
     hapStarts: Float64Array.from(sorted, d => d.hapStart),
     ownBp: Float64Array.from(sorted, d => d.ownBp),
     missingBp: Float64Array.from(sorted, d => d.missingBp),
+    nBp: Float64Array.from(sorted, d => d.nBp ?? 0),
     leavePos: Float64Array.from(sorted, d => d.leavePos),
     leaveReversed: Uint8Array.from(sorted, d => (d.leaveReversed ? 1 : 0)),
     rejoinPos: Float64Array.from(sorted, d => d.rejoinPos),
@@ -713,6 +723,7 @@ const departed = (
         reversed: leave ? d.rejoinReversed : d.leaveReversed,
         ownBp: d.ownBp,
         missingBp: d.missingBp,
+        nBp: d.nBp,
       }
     : undefined
 
@@ -1005,13 +1016,14 @@ const byWalk = (refName: string) => (a: Fragment, b: Fragment) =>
   Number(b.name === refName) - Number(a.name === refName) ||
   (a.name < b.name ? -1 : a.name > b.name ? 1 : a.start - b.start)
 
-function endsTable(n: number): WalkEnds {
+function endsTable(n: number): Required<WalkEnds> {
   return {
     kinds: new Uint8Array(n),
     pos: new Float64Array(n),
     reversed: new Uint8Array(n),
     ownBp: new Float64Array(n),
     missingBp: new Float64Array(n),
+    nBp: new Float64Array(n),
   }
 }
 
@@ -1063,7 +1075,7 @@ function runsTables(
   const before = endsTable(n)
   const after = endsTable(n)
   const setEnd = (
-    ends: WalkEnds,
+    ends: Required<WalkEnds>,
     p: number,
     d: Departed | undefined,
     at: number,
@@ -1086,6 +1098,7 @@ function runsTables(
     ends.reversed[p] = d?.reversed === true ? 1 : 0
     ends.ownBp[p] = d ? d.ownBp : kind === 'nowhere' ? readBp : Number.NaN
     ends.missingBp[p] = d ? d.missingBp : 0
+    ends.nBp[p] = d?.nBp ?? 0
   }
   fragments.forEach((f, p) => {
     f.stretches.forEach((s, k) => {
@@ -1181,6 +1194,7 @@ export function fragmentRuns(
               : departures.leaveReversed[k]) === 1,
           ownBp: departures.ownBp[k]!,
           missingBp: departures.missingBp[k]!,
+          nBp: departures.nBp?.[k],
         }
   const fragments: Fragment[] = walks.names.map((name, p) => {
     const from = walks.offsets[p]!
@@ -1305,6 +1319,7 @@ export function fragmentRuns(
             hapStart: departures.hapStarts[k]!,
             ownBp: departures.ownBp[k]!,
             missingBp: departures.missingBp[k]!,
+            nBp: departures.nBp?.[k],
             leavePos: departures.leavePos[k]!,
             leaveReversed: departures.leaveReversed[k] === 1,
             rejoinPos: departures.rejoinPos[k]!,

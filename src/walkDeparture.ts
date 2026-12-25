@@ -17,6 +17,10 @@ export interface WalkDeparture {
   ownBp: number
   // the part of ownBp between the contig's W lines, which the graph lacks
   missingBp: number
+  // the part of missingBp that is N in the haplotype's assembly: what lies
+  // across a run of N is not known, its length included, so the contig is not
+  // to be read on through one. Absent where the file states none
+  nBp?: number
   leavePos: number
   leaveReversed: boolean
   // how many times the reference's paths pass the end's node: above 1, the
@@ -182,9 +186,18 @@ const strand = (field: string | undefined, row: string[]) => {
   return field === '-'
 }
 
+const N_TAG = 'nBp:i:'
+
+function taggedN(cols: string[], from: number) {
+  const tag = cols.slice(from + 12).find(col => col.startsWith(N_TAG))
+  return tag === undefined
+    ? {}
+    : { nBp: count(tag.slice(N_TAG.length), cols, 1) }
+}
+
 // A record row's columns, `departure path hapStart ownBp missingBp leavePos
-// leaveStrand leavePasses rejoinPos rejoinStrand rejoinPasses`, from its kind
-// at `from`; a row that is not one throws
+// leaveStrand leavePasses rejoinPos rejoinStrand rejoinPasses ownTiles` and its
+// tags, from its kind at `from`; a row that is not one throws
 export function parseDepartureRow(cols: string[], from = 3): WalkDeparture {
   const n = (k: number) => count(cols[from + k], cols)
   const passes = (k: number) => count(cols[from + k], cols, 1)
@@ -200,6 +213,7 @@ export function parseDepartureRow(cols: string[], from = 3): WalkDeparture {
     rejoinReversed: strand(cols[from + 9], cols),
     rejoinPasses: passes(10),
     fromSteps: false,
+    ...taggedN(cols, from),
   }
 }
 

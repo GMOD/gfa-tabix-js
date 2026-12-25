@@ -102,8 +102,8 @@ and what reading one in full means.
 ### Columns of `departing`
 
 - `departing` has the columns of the cut's departure table: `names`,
-  `hapStarts`, `ownBp`, `missingBp`, `leavePos`, `leaveReversed`, `rejoinPos`
-  and `rejoinReversed`
+  `hapStarts`, `ownBp`, `missingBp`, `nBp`, `leavePos`, `leaveReversed`,
+  `rejoinPos` and `rejoinReversed`
 - With `departing`, a host can tell a walk that jumps over the whole window from
   a haplotype with no walk there
 
@@ -135,13 +135,14 @@ The other columns of an end depend on its kind:
 | `reversed`  | 1 where the step at `pos` runs against the reference       | 0      | 0                                                                 |
 | `ownBp`     | The walk's bp between the fragment's stretch and that step | NaN    | The rest of the run past the stretch, all of it off the reference |
 | `missingBp` | The part of `ownBp` between the contig's W lines           | 0      | 0                                                                 |
+| `nBp`       | The part of `missingBp` that is N in the walk's assembly   | 0      | 0                                                                 |
 
 ## Where a run lies on its contig
 
 `ownRuns(runs)` lists each place where a fragment leaves the reference for
 sequence of the walk's own. Call it to place a run on the walk's contig. Its
 rows have the columns of the cut's departure table: `names`, `hapStarts`,
-`ownBp`, `missingBp`, `leavePos`, `leaveReversed`, `rejoinPos` and
+`ownBp`, `missingBp`, `nBp`, `leavePos`, `leaveReversed`, `rejoinPos` and
 `rejoinReversed`.
 
 A row comes from one of two places:
@@ -158,6 +159,7 @@ A row comes from one of two places:
 | `rejoinPos` | The next stretch's start, or its end where the walk takes it against the reference | The end's                            |
 | `ownBp`     | The stretch's `offBefore`                                                          | The end's                            |
 | `missingBp` | 0                                                                                  | The end's                            |
+| `nBp`       | 0                                                                                  | The end's                            |
 
 - `hapStarts` is where the own sequence starts on the contig
 - The leave is the end of the stretch before the own sequence, or that stretch's

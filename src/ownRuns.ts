@@ -8,6 +8,7 @@ interface OwnRow {
   hapStart: number
   own: number
   missing: number
+  n: number
   leave: number
   leaveAgainst: number
   rejoin: number
@@ -24,9 +25,9 @@ interface OwnRow {
  * and the bp of the stretches and runs before it; for an end, the
  * fragment's end less its tail. A stretch is left at its end, or its start
  * where the walk takes it against the reference, and rejoined at its start,
- * or its end where taken against it; an end's rejoin, own bp and missing bp
- * are the end's. A run's `missingBp` is 0, since a fragment lies on one W
- * line.
+ * or its end where taken against it; an end's rejoin, own bp, missing bp and
+ * `nBp` are the end's. A run's `missingBp` is 0, since a fragment lies on one
+ * W line.
  */
 export function ownRuns({
   walks,
@@ -36,6 +37,7 @@ export function ownRuns({
   const hapStarts: number[] = []
   const ownBp: number[] = []
   const missingBp: number[] = []
+  const nBp: number[] = []
   const leavePos: number[] = []
   const leaveReversed: number[] = []
   const rejoinPos: number[] = []
@@ -45,6 +47,7 @@ export function ownRuns({
     hapStarts.push(row.hapStart)
     ownBp.push(row.own)
     missingBp.push(row.missing)
+    nBp.push(row.n)
     leavePos.push(row.leave)
     leaveReversed.push(row.leaveAgainst)
     rejoinPos.push(row.rejoin)
@@ -71,6 +74,7 @@ export function ownRuns({
           hapStart: at,
           own,
           missing: 0,
+          n: 0,
           leave: leaveOf(k - 1),
           leaveAgainst: stretches.against[k - 1]!,
           rejoin: rejoinOf(k),
@@ -84,6 +88,7 @@ export function ownRuns({
         hapStart: walks.ends[p]! - walks.tailBp[p]!,
         own: after.ownBp[p]!,
         missing: after.missingBp[p]!,
+        n: after.nBp?.[p] ?? 0,
         leave: leaveOf(last),
         leaveAgainst: stretches.against[last]!,
         rejoin: after.pos[p]!,
@@ -96,6 +101,7 @@ export function ownRuns({
     hapStarts: Float64Array.from(hapStarts),
     ownBp: Float64Array.from(ownBp),
     missingBp: Float64Array.from(missingBp),
+    nBp: Float64Array.from(nBp),
     leavePos: Float64Array.from(leavePos),
     leaveReversed: Uint8Array.from(leaveReversed),
     rejoinPos: Float64Array.from(rejoinPos),

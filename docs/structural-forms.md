@@ -46,6 +46,9 @@ result.forms.map(f => formTag(f, result))
   - `covered`, the reference one of its walks spans
   - `passedTwice`, the reference it passes two or more times, such as a tandem
     copy, absent where there is none
+  - `gaps`, the places where its walks stop at a
+    [gap in its assembly](cut.md#gaps-in-an-assembly) or start again past one,
+    absent where there are none
 - A visit to a far copy is an insertion where the walk leaves for it, with the
   copy a second pass over the reference it lies on
   - A walk makes one where a short stretch of a contig aligns to a copy
@@ -84,7 +87,14 @@ site sums its changes. A departure over contig the read did not load, between
 two pieces of a walk the read holds, has `loaded: false`: its sides are sums
 over that contig, which may hold any number of changes, so it makes no mark and
 its haplotype has no call where it lies, as for a change past an edge.
-`getWholeFormsForRange` reads on to the changes' far ends instead:
+
+So does a departure across a [gap in the assembly](cut.md#gaps-in-an-assembly),
+which has `gap: true` too, and whose `altLength` leaves the N out. A haplotype's
+`gaps` lists the places where its walks stop at a gap or start again past one,
+and a site at such a point has no call either.
+
+For the changes past an edge, `getWholeFormsForRange` reads on to their far
+ends:
 
 ```ts
 const read = await walks.getWholeFormsForRange(
@@ -108,6 +118,8 @@ const result = structuralForms(read.haplotypes, { window: read })
 - A departure with `loaded: false` whose far end lies past `maxBp` widens
   nothing. The other changes are still read whole, and its haplotype has no call
   where it lies
+- A departure with `gap: true` never widens the read, since no read shows it
+  whole
 - `exclude` names samples whose changes widen nothing, as `structuralForms`
   takes it
 - `crossedSpan(haplotypes, window)` is one widening step on departures you
@@ -265,6 +277,9 @@ Forms that become identical at a higher floor merge.
   site that is not `edge`, or every site is `edge`. Since a copy the haplotype
   walks twice takes its call at the sites inside the copy, a haplotype whose
   tandem copy covers every site that is not `edge` is unplaced
+- A haplotype is placed by the sites it has a call at. One with a gap or a
+  contig's end over the rest of the window can so be in the form with no change,
+  which its `covered` and `departures` show
 - A drawing of the forms draws every site, `edge` ones included, and a
   haplotype's `no call` there as no call. Before 14.0.0 no form stated anything
   at an `edge` site

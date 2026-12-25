@@ -4432,6 +4432,48 @@ test('tags a reader does not know are ignored on any row and header line', async
   expect(await attached(tagged(farAttach))).toEqual(await attached(farAttach))
 })
 
+// G in two lines, 0-8 and 12-24, with 4 bp between them the graph lacks, 3 of them N
+test("how many of a departure's missing bp are N reaches the cut's departures and the ends of the runs, and is 0 where no row says", async () => {
+  const lines = new Map([
+    [
+      'R#0#chr 16 walk G#1#g 0 8 1 3 12 .',
+      'R#0#chr 16 walk G#1#g 12 12 0 3 12 .',
+    ],
+    [farAttach[0]!, `${farAttach[0]} revisited:i:0`],
+  ])
+  const row = 'R#0#chr 0 24 departure G#1#g 4 4 0 4 + 1 20 + 1 0'
+  const lacking = 'R#0#chr 0 24 departure G#1#g 4 8 4 4 + 1 20 + 1 0'
+  expect(farAttach).toEqual(expect.arrayContaining([...lines.keys(), row]))
+  const counted = async (tag: string) => {
+    const file = inline(
+      farAttach.map(line =>
+        line === row ? lacking + tag : (lines.get(line) ?? line),
+      ),
+    )
+    const { graph, kept, fragments, departures } = await file.getCutForRange(
+      'R#0#chr',
+      0,
+      40,
+      { context: 0 },
+    )
+    const cut = graph.tables(kept, fragments, departures).departures
+    const { walks } = await file.getRunsForRange('R#0#chr', 0, 40)
+    const of = (names: string[], nBp: Float64Array | undefined) =>
+      names.flatMap((name, k) => (name === 'G#1#g' ? [nBp?.[k]] : []))
+    return {
+      cut: of(cut.names, cut.nBp),
+      after: of(walks.names, walks.after.nBp),
+      before: of(walks.names, walks.before.nBp),
+    }
+  }
+  expect(await counted(' nBp:i:3')).toEqual({
+    cut: [3],
+    after: [3, 0],
+    before: [0, 3],
+  })
+  expect(await counted('')).toEqual({ cut: [0], after: [0, 0], before: [0, 0] })
+})
+
 // `stays` with the #walks line's graph:Z: and leftout:i: and without: the
 // header returns them where the file states them, and both cut alike
 test('a file that states its graph and the lines it leaves out cuts as one that does not', async () => {
@@ -4701,5 +4743,11 @@ describe('departure records at a window edge', () => {
 
   test('a tandem copy joined inside the window widens it to the start of the stretch it copies', () => {
     expect(reach(record(1500, 900))).toEqual({ start: 900, end: 2000 })
+  })
+
+  test('a gap in an assembly crossing an edge widens nothing', () => {
+    const gap = { ...record(1500, 9000, 122), missingBp: 122 }
+    expect(reach(gap)).toEqual({ start: 1000, end: 9000 })
+    expect(reach({ ...gap, nBp: 100 })).toEqual(window)
   })
 })
