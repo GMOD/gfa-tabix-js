@@ -1,3 +1,22 @@
+## [14.5.0](https://github.com/GMOD/gfa-tabix-js/compare/v14.4.2...v14.5.0) (2026-12-25)
+
+### Features
+
+- A departure across a gap in an assembly says so ([9e70216](https://github.com/GMOD/gfa-tabix-js/commit/9e70216fde8ea4b00669d0a9f62c053ac4ba595f))
+
+  - `nBp`, on a departure and in the `departures`, `gaps`, run-end and `ownRuns`
+    tables, is how many of its `missingBp` are N in the haplotype's assembly, from
+    a walk file's `nBp:i:` tag. The length of a run of N is often a placeholder,
+    so don't join the two sides of one
+  - `getFormsForRange` and `walkDepartures` give such a departure `gap: true` and
+    `loaded: false`, and leave the N out of its `altLength`. `structuralForms`
+    makes no mark of it, and `getWholeFormsForRange` doesn't widen to its far end
+  - A haplotype's `gaps` lists where its walks stop at one or start again past it.
+    `calledOver` makes no call across a gap or at such a point
+  - `getHeader()` has `nRuns`, how many runs of N the file's writer read a list
+    of. Where it is undefined, a departure with no `nBp` says nothing about N
+  - A file with neither tag reads as before
+
 ## [14.4.2](https://github.com/GMOD/gfa-tabix-js/compare/v14.4.1...v14.4.2) (2026-12-24)
 
 ### Bug Fixes
