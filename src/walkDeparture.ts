@@ -127,6 +127,12 @@ export function departureKind(
       : 'forward'
 }
 
+// Whether the graph lacks some of the contig a departure runs over: a run of N
+// in the assembly, or sequence the graph's builder left out. That contig may
+// be the reference's own sequence, so the departure is no change
+export const lacksContig = (d: Pick<WalkDeparture, 'missingBp'>) =>
+  d.missingBp > 0
+
 // The bases of S a departure covers, from the base beside one breakpoint to
 // the base beside the other, [lo, hi), as its record is filed
 export function departureStretch(d: DepartureEnds): [number, number] {

@@ -169,7 +169,7 @@ const isSmall = (d: Departure) =>
   d.refEnd - d.refStart < STRUCTURAL_BP && d.altLength < STRUCTURAL_BP
 
 // Departures under STRUCTURAL_BP on both sides join only one another, and the
-// rest only one another, neither across a gap in the assembly
+// rest only one another, neither across a departure with `gap`
 function joined(departures: Departure[], joinBp: number) {
   const structural = departures
     .filter(

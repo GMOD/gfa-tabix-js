@@ -377,9 +377,9 @@ call over `start`-`end`. It needs `covered` to hold the span and each stretch of
 `window` where one is given. A site holding a whole copy is entered and left
 once, as VCF callers see it; a site inside a copy is passed twice. A span that
 one of the haplotype's departures with `loaded: false` touches has no call: the
-read did not load the walk there, or it crosses a
-[gap in the assembly](cut.md#gaps-in-an-assembly). Nor has a point that `gaps`
-lists, where a walk stops at such a gap.
+read did not load the walk there, or the departure has `gap: true`, whose two
+sides [cannot be compared](structural-forms.md#reading-changes-whole). Nor has a
+point that `gaps` lists, where a walk stops at such a departure.
 
 ```ts
 import { calledOver } from '@gmod/gfa-tabix'

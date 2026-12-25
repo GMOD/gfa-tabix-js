@@ -15,7 +15,12 @@ import {
   NONE,
   WalkRowError,
 } from './walkChunk.ts'
-import { adjacentSteps, departureStretch, squeezer } from './walkDeparture.ts'
+import {
+  adjacentSteps,
+  departureStretch,
+  lacksContig,
+  squeezer,
+} from './walkDeparture.ts'
 import { chainCrossings } from './walkDepartures.ts'
 import { consecutivePieces, edgeKey } from './walkRows.ts'
 
@@ -1347,6 +1352,14 @@ export function runEvents(runs: WalkRuns, p: number, ends = false) {
     runs.refName,
   )
   const events: ChainEvent[] = []
+  // the own bp of an end, as walkDepartures reads a departure's
+  const ownOf = (end: WalkEnds): ChainEvent => ({
+    kind: 'own',
+    bp: end.ownBp[p]! - (end.nBp?.[p] ?? 0),
+    ...(lacksContig({ missingBp: end.missingBp[p]! })
+      ? { loaded: false, gap: true }
+      : {}),
+  })
   if (ends && endRejoins(walks.before.kinds[p]!)) {
     const pos = walks.before.pos[p]!
     events.push(
@@ -1356,7 +1369,7 @@ export function runEvents(runs: WalkRuns, p: number, ends = false) {
         hi: pos,
         reversed: walks.before.reversed[p] === 1,
       },
-      { kind: 'own', bp: walks.before.ownBp[p]! },
+      ownOf(walks.before),
     )
   }
   let held: Extract<ChainEvent, { kind: 'on' }> | undefined
@@ -1387,10 +1400,12 @@ export function runEvents(runs: WalkRuns, p: number, ends = false) {
   }
   if (ends && endRejoins(walks.after.kinds[p]!)) {
     const pos = walks.after.pos[p]!
-    events.push(
-      { kind: 'own', bp: walks.after.ownBp[p]! },
-      { kind: 'on', lo: pos, hi: pos, reversed: walks.after.reversed[p] === 1 },
-    )
+    events.push(ownOf(walks.after), {
+      kind: 'on',
+      lo: pos,
+      hi: pos,
+      reversed: walks.after.reversed[p] === 1,
+    })
   }
   return events
 }

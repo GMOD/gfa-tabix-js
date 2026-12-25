@@ -46,9 +46,8 @@ result.forms.map(f => formTag(f, result))
   - `covered`, the reference one of its walks spans
   - `passedTwice`, the reference it passes two or more times, such as a tandem
     copy, absent where there is none
-  - `gaps`, the places where its walks stop at a
-    [gap in its assembly](cut.md#gaps-in-an-assembly) or start again past one,
-    absent where there are none
+  - `gaps`, the places where its walks stop at a departure with `gap: true` or
+    start again past one, absent where there are none
 - A visit to a far copy is an insertion where the walk leaves for it, with the
   copy a second pass over the reference it lies on
   - A walk makes one where a short stretch of a contig aligns to a copy
@@ -67,6 +66,8 @@ result.forms.map(f => formTag(f, result))
   `stepBudget`
 - `getFormsForRange` also takes `byteBudget`, and throws a `RegionTooLargeError`
   past either budget
+- `referenceGaps` takes the runs of N in the reference sequence, as
+  `[start, end]` pairs. A departure that leaves one out states no change
 - Its other options are `departureByteBudget`, `referenceSample`, `signal` and
   `onProgress` (see [Progress](#progress))
 - `getFormsForRange` reads no abridged walk in full. It returns the departures
@@ -88,10 +89,25 @@ two pieces of a walk the read holds, has `loaded: false`: its sides are sums
 over that contig, which may hold any number of changes, so it makes no mark and
 its haplotype has no call where it lies, as for a change past an edge.
 
-So does a departure across a [gap in the assembly](cut.md#gaps-in-an-assembly),
-which has `gap: true` too, and whose `altLength` leaves the N out. A haplotype's
-`gaps` lists the places where its walks stop at a gap or start again past one,
-and a site at such a point has no call either.
+So does a departure whose two sides cannot be compared, which has `gap: true`
+too:
+
+- One across a [gap in the assembly](cut.md#gaps-in-an-assembly), whose
+  `altLength` leaves the N out
+- One over contig the graph left out (`missingBp`). Minigraph-Cactus leaves out
+  a stretch of 10 kb or more that it aligned nowhere, and that stretch can be
+  the reference's own sequence. At chr2:88,807,032-88,817,606 HPRC's v2.1 graph
+  lacks 10,571 bp of HG00128#2 that match GRCh38 at all but 5 bases
+- One that leaves out a run of N in the reference, where `referenceGaps` lists
+  it. How long the reference is there is not known
+- One that leaves or rejoins the reference under 50 bp from where its walk stops
+  at one of these, and the next one as near to that. A graph's builder may match
+  1 to 4 bp between contig it left out and the next jump, and the jump would
+  then read as a deletion. Arabidopsis Rabacal-1 has 2 bp at Chr2:3,557,246,
+  after 482 kb its graph lacks, and the 1,343 bp it jumps next are in those
+
+A haplotype's `gaps` lists the places where its walks stop at such a departure
+or start again past one, and a site at such a point has no call either.
 
 For the changes past an edge, `getWholeFormsForRange` reads on to their far
 ends:

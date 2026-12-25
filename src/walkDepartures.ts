@@ -1,5 +1,5 @@
 import { panSNHaplotypeOrSample } from './util.ts'
-import { departureKind } from './walkDeparture.ts'
+import { departureKind, lacksContig } from './walkDeparture.ts'
 
 import type { WalkDeparture } from './walkDeparture.ts'
 import type { WalkFragment, WalkNode } from './walkRows.ts'
@@ -14,9 +14,11 @@ import type { WalkFragment, WalkNode } from './walkRows.ts'
  * load: its sides are then sums over unread contig, which may hold any
  * number of changes and stretches on R, and `invertedBp`, `repeatedBp` and
  * `copied` count only what the read holds. Such a departure states no
- * change. So does one across a gap in the haplotype's assembly, a run of N,
- * which has `gap` too: no read shows what lies there, and `altLength` leaves
- * the N out.
+ * change. Nor does one whose two sides no read can compare, which has `gap`
+ * too: it crosses a run of N in the haplotype's assembly, contig the graph
+ * left out, or a run of N in R (WalkDeparturesOptions), or it lies under
+ * STRUCTURAL_BP of R from where its path stops at one of these. `altLength`
+ * leaves the assembly's N out.
  */
 export interface Departure {
   refStart: number
@@ -36,7 +38,7 @@ export interface Departure {
  * `passedTwice` spans the R the haplotype passes two or more times, such as
  * a tandem copy or a stretch it walks forward and again inverted, in order;
  * absent where there is none. `gaps` lists the places on R where its walks stop
- * at a gap in its assembly or start again past one, in order; absent where
+ * at a departure with `gap` or start again past one, in order; absent where
  * there are none.
  */
 export interface HaplotypeDepartures {
@@ -59,9 +61,9 @@ export interface DepartureSource {
 // against it, or runs `bp` of its own, `loaded` false where the read did not
 // load all of it. `at` is the `hapStart` of the departure it was read from,
 // and `visit` marks one that stands for a visit to a far copy
-// (withoutFarVisits). `gap` marks one that holds a run of N, not loaded
-// either, whose `bp` leaves the N out, since how many there are is often a
-// placeholder
+// (withoutFarVisits). `gap` marks one that holds contig the graph left out,
+// not loaded either, whose `bp` leaves any N out, since how many there are is
+// often a placeholder
 export type ChainEvent =
   | { kind: 'on'; lo: number; hi: number; reversed: boolean }
   | {
@@ -98,6 +100,86 @@ type Item = { hap: [number, number] } & (
 
 const onR = (start: number) => !Number.isNaN(start)
 
+export interface WalkDeparturesOptions {
+  // the runs of N in R, as `[start, end]`: how long R is across one is not
+  // known, so a departure that leaves one out states no change
+  referenceGaps?: readonly (readonly [number, number])[]
+}
+
+// A departure under this on both sides is one no mark states alone, and two
+// nearer than this on R are read as one change (structuralForms' `joinBp`)
+export const STRUCTURAL_BP = 50
+
+const refOf = (d: Departure) => d.refEnd - d.refStart
+
+// A departure that changes R's length, walks R against it or walks it again,
+// or runs over contig the read did not load; one that runs as many bp of its
+// own as it leaves out of R and does none of these says nothing a mark states
+export const isStructural = (d: Departure) =>
+  d.altLength !== refOf(d) ||
+  d.invertedBp > 0 ||
+  d.repeatedBp > 0 ||
+  d.loaded === false
+
+export const isSmall = (d: Departure) =>
+  refOf(d) < STRUCTURAL_BP && d.altLength < STRUCTURAL_BP
+
+// Gives `gap` to a haplotype's departures that would join one with it, or each
+// other from it on, as structuralForms joins them: small ones among themselves,
+// and the rest. On R, under STRUCTURAL_BP lie between them and where a walk
+// stops, too little to say that what they leave out is not in the contig that
+// nothing shows. A builder may match 1 to 4 bp between contig it left out and
+// the next jump, which would then read as a deletion. Returns their ends
+function spreadGap(departures: Departure[], gaps: number[]) {
+  const beside: number[] = []
+  for (const small of [true, false]) {
+    const ends = departures
+      .filter(d => !d.gap && isStructural(d) && isSmall(d) === small)
+      .flatMap(d => [
+        { at: d.refStart, d },
+        { at: d.refEnd, d },
+      ])
+      .sort((a, b) => a.at - b.at)
+    const places = [...gaps]
+    // those it adds are read in turn
+    for (const place of places) {
+      let i = firstPast(ends, place - STRUCTURAL_BP)
+      for (; i < ends.length && ends[i]!.at < place + STRUCTURAL_BP; i++) {
+        const { d } = ends[i]!
+        if (!d.gap) {
+          d.loaded = false
+          d.gap = true
+          places.push(d.refStart, d.refEnd)
+          beside.push(d.refStart, d.refEnd)
+        }
+      }
+    }
+  }
+  return beside
+}
+
+// The first of `ends`, in order, that lies past `at`
+function firstPast(ends: readonly { at: number }[], at: number) {
+  let [low, high] = [0, ends.length]
+  while (low < high) {
+    const mid = (low + high) >> 1
+    if (ends[mid]!.at > at) {
+      high = mid
+    } else {
+      low = mid + 1
+    }
+  }
+  return low
+}
+
+// Whether the R from `start` to `end` holds some of a run of N, which a point
+// never does
+export const overGap = (
+  start: number,
+  end: number,
+  referenceGaps: WalkDeparturesOptions['referenceGaps'] = [],
+) => start < end && referenceGaps.some(([a, b]) => a < end && b > start)
+
 /**
  * Each haplotype's departures from R, `refName`, read off a cut: its
  * departures, every one over the drawn stretch, give where each path leaves
@@ -121,6 +203,7 @@ const onR = (start: number) => !Number.isNaN(start)
 export function walkDepartures(
   { fragments, departures, nodes }: DepartureSource,
   refName: string,
+  { referenceGaps }: WalkDeparturesOptions = {},
 ) {
   const length = (id: number) => {
     const node = nodes.get(id)
@@ -167,12 +250,12 @@ export function walkDepartures(
     const visits = withoutFarVisits(chain)
     readPath(visits, read.h)
     const gaps = items.flatMap(item =>
-      'departure' in item && (item.departure.nBp ?? 0) > 0
+      'departure' in item && lacksContig(item.departure)
         ? [item.departure.leavePos, item.departure.rejoinPos]
         : [],
     )
     if (gaps.length > 0) {
-      read.h.gaps = [...(read.h.gaps ?? []), ...gaps].sort((a, b) => a - b)
+      read.h.gaps = (read.h.gaps ?? []).concat(gaps)
     }
     read.chains.push(chain)
     read.jumps.push({
@@ -183,6 +266,18 @@ export function walkDepartures(
     })
   }
   return [...byHaplotype.values()].map(({ h, chains, jumps }) => {
+    for (const d of h.departures) {
+      if (overGap(d.refStart, d.refEnd, referenceGaps)) {
+        d.loaded = false
+        d.gap = true
+        h.gaps = (h.gaps ?? []).concat(d.refStart, d.refEnd)
+      }
+    }
+    if (h.gaps) {
+      h.gaps = h.gaps
+        .concat(spreadGap(h.departures, h.gaps))
+        .sort((a, b) => a - b)
+    }
     h.departures.sort((a, b) => a.refStart - b.refStart || a.refEnd - b.refEnd)
     h.covered = coveredOnce(h.covered)
     const twice = passesTwice(chains, jumps)
@@ -247,7 +342,7 @@ function passesTwice(chains: ChainEvent[][], jumps: Jumps[]) {
  * straddling its end, is passed twice. Under a departure not loaded, the R
  * may be walked in the contig the read lacks, or in a piece it holds that
  * the path walks the other way. Nor is there a call at a point where a walk
- * stops at a gap in the assembly: what others have inserted there may be in it.
+ * stops at a departure with `gap`: what others have inserted there may be in it.
  */
 export function calledOver(
   h: Pick<HaplotypeDepartures, 'covered' | 'passedTwice'> &
@@ -416,7 +511,7 @@ function pathEvents(items: Item[], length: (id: number) => number) {
           reversed: d.leaveReversed,
           own: d.ownBp - (d.nBp ?? 0),
           at: d.hapStart,
-          gap: (d.nBp ?? 0) > 0,
+          gap: lacksContig(d),
         },
         {
           hap: d.hapStart + d.ownBp,
@@ -659,7 +754,7 @@ function withoutFarVisits(events: ChainEvent[]): FarVisits {
     let last = from.e
     // the bp walked since the last stretch the other way, where they hold a
     // stretch of the visit, whether the read loaded the way there, and whether
-    // any of it crosses a gap in the assembly
+    // any of it crosses contig the graph left out
     let visiting: { bp: number; loaded: boolean; gap: boolean } | undefined
     const endCopy = () => {
       if (copy.length > 0) {

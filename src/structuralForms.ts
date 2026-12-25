@@ -1,5 +1,10 @@
 import { panSNMatchesPrefix } from './util.ts'
-import { calledOver } from './walkDepartures.ts'
+import {
+  STRUCTURAL_BP,
+  calledOver,
+  isSmall,
+  isStructural,
+} from './walkDepartures.ts'
 
 import type { Departure, HaplotypeDepartures } from './walkDepartures.ts'
 
@@ -149,7 +154,7 @@ export interface StructuralForms {
 }
 
 // The smallest change detected
-export const STRUCTURAL_BP = 50
+export { STRUCTURAL_BP }
 
 export const FLOOR_PRESETS = [50, 1000, 10_000] as const
 
@@ -230,16 +235,6 @@ const refOf = (d: Departure) => d.refEnd - d.refStart
 
 const deltaOf = (d: Departure) => d.altLength - refOf(d)
 
-// A departure that changes R's length, walks R against it or walks it again,
-// or runs over contig the read did not load; one that runs as many bp of its
-// own as it leaves out of R and does none of these says nothing a mark states
-const isStructural = (d: Departure) =>
-  deltaOf(d) !== 0 || d.invertedBp > 0 || d.repeatedBp > 0 || d.loaded === false
-
-// A departure under STRUCTURAL_BP on both sides, which no mark states alone
-const isSmall = (d: Departure) =>
-  refOf(d) < STRUCTURAL_BP && d.altLength < STRUCTURAL_BP
-
 function joinRun(departures: Departure[], joinBp: number) {
   const out: Joined[] = []
   for (const d of departures) {
@@ -281,8 +276,8 @@ function joinRun(departures: Departure[], joinBp: number) {
 // The structural departures nearer than `joinBp` on R joined, summing their
 // sides. A small one joins only another small one, so an indel no mark states
 // alone neither names a change beside it nor widens it, while a repeat's
-// change that walks split into small pieces still adds up. A gap in the
-// assembly joins none, and none across it
+// change that walks split into small pieces still adds up. A departure with
+// `gap` joins none, and none across it
 export function joinDepartures(departures: Departure[], joinBp: number) {
   const structural = departures.filter(isStructural)
   return joinRun(
@@ -430,8 +425,8 @@ function coveredOutside(covered: [number, number][], gaps: Joined[]) {
  * `joinBp` on R joined, as structuralForms joins them; `window` itself where
  * none does. The haplotypes `exclude` names, as structuralForms takes it,
  * widen nothing, and with `loadedOnly` neither do the departures over contig
- * the read did not load, whose far ends may lie megabases off. One across a gap
- * in an assembly never does: no read shows it whole.
+ * the read did not load, whose far ends may lie megabases off. One with `gap`
+ * never does: no read shows it whole.
  */
 export function crossedSpan(
   haplotypes: HaplotypeDepartures[],

@@ -111,6 +111,10 @@ once.
   undefined, a departure with no `nBp` says nothing about N
 - In the tables, `nBp` is a column of `departures` and of a gap's segments, 0
   where none is stated
+- A departure with `missingBp` and no `nBp` runs over contig that the graph's
+  builder left out. That contig may be the reference's own sequence, so such a
+  departure shows no change either
+  ([Reading changes whole](structural-forms.md#reading-changes-whole))
 
 ### Kinds of departure
 

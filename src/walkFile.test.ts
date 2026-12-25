@@ -4745,9 +4745,19 @@ describe('departure records at a window edge', () => {
     expect(reach(record(1500, 900))).toEqual({ start: 900, end: 2000 })
   })
 
-  test('a gap in an assembly crossing an edge widens nothing', () => {
-    const gap = { ...record(1500, 9000, 122), missingBp: 122 }
-    expect(reach(gap)).toEqual({ start: 1000, end: 9000 })
-    expect(reach({ ...gap, nBp: 100 })).toEqual(window)
+  test('contig the graph left out widens nothing past an edge, nor does reference that holds N', () => {
+    const d = record(1500, 9000, 122)
+    expect(reach(d)).toEqual({ start: 1000, end: 9000 })
+    expect(reach({ ...d, missingBp: 1 })).toEqual(window)
+    expect(reach({ ...d, missingBp: 122, nBp: 100 })).toEqual(window)
+    const over = (gap: [number, number], r = d) =>
+      recordsReach([r], window, [gap])
+    expect(over([8000, 8100])).toEqual(window)
+    expect(over([9000, 9100])).toEqual({ start: 1000, end: 9000 })
+    // a copy walked again leaves none of the reference out
+    expect(over([950, 960], record(1500, 900))).toEqual({
+      start: 900,
+      end: 2000,
+    })
   })
 })

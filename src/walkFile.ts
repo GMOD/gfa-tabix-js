@@ -53,11 +53,13 @@ import { WalkTally } from './walkCounts.ts'
 import {
   ATTACH_BP,
   attachesOwnSteps,
+  departureKind,
   departureOwnTiles,
+  lacksContig,
   parseDepartureRow,
   squeezer,
 } from './walkDeparture.ts'
-import { FORMS_STEP_BUDGET, walkDepartures } from './walkDepartures.ts'
+import { FORMS_STEP_BUDGET, overGap, walkDepartures } from './walkDepartures.ts'
 import {
   checkPairing,
   mergeEvents,
@@ -114,7 +116,10 @@ import type {
 } from './walkContainer.ts'
 import type { CountUnit, CountWalk } from './walkCounts.ts'
 import type { DepartureRecord, WalkDeparture } from './walkDeparture.ts'
-import type { HaplotypeDepartures } from './walkDepartures.ts'
+import type {
+  HaplotypeDepartures,
+  WalkDeparturesOptions,
+} from './walkDepartures.ts'
 import type { EventsLevel, EventsUnit, WalkEvents } from './walkEvents.ts'
 import type {
   BudgetNames,
@@ -414,6 +419,9 @@ export interface FormsForRangeOptions extends OnReference {
   // the most compressed bytes the cut's departure read fetches;
   // WALK_BUDGETS' by default
   departureByteBudget?: number
+  // the runs of N in the reference sequence, as `[start, end]`: a departure
+  // that leaves one out states no change (WalkDeparturesOptions)
+  referenceGaps?: WalkDeparturesOptions['referenceGaps']
   signal?: AbortSignal
   // called as the read moves from one phase to the next
   onProgress?: (progress: FormsProgress) => void
@@ -471,14 +479,22 @@ const spanOf = (d: DepartureRecord) => ({
 })
 
 // `window` widened to the far ends of the departure records touching it, but
-// for one across a gap in an assembly, which no read shows whole
+// for those walkDepartures gives as `gap`, which no read shows whole
 export const recordsReach = (
   records: DepartureRecord[],
   window: { start: number; end: number },
+  referenceGaps?: WalkDeparturesOptions['referenceGaps'],
 ) =>
   reachOf(
     records
-      .filter(({ nBp = 0 }) => nBp === 0)
+      .filter(
+        d =>
+          !lacksContig(d) &&
+          !(
+            departureKind(d) === 'forward' &&
+            overGap(spanOf(d).refStart, spanOf(d).refEnd, referenceGaps)
+          ),
+      )
       .map(spanOf)
       .filter(s => Number.isFinite(s.refStart) && Number.isFinite(s.refEnd)),
     window,
@@ -3244,6 +3260,7 @@ export class WalkFile {
       stepBudget = FORMS_STEP_BUDGET,
       byteBudget,
       departureByteBudget,
+      referenceGaps,
       signal,
       onProgress,
     } = opts
@@ -3280,6 +3297,7 @@ export class WalkFile {
         nodes: cut.graph.nodes,
       },
       sequence.refName,
+      { referenceGaps },
     )
     const seen = new Set(haplotypes.map(h => h.haplotype))
     for (const haplotype of header.haplotypes) {
@@ -3392,7 +3410,7 @@ export class WalkFile {
       window,
       widens,
     )
-    return recordsReach(records, window)
+    return recordsReach(records, window, opts.referenceGaps)
   }
 }
 

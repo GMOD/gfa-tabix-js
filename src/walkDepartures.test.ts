@@ -24,6 +24,7 @@ import type {
   ChainEvent,
   Departure,
   HaplotypeDepartures,
+  WalkDeparturesOptions,
 } from './walkDepartures.ts'
 import type { FormsProgress, WholeFormsForRange } from './walkFile.ts'
 import type { WalkNode, WalkRun } from './walkRows.ts'
@@ -131,16 +132,22 @@ function record(
 
 // The cut of these runs over the whole of R, the departures inside each run
 // computed from its steps and `records` those between runs, read for forms
-function departuresOf(runs: WalkRun[], records: WalkDeparture[] = []) {
+function departuresOf(
+  runs: WalkRun[],
+  records: WalkDeparture[] = [],
+  options?: WalkDeparturesOptions,
+) {
   const nodes = graphNodes()
   const { fragments, departures } = walkCut(runs, nodes, R, records)
-  return walkDepartures({ fragments, departures, nodes }, R)
+  return walkDepartures({ fragments, departures, nodes }, R, options)
 }
 
 const plain = {
   invertedBp: 0,
   repeatedBp: 0,
 }
+// the fields of a departure across contig the graph left out
+const acrossGap = { ...plain, loaded: false, gap: true }
 
 test('a walk along R departs nowhere and covers what it reaches', () => {
   expect(departuresOf([walk('A#1#c', '+1 +2 +3')])).toEqual([
@@ -830,7 +837,7 @@ test('a departure with no step on the window is read from its record alone', () 
   ])
 })
 
-test("a departure across a contig's W lines counts the sequence the graph lacks as its own", () => {
+test("a departure across a contig's W lines states no change, since the graph lacks the sequence there", () => {
   const [a] = departuresOf(
     [walk('A#1#c', '+1 +2'), walk('A#1#c', '+3 +4', { hapStart: 5600 })],
     [record('A#1#c', 600, 5000, '+600', '+600', 5000)],
@@ -838,7 +845,8 @@ test("a departure across a contig's W lines counts the sequence the graph lacks 
   expect(a).toEqual({
     haplotype: 'A#1',
     covered: [[0, 1700]],
-    departures: [{ refStart: 600, refEnd: 600, altLength: 5000, ...plain }],
+    departures: [{ refStart: 600, refEnd: 600, altLength: 5000, ...acrossGap }],
+    gaps: [600, 600],
   })
 })
 
@@ -1630,33 +1638,38 @@ describe('a whole forms read', () => {
 })
 
 // A#1#c leaves R at the end of node 1 and takes it up at `rejoin`, `ownBp` further
-// along its contig, across a break that holds `nBp` N
+// along its contig, across a break the graph lacks the contig of, `nBp` of it N
 const broken = (ownBp: number, rejoin: string, nBp?: number) => ({
   ...record('A#1#c', 100, ownBp, '+100', rejoin, ownBp),
   ...(nBp === undefined ? {} : { nBp }),
 })
-const acrossGap = { ...plain, loaded: false, gap: true }
 
-describe('a gap in an assembly', () => {
+describe('contig the graph left out, a gap in its assembly or not', () => {
   test('makes the departure across it state no change, its N left out, with no call there', () => {
-    const read = (nBp?: number) => {
+    const read = (d: WalkDeparture) => {
       const [a] = departuresOf(
         [walk('A#1#c', '+1'), walk('A#1#c', '+4 +5', { hapStart: 222 })],
-        [broken(122, '+700', nBp)],
+        [d],
       )
       return [a!.departures, calledOver(a!, 200, 600), calledOver(a!, 800, 900)]
     }
     const skip = { refStart: 100, refEnd: 700 }
-    expect(read()).toEqual([
+    expect(read({ ...broken(122, '+700'), missingBp: 0 })).toEqual([
       [{ ...skip, altLength: 122, ...plain }],
       true,
       true,
     ])
-    expect(read(100)).toEqual([
-      [{ ...skip, altLength: 22, ...acrossGap }],
-      false,
-      true,
-    ])
+    for (const [d, altLength] of [
+      [broken(122, '+700'), 122],
+      [{ ...broken(122, '+700'), missingBp: 1 }, 122],
+      [broken(122, '+700', 100), 22],
+    ] as const) {
+      expect(read(d)).toEqual([
+        [{ ...skip, altLength, ...acrossGap }],
+        false,
+        true,
+      ])
+    }
   })
 
   test('is no call where its two sides meet at one point, though all of it is N, beside a haplotype with an insertion there', () => {
@@ -1687,20 +1700,90 @@ describe('a gap in an assembly', () => {
     expect(together).toContainEqual(['I#1'])
   })
 
+  // Minigraph-Cactus matches 1 to 4 bp between contig it left out and the next
+  // jump: Rabacal-1 at TAIR10 Chr2:3,557,248 has 2 bp there after 482 kb
+  test('takes a jump with it that lies under 50 bp of R from where the walk stops, on either side, and the next', () => {
+    const read = (...ds: WalkDeparture[]) => departuresOf([], ds)[0]!
+    const lacking = broken(5000, '+700')
+    const changes = (h: HaplotypeDepartures) =>
+      structuralForms(
+        [h, { haplotype: 'B#1', covered: [[0, 1900]], departures: [] }],
+        {
+          window: { start: 0, end: 1900 },
+          floorBp: 50,
+          minCarriers: 1,
+        },
+      ).forms.flatMap(f => f.marks)
+    const jumpAt = (hapStart: number, leave: number, rejoin: number) =>
+      record('A#1#c', hapStart, 0, `+${leave}`, `+${rejoin}`)
+    // 2 bp past it, and 49, but not 50
+    for (const [matched, taken] of [
+      [2, true],
+      [49, true],
+      [50, false],
+    ] as const) {
+      const at = 700 + matched
+      const past = read(lacking, jumpAt(5100 + matched, at, 1700))
+      expect(past.departures).toEqual([
+        { refStart: 100, refEnd: 700, altLength: 5000, ...acrossGap },
+        {
+          refStart: at,
+          refEnd: 1700,
+          altLength: 0,
+          ...(taken ? acrossGap : plain),
+        },
+      ])
+      expect(past.gaps).toEqual(taken ? [100, 700, at, 1700] : [100, 700])
+      expect(calledOver(past, 1000, 1100)).toBe(!taken)
+      expect(changes(past)).toHaveLength(taken ? 0 : 1)
+    }
+    // before it, and one more on from there
+    const before = read(jumpAt(20, 20, 40), jumpAt(40, 60, 98), {
+      ...lacking,
+      hapStart: 42,
+    })
+    expect(before.departures.map(d => d.gap)).toEqual([true, true, true])
+    // without it both are as they were
+    const alone = read(jumpAt(20, 20, 40), jumpAt(40, 60, 98))
+    expect(alone.departures.map(d => d.gap)).toEqual([undefined, undefined])
+    expect(alone.gaps).toBeUndefined()
+  })
+
+  test("takes one of the haplotype's other contigs too, as a point there has no call, but none past a small one", () => {
+    const jump = record('A#1#d', 40, 0, '+702', '+1700')
+    const [a, other] = departuresOf(
+      [],
+      [broken(5000, '+700'), jump, { ...jump, name: 'A#2#d' }],
+    )
+    expect(a!.departures.map(d => d.gap)).toEqual([true, true])
+    expect(other!.departures.map(d => d.gap)).toEqual([undefined])
+    const [b] = departuresOf(
+      [],
+      [
+        broken(5000, '+700'),
+        record('A#1#c', 5140, 0, '+740', '+760'),
+        record('A#1#c', 5160, 0, '+780', '+1700'),
+      ],
+    )
+    expect(b!.departures.map(d => d.gap)).toEqual([true, true, undefined])
+  })
+
   test('is no call for an insertion where the walk stops at it or starts again past it, whichever way it goes on', () => {
     for (const [rejoin, steps] of [
       ['+700', '+4 +5'],
       ['-1700', '-4 -3'],
     ] as const) {
-      const read = (nBp?: number) => {
+      const read = (d: WalkDeparture) => {
         const [a] = departuresOf(
           [walk('A#1#c', '+1'), walk('A#1#c', steps, { hapStart: 222 })],
-          [broken(122, rejoin, nBp)],
+          [d],
         )
         return a!
       }
-      expect(read().gaps).toBeUndefined()
-      const a = read(100)
+      const lacking = broken(122, rejoin)
+      expect(read({ ...lacking, missingBp: 0 }).gaps).toBeUndefined()
+      expect(read(lacking).gaps).toEqual(read(broken(122, rejoin, 100)).gaps)
+      const a = read(broken(122, rejoin, 100))
       expect(a.gaps).toEqual([100, Number(rejoin.slice(1))])
       expect([50, 100].map(at => calledOver(a, at, at))).toEqual([true, false])
       const [, i] = departuresOf([
@@ -1851,5 +1934,60 @@ describe('a gap in an assembly', () => {
     expect(reach({ ...past, ...acrossGap, loaded: false, gap: true })).toEqual(
       window,
     )
+  })
+})
+
+describe('a run of N in the reference', () => {
+  // N at 250-300, in node 2
+  const referenceGaps: [number, number][] = [
+    [20, 30],
+    [250, 300],
+  ]
+  const read = (rejoin: string, options?: WalkDeparturesOptions) => {
+    const [a] = departuresOf(
+      [
+        walk('A#1#c', '+1'),
+        walk('A#1#c', rejoin === '+600' ? '+3 +4' : '+4', { hapStart: 122 }),
+      ],
+      [record('A#1#c', 100, 22, '+100', rejoin)],
+      options,
+    )
+    return a!
+  }
+
+  test('makes the departure that leaves it out state no change, with no call there', () => {
+    const skip = { refStart: 100, refEnd: 600, altLength: 22 }
+    const known = read('+600')
+    expect(known.departures).toEqual([{ ...skip, ...plain }])
+    expect(calledOver(known, 100, 600)).toBe(true)
+    const a = read('+600', { referenceGaps })
+    expect(a.departures).toEqual([{ ...skip, ...acrossGap }])
+    expect(a.gaps).toEqual([100, 600])
+    expect(
+      [
+        [100, 200],
+        [100, 100],
+        [600, 700],
+        [40, 90],
+      ].map(([start, end]) => calledOver(a, start!, end!)),
+    ).toEqual([false, false, true, true])
+  })
+
+  test('changes no departure beside it, and no walk along it', () => {
+    for (const gap of [
+      [90, 100],
+      [700, 800],
+      [30, 60],
+    ] as [number, number][]) {
+      expect(read('+700', { referenceGaps: [gap] })).toEqual(read('+700'))
+    }
+    // an insertion is a point, and leaves none of the reference out
+    const insertion = () =>
+      departuresOf([walk('I#1#c', '+1 +50 +2')], [], {
+        referenceGaps: [[50, 150]],
+      })
+    expect(insertion()[0]!.departures).toEqual([
+      { refStart: 100, refEnd: 100, altLength: 300, ...plain },
+    ])
   })
 })
