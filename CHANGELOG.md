@@ -1,3 +1,28 @@
+## [14.6.0](https://github.com/GMOD/gfa-tabix-js/compare/v14.5.0...v14.6.0) (2026-12-26)
+
+### Features
+
+- A departure over contig the graph left out states no change ([b182c76](https://github.com/GMOD/gfa-tabix-js/commit/b182c76f8a76d3730d7b0c4691b355f78f09743b))
+
+  - `getFormsForRange` and `walkDepartures` give a departure with `missingBp`
+    `gap: true` and `loaded: false`, as one across a run of N. The contig its
+    graph left out can be the reference's own sequence: HPRC's v2.1 graph lacks
+    10,571 bp of HG00128#2 at chr2:88,807,032 that match GRCh38 at all but 5
+    bases, and its form read "repl 10.6kb->10.6kb"
+  - `referenceGaps`, on `getFormsForRange`, `getWholeFormsForRange` and
+    `walkDepartures`, takes the runs of N in the reference sequence. A departure
+    that leaves one out reads the same way, since how long the reference is there
+    is not known
+  - A departure under 50 bp of the reference from where a walk stops at any of
+    these reads the same way too, and so does the next one as near to it. The
+    graph may hold 1 to 4 bp between contig it left out and a jump, which would
+    otherwise read as a deletion of its own
+  - `structuralForms` makes no mark of any of them, `getWholeFormsForRange`
+    doesn't widen to the far end of the first two, and `calledOver` makes no call
+    across one or at a point where it leaves or rejoins the reference
+  - A departure with no `missingBp` near it, over no listed run of N, reads as
+    before
+
 ## [14.5.0](https://github.com/GMOD/gfa-tabix-js/compare/v14.4.2...v14.5.0) (2026-12-25)
 
 ### Features
