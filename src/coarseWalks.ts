@@ -16,7 +16,6 @@ import {
   drawnSpan,
   openSources,
   split,
-  widened,
   windowUnits,
 } from './walkFile.ts'
 import { byteBudgetError, walkHeader, walksKept } from './walkRows.ts'
@@ -86,7 +85,6 @@ export interface CoarseRunsForRangeOptions extends Pick<
   RunsForRangeOptions,
   | 'signal'
   | 'haplotypes'
-  | 'context'
   | 'contained'
   | 'byteBudget'
   | 'departureByteBudget'
@@ -95,6 +93,11 @@ export interface CoarseRunsForRangeOptions extends Pick<
 > {
   // the bp the caller folds the runs at, the header's `floor` or more
   threshold: number
+  // bp of reference read past each end of the range, WALK_CONTEXT by default.
+  // Under `floor`, the read can lie wholly inside a change that is made up, and
+  // `departing` then lists a jump that the walk file lacks or gives other own
+  // bp. A caller that shows `departing` needs `floor` or more
+  context?: number
 }
 
 function openCoarseFile(opts: CoarseWalksFileOptions) {
@@ -247,8 +250,8 @@ export class CoarseWalksFile extends ContainerFile<CoarseWalksHeader> {
    * WalkFile.getRunsForRange gives them but for these:
    *
    * - A change under `threshold` may be made up, so none is to be drawn
-   * - A place on a walk's contig is off by less than three times `floor`, but at a
-   *   gap in the assembly, a turn or an end of the walk's line
+   * - A place on a walk's contig is off by less than three times `floor`, but
+   *   at a gap in the assembly, a turn or an end of the walk's line
    * - `reference.names` are ids of no node of the graph
    * - `leadBp` and `tailBp` of a contained read are at most `context`
    * - There is no `abridged`: every walk is read whole
@@ -323,7 +326,7 @@ export class CoarseWalksFile extends ContainerFile<CoarseWalksHeader> {
       refName: name,
       pieces: decoded.flatMap(tile => tile.pieces),
       records,
-      window: widened({ start: start - context, end: end + context }, decoded),
+      window: { start: start - context, end: end + context },
       contained,
       context,
       holes: header.holes,

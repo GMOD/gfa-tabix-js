@@ -102,8 +102,8 @@ export async function unitLines(bytes: Uint8Array, unit: string) {
   return text.split('\n').filter(line => line !== '')
 }
 
-function unitName(unit: WalkUnit) {
-  return `The unit at byte ${unit.offset} of the walk file, ${unit.refName}'s ${unit.kind} ${unit.name} over [${unit.start}, ${unit.end}) as its table lists it,`
+function unitName(unit: WalkUnit, noun: string) {
+  return `The unit at byte ${unit.offset} of the ${noun}, ${unit.refName}'s ${unit.kind} ${unit.name} over [${unit.start}, ${unit.end}) as its table lists it,`
 }
 
 function endOfTableBefore(
@@ -176,7 +176,12 @@ function lacking(row: string) {
     : undefined
 }
 
-function checkUnit(unit: WalkUnit, head: string | undefined, rows: string[]) {
+function checkUnit(
+  unit: WalkUnit,
+  noun: string,
+  head: string | undefined,
+  rows: string[],
+) {
   const stated = [
     '#unit',
     unit.refName,
@@ -215,19 +220,19 @@ function checkUnit(unit: WalkUnit, head: string | undefined, rows: string[]) {
   }
   if (head !== stated) {
     throw new WalkFormatError(
-      `${unitName(unit)} starts ${JSON.stringify(head?.slice(0, 80) ?? '')}`,
+      `${unitName(unit, noun)} starts ${JSON.stringify(head?.slice(0, 80) ?? '')}`,
     )
   } else if (stray !== undefined) {
     throw new WalkFormatError(
-      `${unitName(unit)} holds a row that is not one of ${unit.refName}'s ${kinds?.join(', ')} rows: ${JSON.stringify(stray.slice(0, 80))}`,
+      `${unitName(unit, noun)} holds a row that is not one of ${unit.refName}'s ${kinds?.join(', ')} rows: ${JSON.stringify(stray.slice(0, 80))}`,
     )
   } else if (extra !== undefined) {
     throw new WalkFormatError(
-      `${unitName(unit)} holds a row with a column after its fixed ones that is no tag, ${JSON.stringify(untagged(extra)?.slice(0, 40))}: ${JSON.stringify(extra.slice(0, 80))}`,
+      `${unitName(unit, noun)} holds a row with a column after its fixed ones that is no tag, ${JSON.stringify(untagged(extra)?.slice(0, 40))}: ${JSON.stringify(extra.slice(0, 80))}`,
     )
   } else if (short !== undefined) {
     throw new WalkRowError(
-      `${unitName(unit)} holds a row of fewer columns than the ${lacking(short)} its kind holds: ${JSON.stringify(short.slice(0, 80))}`,
+      `${unitName(unit, noun)} holds a row of fewer columns than the ${lacking(short)} its kind holds: ${JSON.stringify(short.slice(0, 80))}`,
     )
   }
 }
@@ -271,6 +276,11 @@ function parseDirectory(text: string, kind: ContainerKind): Directory {
   if (kind === '#walks' && format !== WALK_FORMAT) {
     throw formatError(format)
   }
+  if (kind === '#coarse-walks' && !text.endsWith('\n')) {
+    throw new WalkFormatError(
+      `The coarse walk file's directory is cut short: it ends partway through a line, ${JSON.stringify(text.slice(-40))}`,
+    )
+  }
   let header: Directory['header'] | undefined
   const tables = new Map<string, { offset: number; length: number }>()
   const lengths = new Map<string, number>()
@@ -286,7 +296,7 @@ function parseDirectory(text: string, kind: ContainerKind): Directory {
       const stated = decimal(bp)
       if (after.length > 0 || sequence === '' || stated === undefined) {
         throw new WalkFormatError(
-          `A walk file directory #length line holds other than a sequence and its length in decimal: ${line}`,
+          `A ${NOUNS[kind]} directory #length line holds other than a sequence and its length in decimal: ${line}`,
         )
       }
       lengths.set(sequence, stated)
@@ -297,7 +307,7 @@ function parseDirectory(text: string, kind: ContainerKind): Directory {
         !Number.isSafeInteger(range.length))
     ) {
       throw new WalkFormatError(
-        `A walk file directory line holds no byte range, or more than one: ${line}`,
+        `A ${NOUNS[kind]} directory line holds no byte range, or more than one: ${line}`,
       )
     }
     if (name === '#header') {
@@ -307,7 +317,9 @@ function parseDirectory(text: string, kind: ContainerKind): Directory {
     }
   }
   if (!header) {
-    throw new WalkFormatError('The walk file directory has no #header line')
+    throw new WalkFormatError(
+      `The ${NOUNS[kind]} directory has no #header line`,
+    )
   }
   return {
     walks: fields.filter(f => !f.startsWith('bytes:i:')),
@@ -466,12 +478,24 @@ export class WalkContainer {
     parseDirectory(decoder.decode(await this.directoryBytes()), this.kind),
   )
 
+  // The lines of a unit of `length` bytes. A coarse walk file has no stat() to
+  // show that it is cut short, so a read that gives fewer bytes says it
+  private lines(bytes: Uint8Array, length: number, unit: string) {
+    if (this.kind === '#coarse-walks' && bytes.byteLength < length) {
+      throw new WalkFormatError(
+        `The coarse walk file is cut short: ${unit} has ${bytes.byteLength} of its ${length} bytes`,
+      )
+    }
+    return unitLines(bytes, unit)
+  }
+
   // The header unit's lines, once the directory and the data agree
   readonly header = once(async () => {
     const directory = await this.readDirectory()
     const { offset, length } = directory.header
-    const header = await unitLines(
+    const header = await this.lines(
       await this.data.read(length, offset),
+      length,
       'The header unit',
     )
     // a coarse walk file is read without a stat(), which a RemoteFile answers
@@ -588,19 +612,20 @@ export class WalkContainer {
     fetch: () => Promise<Uint8Array>,
   ) {
     const { offset } = range
-    const [head = '', ...entries] = await unitLines(
+    const [head = '', ...entries] = await this.lines(
       await fetch(),
+      range.length,
       `${refName}'s table`,
     )
     const length = tableLength(head, refName)
     const stated = directory.lengths.get(refName)
     if (length === undefined) {
       throw new WalkFormatError(
-        `${refName}'s table, at byte ${offset} of the walk file, starts ${JSON.stringify(head.slice(0, 80))}`,
+        `${refName}'s table, at byte ${offset} of the ${this.noun}, starts ${JSON.stringify(head.slice(0, 80))}`,
       )
     } else if (stated !== undefined && stated !== length) {
       throw new WalkFormatError(
-        `The walk file's directory does not match its data: the directory states ${refName} is ${stated} bp, its table ${length} bp`,
+        `The ${this.noun}'s directory does not match its data: the directory states ${refName} is ${stated} bp, its table ${length} bp`,
       )
     }
     const units = entries.map(line => {
@@ -640,14 +665,14 @@ export class WalkContainer {
     for (const unit of units) {
       if (unit.offset !== covered) {
         throw new WalkFormatError(
-          `${refName}'s unit table lists its ${unit.kind} ${unit.name} at byte ${unit.offset} of the walk file, where the bytes its entries cover so far end at byte ${covered}: a table's entries leave no gap and do not overlap`,
+          `${refName}'s unit table lists its ${unit.kind} ${unit.name} at byte ${unit.offset} of the ${this.noun}, where the bytes its entries cover so far end at byte ${covered}: a table's entries leave no gap and do not overlap`,
         )
       }
       covered = unit.offset + unit.length
     }
     if (covered !== offset) {
       throw new WalkFormatError(
-        `${refName}'s unit table is at byte ${offset} of the walk file, where the bytes its entries cover end at byte ${covered}: a table's entries leave no gap and do not overlap`,
+        `${refName}'s unit table is at byte ${offset} of the ${this.noun}, where the bytes its entries cover end at byte ${covered}: a table's entries leave no gap and do not overlap`,
       )
     }
     return { length, units }
@@ -692,8 +717,12 @@ export class WalkContainer {
           return new Uint8Array(fetched.subarray(at, at + unit.length))
         })
         try {
-          const [head, ...rest] = await unitLines(bytes, unitName(unit))
-          checkUnit(unit, head, rest)
+          const [head, ...rest] = await this.lines(
+            bytes,
+            unit.length,
+            unitName(unit, this.noun),
+          )
+          checkUnit(unit, this.noun, head, rest)
           held.set(unit.offset, rest)
         } catch (error) {
           this.unitBytes.delete(unit)

@@ -99,9 +99,36 @@ const runs = await coarse.getRunsForRange('chr22', 20_000_000, 30_000_000, {
 | `leadBp`, `tailBp` of a contained read | At most `context` ([below](#own-sequence-past-the-window))                                      |
 | `abridged`                             | Absent. Every walk is read whole                                                                |
 
-- A fold can differ at the window's edge, since `drawn` differs. A change or an
-  end of a walk within 8,192 bp of the edge can be drawn from one file and not
-  from the other, or be whole in one and cut in the other
+### Near the edge of the drawn stretch
+
+Both files widen the window and its context to whole nodes, and their nodes end
+at other places. So `drawn` ends less than a node apart in the two, and a node
+of the reference in a coarse file is at most 8,192 bp. Two things follow for a
+fold:
+
+- A change that the edge cuts can be whole in one and cut in the other
+- A fold compares the reference left between a place and the edge with its
+  threshold. graph-fold draws a walk's end only where the reference goes on for
+  the threshold or more past it. So a real end less than the threshold inside
+  the walk file's edge can be drawn from the coarse file and not from the walk
+  file, however long the node at the edge is. At a threshold of 10 kb that is up
+  to 10 kb inside
+
+With a `context` of the threshold or more, neither reaches into the window but
+for a change that runs from the window to the edge.
+
+### Walks that jump over the window
+
+`departing` lists the jumps over the window of the walks that have no fragment
+there. With a `context` under `floor`, the read can lie wholly inside a change
+that is made up. `departing` can then list a jump that the walk file lacks, give
+a jump other own bp, or leave out one that the walk file has. On the HPRC file,
+`getRunsForRange('chr22', 24_238_800, 24_238_900)` with a `context` of 0 lists
+HG01175#1 with a `leavePos` of 24,238,786 and a `rejoinPos` of 24,238,907. The
+walk file has no such jump.
+
+So a caller that shows `departing` should read with a `context` of `floor` or
+more. The reader does not refuse less.
 
 ### Own sequence past the window
 
@@ -152,7 +179,7 @@ hold.
   directory's read, such as `HTTP 404 fetching <url>`
 - The directory states the length of the data in `bytes:i:`. The reader does not
   compare it, since a `RemoteFile` gives the length by `stat()` alone. A file
-  cut short fails at the unit that is not whole
+  cut short fails at the first unit it lacks bytes of, and the error says so
 
 ## Errors
 

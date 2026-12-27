@@ -397,6 +397,7 @@ test('own runs of the threshold or more are the walk file’s, but for where the
         : [],
     )
   }
+  const { floor } = await coarseOf('steps').getHeader()
   for (const contained of [false, true]) {
     const full = large(
       await walksOf('steps').getRunsForRange(R, 0, 199_530, { contained }),
@@ -412,7 +413,7 @@ test('own runs of the threshold or more are the walk file’s, but for where the
     )
     expect(coarse.length).toBeGreaterThan(0)
     coarse.forEach(({ hapStart }, k) => {
-      expect(Math.abs(hapStart - full[k]!.hapStart)).toBeLessThan(2000)
+      expect(Math.abs(hapStart - full[k]!.hapStart)).toBeLessThan(3 * floor)
     })
   }
 })
@@ -454,22 +455,200 @@ test('a contained read keeps at most `context` bp of its own past a window', asy
   ])
 })
 
-test('a file cut short fails at the unit that is not whole', async () => {
+test('a file cut short says so, whichever of its reads finds it', async () => {
   const name = `${DATA}steps.R.walks.gz.coarse.gz`
   const bytes = readFileSync(name)
-  const cut = (at: number) =>
+  const index = readFileSync(`${name}.idx`, 'utf8')
+  const open = (data: Uint8Array<ArrayBuffer>, directory: string) =>
     new CoarseWalksFile({
-      coarseFilehandle: new BlobFile(
-        new Blob([new Uint8Array(bytes.subarray(0, at))]),
-      ),
-      coarseIdxPath: `${name}.idx`,
+      coarseFilehandle: new BlobFile(new Blob([data])),
+      coarseIdxFilehandle: new BlobFile(new Blob([directory])),
     }).getRunsForRange('c', 0, 100, { threshold: 1000 })
-  await expect(cut(bytes.length - 60)).rejects.toThrow(
-    `${R}'s table is not whole gzip members`,
-  )
+  const cut = (at: number) => open(new Uint8Array(bytes.subarray(0, at)), index)
   await expect(cut(100)).rejects.toThrow(
-    'The header unit is not whole gzip members',
+    'The coarse walk file is cut short: The header unit has 100 of its 188 bytes',
   )
+  for (const [at, held] of [
+    [1700, 1],
+    // at the end of a unit, and of the header: the table's read gives nothing
+    [1699, 0],
+    [188, 0],
+  ] as const) {
+    await expect(cut(at)).rejects.toThrow(
+      `The coarse walk file is cut short: ${R}'s table has ${held} of its 180 bytes`,
+    )
+  }
+  const whole = new Uint8Array(bytes)
+  await expect(open(whole, index.split('\n', 1)[0]!)).rejects.toThrow(
+    "The coarse walk file's directory is cut short: it ends partway through a line",
+  )
+  await expect(open(whole, `${index.split('\n', 1)[0]!}\n`)).rejects.toThrow(
+    'The coarse walk file directory has no #header line',
+  )
+})
+
+test('a tile the data lacks bytes of says that the file is cut short', async () => {
+  const { data, directory } = walkFileOf([FIRST, ...ROWS])
+  const read = data.read.bind(data)
+  // a server that has the header and the table, and a tile's first 10 bytes
+  let reads = 0
+  data.read = async (length, position, opts) => {
+    reads++
+    const bytes = await read(length, position, opts)
+    return reads === 3 ? bytes.subarray(0, 10) : bytes
+  }
+  const file = new CoarseWalksFile({
+    coarseFilehandle: data,
+    coarseIdxFilehandle: directory,
+  })
+  await expect(
+    file.getRunsForRange('c', 0, 100, { threshold: 1000 }),
+  ).rejects.toThrow(
+    /^The coarse walk file is cut short: The unit at byte \d+ of the coarse walk file, R#0#c's tile 0 .* has 10 of its \d+ bytes$/,
+  )
+})
+
+// The departures over a window of walks with no fragment there, but for where
+// they start on the contig
+const jumps = ({ departing: d }: WalkRuns) =>
+  d.names.map(
+    (name, k) =>
+      `${name} ${d.leavePos[k]}-${d.rejoinPos[k]} +${d.ownBp[k]} missing ${d.missingBp[k]}`,
+  )
+
+test('a walk that jumps over the window is in `departing`, from its departure row', async () => {
+  const opts = { threshold: 1000, haplotypes: ['JUMP#1'] }
+  const runs = await coarseOf('steps').getRunsForRange(
+    R,
+    100_000,
+    101_000,
+    opts,
+  )
+  expect(runs.walks.names).toEqual([R])
+  expect(jumps(runs)).toEqual(['JUMP#1#c 69500-151530 +0 missing 0'])
+  // and at the end of the walk's fragment beside the jump
+  const { walks } = await coarseOf('steps').getRunsForRange(
+    R,
+    60_000,
+    69_000,
+    opts,
+  )
+  const p = walks.names.indexOf('JUMP#1#c')
+  expect(END_KINDS[walks.after.kinds[p]!]).toBe('beyond')
+  expect(walks.after.pos[p]).toBe(151_530)
+})
+
+test('`departing` is the walk file’s with a context of the floor, and not with less', async () => {
+  const both = (start: number, end: number, context: number) =>
+    Promise.all([
+      walksOf('steps').getRunsForRange(R, start, end, { context }),
+      coarseOf('steps').getRunsForRange(R, start, end, {
+        context,
+        threshold: 1000,
+      }),
+    ])
+  // EDGE's 340 bp there are made up
+  const [full, coarse] = await both(33_600, 33_800, 0)
+  const swap = 'SWAP#1#c 29500-34500 +20100 missing 0'
+  expect(jumps(full)).toEqual(['EDGE#1#c 33500-34000 +0 missing 0', swap])
+  expect(jumps(coarse)).toEqual(['EDGE#1#c 33500-34000 +340 missing 0', swap])
+  let found = 0
+  for (let start = 100; start < 199_000; start += 900) {
+    const [a, b] = await both(start, start + 200, 1000)
+    expect(jumps(b)).toEqual(jumps(a))
+    found += jumps(a).length
+  }
+  expect(found).toBeGreaterThan(0)
+})
+
+test('the drawn stretch ends less than a node past the walk file’s', async () => {
+  const walks = walksOf('steps')
+  const coarse = coarseOf('steps')
+  let most = 0
+  for (let start = 100; start < 199_000; start += 700) {
+    const opts = { context: 0, haplotypes: ['SWAP#1'] }
+    const a = await walks.getRunsForRange(R, start, start + 200, opts)
+    const b = await coarse.getRunsForRange(R, start, start + 200, {
+      ...opts,
+      threshold: 1000,
+    })
+    for (const past of [
+      a.drawn.start - b.drawn.start,
+      b.drawn.end - a.drawn.end,
+    ]) {
+      expect(past).toBeGreaterThanOrEqual(0)
+      expect(past).toBeLessThan(8192)
+      most = Math.max(most, past)
+    }
+  }
+  expect(most).toBeGreaterThan(4096)
+})
+
+// graph-fold's rule: a walk's end is drawn where `threshold` bp or more of the
+// drawn reference lie past it
+function endsDrawn({ walks, stretches, drawn }: WalkRuns, threshold: number) {
+  const nowhere = END_KINDS.indexOf('nowhere')
+  return walks.names.flatMap((name, p) => {
+    const first = walks.offsets[p]!
+    const last = walks.offsets[p + 1]! - 1
+    const start = stretches.starts[first]!
+    const end = stretches.starts[last]! + stretches.bp[last]!
+    return [
+      ...(walks.before.kinds[p] === nowhere && start - drawn.start >= threshold
+        ? [{ name, at: start }]
+        : []),
+      ...(walks.after.kinds[p] === nowhere && drawn.end - end >= threshold
+        ? [{ name, at: end }]
+        : []),
+    ]
+  })
+}
+
+test('a walk’s end can be drawn from one file alone up to the threshold inside the walk file’s edge', async () => {
+  const walks = walksOf('steps')
+  const coarse = coarseOf('steps')
+  const read = async (start: number, end: number, threshold: number) => {
+    const opts = { context: 20_000, haplotypes: ['ENDS#1', 'ENDS#2'] }
+    const a = await walks.getRunsForRange(R, start, end, opts)
+    const b = await coarse.getRunsForRange(R, start, end, {
+      ...opts,
+      threshold,
+    })
+    return {
+      full: endsDrawn(a, threshold),
+      coarse: endsDrawn(b, threshold),
+      drawn: [a.drawn, b.drawn],
+    }
+  }
+  // 9 kb inside the walk file's edge, past the 8,192 bp of a coarse node
+  const {
+    full,
+    coarse: drawnCoarse,
+    drawn,
+  } = await read(71_594, 73_594, 10_000)
+  expect(full).toEqual([])
+  expect(drawnCoarse).toEqual([{ name: 'ENDS#1#c', at: 85_000 }])
+  expect(drawn.map(d => d.end)).toEqual([94_000, 95_000])
+
+  let deepest = 0
+  for (const threshold of [1000, 5000, 10_000, 20_000]) {
+    for (let start = 40_000; start < 140_000; start += 1100) {
+      const found = await read(start, start + 500, threshold)
+      const [edge] = found.drawn
+      const has = (list: { at: number }[], at: number) =>
+        list.some(end => end.at === at)
+      const alone = [
+        ...found.full.filter(({ at }) => !has(found.coarse, at)),
+        ...found.coarse.filter(({ at }) => !has(found.full, at)),
+      ]
+      for (const { at } of alone) {
+        const inside = Math.min(at - edge!.start, edge!.end - at)
+        expect(inside).toBeLessThan(threshold)
+        deepest = Math.max(deepest, inside)
+      }
+    }
+  }
+  expect(deepest).toBeGreaterThan(8192)
 })
 
 test('getBytesForRange is what the runs read', async () => {

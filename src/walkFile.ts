@@ -563,7 +563,7 @@ export const windowUnits = (
 })
 
 // `span` as far as the passes over it of the tiles' reference nodes reach
-export function widened(
+function widened(
   span: { start: number; end: number },
   tiles: { path: RefPath }[],
 ) {
