@@ -540,15 +540,13 @@ function stepPast(items: Item[], at: Step, backward: boolean) {
 }
 
 // A run's off-R steps past `from` back to `to`, or on to it, kept up to
-// `context` bp: whole steps, but of a placeholder, or of any step where
-// `capped`, only the bp left
+// `context` bp: whole steps, but of a placeholder only the bp left
 function contextBp(
   items: Item[],
   from: Step,
   to: Step,
   context: number,
   backward: boolean,
-  capped: boolean,
 ) {
   let left = context
   let bp = 0
@@ -565,7 +563,7 @@ function contextBp(
     const item = items[at.i]!
     const size = stepBp(item, at.k)
     const placeholder = item.kind === 'off' && !item.loaded
-    bp += (capped || placeholder) && size > left ? left : size
+    bp += placeholder && size > left ? left : size
     loaded &&= item.kind === 'off' && item.loaded
     left -= size
     at = stepPast(items, at, backward)
@@ -579,7 +577,6 @@ function runSpans(
   window: { start: number; end: number },
   contained: boolean,
   context: number,
-  capped: boolean,
 ) {
   const over = items.map(item =>
     item.kind === 'on'
@@ -593,10 +590,10 @@ function runSpans(
   const close = (at: Step) => {
     if (first && last) {
       const lead = contained
-        ? contextBp(items, first, from, context, true, capped)
+        ? contextBp(items, first, from, context, true)
         : { bp: 0, loaded: true }
       const tail = contained
-        ? contextBp(items, last, at, context, false, capped)
+        ? contextBp(items, last, at, context, false)
         : { bp: 0, loaded: true }
       spans.push({
         first,
@@ -748,10 +745,6 @@ export interface RunsInput {
   context: number
   holes: Hole[]
   revisited: number
-  // whether a contained fragment's lead and tail end at `context` bp, partway
-  // through a node where need be. A cut keeps whole nodes there, and a coarse
-  // walk file has each stretch of own sequence as one node, however long
-  capped?: boolean
 }
 
 /**
@@ -770,7 +763,6 @@ export function windowRuns({
   context,
   holes,
   revisited,
-  capped = false,
 }: RunsInput): WalkRuns {
   const squeeze = squeezer(holes, refName)
   const leaves = new Map<string, WalkDeparture>()
@@ -799,7 +791,7 @@ export function windowRuns({
       const p = positionAt(item, k)
       return { lo: item.path.starts[p]!, hi: item.path.end(p) }
     }
-    const spans = runSpans(items, window, contained, context, capped)
+    const spans = runSpans(items, window, contained, context)
     if (spans.length === 0 && run[0]!.name !== refName) {
       for (const d of pieceDepartures(items, haps, window, squeeze)) {
         jumping.push({ ...d, name: run[0]!.name })

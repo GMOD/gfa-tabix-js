@@ -74,9 +74,6 @@ export interface WalkCacheOptions {
   cacheBudget?: Budget
 }
 
-// The empty block a BGZF file ends with, after its last unit
-const EOF_BYTES = 28
-
 const decoder = new TextDecoder()
 
 // The row kinds each unit kind holds; a unit kind not here is a later
@@ -105,12 +102,12 @@ export async function unitLines(bytes: Uint8Array, unit: string) {
   return text.split('\n').filter(line => line !== '')
 }
 
-function unitName(unit: WalkUnit, noun: string) {
-  return `The unit at byte ${unit.offset} of the ${noun}, ${unit.refName}'s ${unit.kind} ${unit.name} over [${unit.start}, ${unit.end}) as its table lists it,`
+function unitName(unit: WalkUnit) {
+  return `The unit at byte ${unit.offset} of the walk file, ${unit.refName}'s ${unit.kind} ${unit.name} over [${unit.start}, ${unit.end}) as its table lists it,`
 }
 
 function endOfTableBefore(
-  { header, tables }: Pick<Directory, 'header' | 'tables'>,
+  { header, tables }: Directory,
   table: { offset: number },
 ) {
   let start = header.offset + header.length
@@ -179,12 +176,7 @@ function lacking(row: string) {
     : undefined
 }
 
-function checkUnit(
-  unit: WalkUnit,
-  noun: string,
-  head: string | undefined,
-  rows: string[],
-) {
+function checkUnit(unit: WalkUnit, head: string | undefined, rows: string[]) {
   const stated = [
     '#unit',
     unit.refName,
@@ -223,19 +215,19 @@ function checkUnit(
   }
   if (head !== stated) {
     throw new WalkFormatError(
-      `${unitName(unit, noun)} starts ${JSON.stringify(head?.slice(0, 80) ?? '')}`,
+      `${unitName(unit)} starts ${JSON.stringify(head?.slice(0, 80) ?? '')}`,
     )
   } else if (stray !== undefined) {
     throw new WalkFormatError(
-      `${unitName(unit, noun)} holds a row that is not one of ${unit.refName}'s ${kinds?.join(', ')} rows: ${JSON.stringify(stray.slice(0, 80))}`,
+      `${unitName(unit)} holds a row that is not one of ${unit.refName}'s ${kinds?.join(', ')} rows: ${JSON.stringify(stray.slice(0, 80))}`,
     )
   } else if (extra !== undefined) {
     throw new WalkFormatError(
-      `${unitName(unit, noun)} holds a row with a column after its fixed ones that is no tag, ${JSON.stringify(untagged(extra)?.slice(0, 40))}: ${JSON.stringify(extra.slice(0, 80))}`,
+      `${unitName(unit)} holds a row with a column after its fixed ones that is no tag, ${JSON.stringify(untagged(extra)?.slice(0, 40))}: ${JSON.stringify(extra.slice(0, 80))}`,
     )
   } else if (short !== undefined) {
     throw new WalkRowError(
-      `${unitName(unit, noun)} holds a row of fewer columns than the ${lacking(short)} its kind holds: ${JSON.stringify(short.slice(0, 80))}`,
+      `${unitName(unit)} holds a row of fewer columns than the ${lacking(short)} its kind holds: ${JSON.stringify(short.slice(0, 80))}`,
     )
   }
 }
@@ -255,34 +247,24 @@ function formatError(format: number) {
 
 /**
  * What a container's directory starts with: `#walks` for a walk file, whose
- * format the reader checks, or `#events` for an events file or
- * `#coarse-walks` for a coarse walk file beside one, which share the walk
- * file's container and state no format
+ * format the reader checks, or `#events` for an events file beside one,
+ * which shares the walk file's container and states no format
  */
-export type ContainerKind = keyof typeof NOUNS
-
-const NOUNS = {
-  '#walks': 'walk file',
-  '#events': 'events file',
-  '#coarse-walks': 'coarse walk file',
-} as const
+export type ContainerKind = '#walks' | '#events'
 
 function parseDirectory(text: string, kind: ContainerKind): Directory {
   const [first = '', ...rest] = text.split('\n').filter(line => line !== '')
   const fields = first.split('\t')
   if (fields[0] !== kind) {
     throw new WalkFormatError(
-      `This is not ${kind === '#events' ? 'an' : 'a'} ${NOUNS[kind]}'s directory: its first line starts ${JSON.stringify(first.slice(0, 40))}, not ${kind}`,
+      kind === '#walks'
+        ? `This is not a walk file's directory: its first line starts ${JSON.stringify(first.slice(0, 40))}, not #walks`
+        : `This is not an events file's directory: its first line starts ${JSON.stringify(first.slice(0, 40))}, not #events`,
     )
   }
   const format = integerTag(fields, 'format') ?? 1
   if (kind === '#walks' && format !== WALK_FORMAT) {
     throw formatError(format)
-  }
-  if (kind === '#coarse-walks' && !text.endsWith('\n')) {
-    throw new WalkFormatError(
-      `The coarse walk file's directory is cut short: it ends partway through a line, ${JSON.stringify(text.slice(-40))}`,
-    )
   }
   let header: Directory['header'] | undefined
   const tables = new Map<string, { offset: number; length: number }>()
@@ -299,7 +281,7 @@ function parseDirectory(text: string, kind: ContainerKind): Directory {
       const stated = decimal(bp)
       if (after.length > 0 || sequence === '' || stated === undefined) {
         throw new WalkFormatError(
-          `A ${NOUNS[kind]} directory #length line holds other than a sequence and its length in decimal: ${line}`,
+          `A walk file directory #length line holds other than a sequence and its length in decimal: ${line}`,
         )
       }
       lengths.set(sequence, stated)
@@ -310,7 +292,7 @@ function parseDirectory(text: string, kind: ContainerKind): Directory {
         !Number.isSafeInteger(range.length))
     ) {
       throw new WalkFormatError(
-        `A ${NOUNS[kind]} directory line holds no byte range, or more than one: ${line}`,
+        `A walk file directory line holds no byte range, or more than one: ${line}`,
       )
     }
     if (name === '#header') {
@@ -320,23 +302,11 @@ function parseDirectory(text: string, kind: ContainerKind): Directory {
     }
   }
   if (!header) {
-    throw new WalkFormatError(
-      `The ${NOUNS[kind]} directory has no #header line`,
-    )
-  }
-  const bytes = integerTag(fields, 'bytes')
-  if (kind === '#coarse-walks') {
-    // cut short at the end of a line, it would read as a file of fewer sequences
-    const end = endOfTableBefore({ header, tables }, { offset: Infinity })
-    if (bytes !== end + EOF_BYTES) {
-      throw new WalkFormatError(
-        `The coarse walk file's directory is cut short, or has a changed line: the last unit it lists ends at byte ${end} of the data, which it states is of ${bytes ?? 'no'} bytes, not ${end + EOF_BYTES}`,
-      )
-    }
+    throw new WalkFormatError('The walk file directory has no #header line')
   }
   return {
     walks: fields.filter(f => !f.startsWith('bytes:i:')),
-    bytes,
+    bytes: integerTag(fields, 'bytes'),
     header,
     tables,
     lengths: new Map([...lengths].filter(([sequence]) => tables.has(sequence))),
@@ -430,11 +400,6 @@ function touchingUnits(units: WalkUnit[]) {
   return runs
 }
 
-// What a file's kind asks of its header before any answer is given. It is
-// called as the first read starts, so that what it reads itself is read beside
-// the directory, and what it returns is given the header's lines
-export type StartCheck = () => (header: string[]) => Promise<void> | void
-
 /**
  * A format 8 walk file read by byte ranges: the directory and the header
  * once, each sequence's table once, tables asked for together and within
@@ -451,8 +416,7 @@ export class WalkContainer {
   >()
   private readonly unitBytes: SharedReadCache<WalkUnit, Uint8Array>
   private readonly kind: ContainerKind
-  readonly noun: string
-  private readonly startCheck: StartCheck
+  private readonly noun: string
 
   constructor(
     data: WalkFilehandle,
@@ -463,13 +427,11 @@ export class WalkContainer {
       cacheBudget,
     }: WalkCacheOptions = {},
     kind: ContainerKind = '#walks',
-    startCheck: StartCheck = () => () => undefined,
   ) {
     this.data = data
     this.directory = directory
     this.kind = kind
-    this.noun = NOUNS[kind]
-    this.startCheck = startCheck
+    this.noun = kind === '#walks' ? 'walk file' : 'events file'
     this.unitBytes = new SharedReadCache<WalkUnit, Uint8Array>({
       cacheKey: unit => `${unit.offset}:${unit.length}`,
       sizeOf: bytes => bytes.byteLength,
@@ -495,31 +457,15 @@ export class WalkContainer {
     parseDirectory(decoder.decode(await this.directoryBytes()), this.kind),
   )
 
-  // The lines of a unit of `length` bytes. A coarse walk file has no stat() to
-  // show that it is cut short, so a read that gives fewer bytes says it
-  private lines(bytes: Uint8Array, length: number, unit: string) {
-    if (this.kind === '#coarse-walks' && bytes.byteLength < length) {
-      throw new WalkFormatError(
-        `The coarse walk file is cut short: ${unit} has ${bytes.byteLength} of its ${length} bytes`,
-      )
-    }
-    return unitLines(bytes, unit)
-  }
-
   // The header unit's lines, once the directory and the data agree
   readonly header = once(async () => {
-    const check = this.startCheck()
     const directory = await this.readDirectory()
     const { offset, length } = directory.header
-    const header = await this.lines(
+    const header = await unitLines(
       await this.data.read(length, offset),
-      length,
       'The header unit',
     )
-    // a coarse walk file is read without a stat(), which a RemoteFile answers
-    // with a request of its own where CORS hides Content-Range
-    const { size } =
-      this.kind === '#coarse-walks' ? { size: 0 } : await this.data.stat()
+    const { size } = await this.data.stat()
     if (header[0] !== directory.walks.join('\t')) {
       throw new WalkFormatError(
         `The ${this.noun}'s directory does not match its data: the directory states ${directory.walks.join(' ')}, the data ${header[0] ?? `no ${this.kind} line`}`,
@@ -529,7 +475,6 @@ export class WalkContainer {
         `The ${this.noun}'s directory does not match its data: the directory states ${directory.bytes ?? 'no'} bytes, the data holds ${size}`,
       )
     }
-    await check(header)
     return header
   })
 
@@ -630,20 +575,19 @@ export class WalkContainer {
     fetch: () => Promise<Uint8Array>,
   ) {
     const { offset } = range
-    const [head = '', ...entries] = await this.lines(
+    const [head = '', ...entries] = await unitLines(
       await fetch(),
-      range.length,
       `${refName}'s table`,
     )
     const length = tableLength(head, refName)
     const stated = directory.lengths.get(refName)
     if (length === undefined) {
       throw new WalkFormatError(
-        `${refName}'s table, at byte ${offset} of the ${this.noun}, starts ${JSON.stringify(head.slice(0, 80))}`,
+        `${refName}'s table, at byte ${offset} of the walk file, starts ${JSON.stringify(head.slice(0, 80))}`,
       )
     } else if (stated !== undefined && stated !== length) {
       throw new WalkFormatError(
-        `The ${this.noun}'s directory does not match its data: the directory states ${refName} is ${stated} bp, its table ${length} bp`,
+        `The walk file's directory does not match its data: the directory states ${refName} is ${stated} bp, its table ${length} bp`,
       )
     }
     const units = entries.map(line => {
@@ -683,14 +627,14 @@ export class WalkContainer {
     for (const unit of units) {
       if (unit.offset !== covered) {
         throw new WalkFormatError(
-          `${refName}'s unit table lists its ${unit.kind} ${unit.name} at byte ${unit.offset} of the ${this.noun}, where the bytes its entries cover so far end at byte ${covered}: a table's entries leave no gap and do not overlap`,
+          `${refName}'s unit table lists its ${unit.kind} ${unit.name} at byte ${unit.offset} of the walk file, where the bytes its entries cover so far end at byte ${covered}: a table's entries leave no gap and do not overlap`,
         )
       }
       covered = unit.offset + unit.length
     }
     if (covered !== offset) {
       throw new WalkFormatError(
-        `${refName}'s unit table is at byte ${offset} of the ${this.noun}, where the bytes its entries cover end at byte ${covered}: a table's entries leave no gap and do not overlap`,
+        `${refName}'s unit table is at byte ${offset} of the walk file, where the bytes its entries cover end at byte ${covered}: a table's entries leave no gap and do not overlap`,
       )
     }
     return { length, units }
@@ -735,12 +679,8 @@ export class WalkContainer {
           return new Uint8Array(fetched.subarray(at, at + unit.length))
         })
         try {
-          const [head, ...rest] = await this.lines(
-            bytes,
-            unit.length,
-            unitName(unit, this.noun),
-          )
-          checkUnit(unit, this.noun, head, rest)
+          const [head, ...rest] = await unitLines(bytes, unitName(unit))
+          checkUnit(unit, head, rest)
           held.set(unit.offset, rest)
         } catch (error) {
           this.unitBytes.delete(unit)

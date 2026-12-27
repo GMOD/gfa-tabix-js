@@ -2,7 +2,6 @@ import { SharedReadCache } from '@gmod/shared-read-cache'
 import { LocalFile, RemoteFile } from 'generic-filehandle2'
 
 import { abridgedRuns } from './abridgedWalks.ts'
-import { ContainerFile } from './containerFile.ts'
 import {
   FillTookRoom,
   InFullChoice,
@@ -11,6 +10,11 @@ import {
   checkSameAs,
   placedSteps,
 } from './inFull.ts'
+import {
+  MissingSequenceError,
+  refNameLookup,
+  resolveRefName,
+} from './refNames.ts'
 import { crossedSpan, reachOf } from './structuralForms.ts'
 import { checkRange } from './tabixSource.ts'
 import {
@@ -58,7 +62,6 @@ import {
 import { FORMS_STEP_BUDGET, overGap, walkDepartures } from './walkDepartures.ts'
 import {
   checkPairing,
-  fnv1a64,
   mergeEvents,
   parseEventsUnit,
   unitBytes,
@@ -529,7 +532,7 @@ export type WalkFileHeader = WalkHeader & { tile: number }
 const overlaps = (unit: WalkUnit, span: { start: number; end: number }) =>
   unit.length > 0 && unit.start < span.end && unit.end > span.start
 
-export const bytesOf = (units: WalkUnit[]) =>
+const bytesOf = (units: WalkUnit[]) =>
   units.reduce((sum, unit) => sum + unit.length, 0)
 
 const drawnPart = (unit: WalkUnit, drawn: { start: number; end: number }) => {
@@ -543,7 +546,7 @@ const drawnPart = (unit: WalkUnit, drawn: { start: number; end: number }) => {
 }
 
 // The stretch a cut draws: the window and its context
-export const drawnSpan = (
+const drawnSpan = (
   region: { start: number; end: number },
   context: number,
 ) => ({
@@ -552,7 +555,7 @@ export const drawnSpan = (
 })
 
 // The tiles and departure blocks a cut over `drawn` reads first
-export const windowUnits = (
+const windowUnits = (
   units: WalkUnit[],
   drawn: { start: number; end: number },
 ) => ({
@@ -562,25 +565,7 @@ export const windowUnits = (
   ),
 })
 
-// `span` as far as the passes over it of the tiles' reference nodes reach
-function widened(
-  span: { start: number; end: number },
-  tiles: { path: RefPath }[],
-) {
-  const { start, end } = span
-  const wide = { start, end }
-  for (const { path } of tiles) {
-    const hull = path.hull(span)
-    wide.start = Math.min(wide.start, hull?.start ?? wide.start)
-    wide.end = Math.max(wide.end, hull?.end ?? wide.end)
-  }
-  return wide
-}
-
-export function checkDepartureBytes(
-  departureBlocks: WalkUnit[],
-  budget: number,
-) {
+function checkDepartureBytes(departureBlocks: WalkUnit[], budget: number) {
   const bytes = bytesOf(departureBlocks)
   if (bytes > budget) {
     throw new DepartureReadError(bytes, budget)
@@ -745,7 +730,7 @@ type CountPiece = { unit: CountUnit; tile: WalkUnit } & (
   | { moved: AbridgedPiece; walk?: undefined }
 )
 
-export const split = (lines: string[]) => lines.map(line => line.split('\t'))
+const split = (lines: string[]) => lines.map(line => line.split('\t'))
 
 const keptNodes = (kept: Set<number>) => {
   let count = 0
@@ -757,7 +742,7 @@ const keptNodes = (kept: Set<number>) => {
 
 // The records of departure lines over `span`, each line once, of the walks
 // kept, with the tiles holding each one's own steps
-export function departureRecords(
+function departureRecords(
   lines: string[],
   span: { start: number; end: number },
   keep: ((name: string) => boolean) | undefined,
@@ -781,8 +766,7 @@ export function departureRecords(
   return { records, ownTiles }
 }
 
-// Exactly one of T's properties
-export type OneOf<T> = {
+type OneOf<T> = {
   [K in keyof T]: Pick<T, K> & Partial<Record<Exclude<keyof T, K>, never>>
 }[keyof T]
 
@@ -848,88 +832,71 @@ const directoryOf = (url: string) => url.replace(/(?=$|[?#])/, '.idx')
 const sourcesGiven = (...values: unknown[]) =>
   values.filter(value => value !== undefined).length
 
-interface Sources {
-  url?: string
-  path?: string
-  filehandle?: WalkFilehandle
-  idxUrl?: string
-  idxPath?: string
-  idxFilehandle?: WalkFilehandle
-}
-
-// The filehandles of a file's data and its directory, or undefined where not
-// exactly one source gives the data, or none can give the directory
-export function openSources({
-  url,
-  path,
-  filehandle,
-  idxUrl,
-  idxPath,
-  idxFilehandle,
-}: Sources) {
-  const idxGiven = sourcesGiven(idxUrl, idxPath, idxFilehandle)
-  const data =
-    filehandle ??
-    (path !== undefined
-      ? new LocalFile(path)
-      : url !== undefined
-        ? new RemoteFile(url)
-        : undefined)
-  const directory =
-    idxFilehandle ??
-    (idxPath !== undefined
-      ? new LocalFile(idxPath)
-      : idxUrl !== undefined
-        ? new RemoteFile(idxUrl)
-        : path !== undefined
-          ? new LocalFile(`${path}.idx`)
-          : url !== undefined
-            ? new RemoteFile(directoryOf(url))
-            : undefined)
-  return data &&
-    directory &&
-    sourcesGiven(url, path, filehandle) === 1 &&
-    idxGiven <= 1
-    ? { data, directory }
-    : undefined
-}
-
 function openWalkFile(opts: WalkFileOptions) {
-  const opened = openSources({
-    url: opts.walksUrl,
-    path: opts.walksPath,
-    filehandle: opts.walksFilehandle,
-    idxUrl: opts.idxUrl,
-    idxPath: opts.idxPath,
-    idxFilehandle: opts.idxFilehandle,
-  })
-  if (!opened) {
+  const idxGiven = sourcesGiven(opts.idxUrl, opts.idxPath, opts.idxFilehandle)
+  if (
+    sourcesGiven(opts.walksUrl, opts.walksPath, opts.walksFilehandle) !== 1 ||
+    idxGiven > 1 ||
+    (idxGiven === 0 && sourcesGiven(opts.walksUrl, opts.walksPath) === 0)
+  ) {
     throw new TypeError(
       'A WalkFile takes one of walksUrl, walksPath or walksFilehandle, and at most one of idxUrl, idxPath or idxFilehandle, which a walksFilehandle needs',
     )
   }
-  return new WalkContainer(opened.data, opened.directory, opts)
+  const walks =
+    opts.walksFilehandle ??
+    (opts.walksPath !== undefined
+      ? new LocalFile(opts.walksPath)
+      : new RemoteFile(opts.walksUrl))
+  const idx =
+    opts.idxFilehandle ??
+    (opts.idxPath !== undefined
+      ? new LocalFile(opts.idxPath)
+      : opts.idxUrl !== undefined
+        ? new RemoteFile(opts.idxUrl)
+        : opts.walksPath !== undefined
+          ? new LocalFile(`${opts.walksPath}.idx`)
+          : new RemoteFile(directoryOf(opts.walksUrl)))
+  return new WalkContainer(walks, idx, opts)
 }
 
 function openEventsFile(opts: WalkFileOptions) {
-  const sources = {
-    url: opts.eventsUrl,
-    path: opts.eventsPath,
-    filehandle: opts.eventsFilehandle,
-    idxUrl: opts.eventsIdxUrl,
-    idxPath: opts.eventsIdxPath,
-    idxFilehandle: opts.eventsIdxFilehandle,
-  }
-  if (Object.values(sources).every(source => source === undefined)) {
+  const given = sourcesGiven(
+    opts.eventsUrl,
+    opts.eventsPath,
+    opts.eventsFilehandle,
+  )
+  const idxGiven = sourcesGiven(
+    opts.eventsIdxUrl,
+    opts.eventsIdxPath,
+    opts.eventsIdxFilehandle,
+  )
+  if (given === 0 && idxGiven === 0) {
     return undefined
-  }
-  const opened = openSources(sources)
-  if (!opened) {
+  } else if (
+    given !== 1 ||
+    idxGiven > 1 ||
+    (idxGiven === 0 && opts.eventsFilehandle !== undefined)
+  ) {
     throw new TypeError(
       'A WalkFile takes at most one of eventsUrl, eventsPath or eventsFilehandle, and with one at most one of eventsIdxUrl, eventsIdxPath or eventsIdxFilehandle, which an eventsFilehandle needs',
     )
   }
-  return new WalkContainer(opened.data, opened.directory, opts, '#events')
+  const events =
+    opts.eventsFilehandle ??
+    (opts.eventsPath !== undefined
+      ? new LocalFile(opts.eventsPath)
+      : new RemoteFile(opts.eventsUrl!))
+  const idx =
+    opts.eventsIdxFilehandle ??
+    (opts.eventsIdxPath !== undefined
+      ? new LocalFile(opts.eventsIdxPath)
+      : opts.eventsIdxUrl !== undefined
+        ? new RemoteFile(opts.eventsIdxUrl)
+        : opts.eventsPath !== undefined
+          ? new LocalFile(`${opts.eventsPath}.idx`)
+          : new RemoteFile(directoryOf(opts.eventsUrl!)))
+  return new WalkContainer(events, idx, opts, '#events')
 }
 
 type Kept = Omit<Overflow, 'decoded'>
@@ -1095,14 +1062,15 @@ function hollowWalks(
  * (`GRCh38#0#chr6`), and throws MissingSequenceError for a sequence the
  * file lacks.
  */
-export class WalkFile extends ContainerFile<WalkFileHeader> {
+export class WalkFile {
+  private readonly container: WalkContainer
   private readonly events: WalkContainer | undefined
   // Each events unit's rows once parsed, weighed in bytes they hold, within
   // the same bounds as the units' bytes
   private readonly eventsUnits: SharedReadCache<WalkUnit, EventsUnit>
 
   constructor(opts: WalkFileOptions) {
-    super(openWalkFile(opts))
+    this.container = openWalkFile(opts)
     this.events = openEventsFile(opts)
     this.eventsUnits = new SharedReadCache<WalkUnit, EventsUnit>({
       cacheKey: unit => `${unit.offset}:${unit.length}`,
@@ -1116,13 +1084,14 @@ export class WalkFile extends ContainerFile<WalkFileHeader> {
     })
   }
 
-  override clearCache() {
-    super.clearCache()
+  // Drops every unit the file holds, which the next cut of each reads again
+  clearCache() {
+    this.container.clearCache()
     this.events?.clearCache()
     this.eventsUnits.clear()
   }
 
-  protected readonly readHeader = once(async () => {
+  private readonly readHeader = once(async () => {
     const header = walkHeader(await this.container.header())
     const { tile } = header
     if (tile === undefined) {
@@ -1131,22 +1100,84 @@ export class WalkFile extends ContainerFile<WalkFileHeader> {
     return { ...header, tile }
   })
 
+  private readonly readLookup = once(async () =>
+    refNameLookup(await this.container.sequences()),
+  )
+
+  // The header, read once for every caller: one caller giving up stops only
+  // its own wait, and a read that fails is tried again by the next caller
+  getHeader(opts: { signal?: AbortSignal } = {}) {
+    return raceAbort(this.readHeader(), opts.signal)
+  }
+
+  // The reference sequences the walk file holds windows on
+  getReferenceSequences(opts: { signal?: AbortSignal } = {}) {
+    return raceAbort(this.container.sequences(), opts.signal)
+  }
+
+  /**
+   * The walk file's sequence for `contig` on `sample`, or for `contig` as
+   * the file spells it: `chr6` on `GRCh38` is `GRCh38#0#chr6`. Undefined when
+   * the file holds neither.
+   */
+  async getSequenceName(
+    sample: string,
+    contig: string,
+    opts: { signal?: AbortSignal } = {},
+  ) {
+    const lookup = await raceAbort(this.readLookup(), opts.signal)
+    return resolveRefName(lookup, sample, contig)
+  }
+
   // The units the file holds for a reference sequence, by the file's name
   // for it, in file order; none for a sequence the file lacks
   getUnits(refName: string, opts: { signal?: AbortSignal } = {}) {
     return raceAbort(this.container.units(refName), opts.signal)
   }
 
-  // The FNV-1a 64 of the walk file's directory as stored, which the
-  // `walks:Z:` of a file made from the walk file states. The directory is
-  // read once, for this and for every other call
-  getDirectoryHash(opts: { signal?: AbortSignal } = {}) {
-    return raceAbort(this.readDirectoryHash(), opts.signal)
+  // The length of `refName`, the file's name for it, as the directory or
+  // the sequence's table states it; 0 for a sequence the file lacks
+  async getSequenceLength(
+    refName: string,
+    opts: { signal?: AbortSignal } = {},
+  ) {
+    const [length = 0] = await raceAbort(
+      this.container.lengths([refName]),
+      opts.signal,
+    )
+    return length
   }
 
-  private readonly readDirectoryHash = once(async () =>
-    fnv1a64(await this.container.directoryBytes()),
-  )
+  /**
+   * Each reference sequence's length, by the file's name for it, in the
+   * directory's order. A directory with `#length` lines states them; for
+   * one without, the tables are read together, those near each other by
+   * one range request
+   */
+  async getSequenceLengths(opts: { signal?: AbortSignal } = {}) {
+    const names = await this.getReferenceSequences(opts)
+    const lengths = await raceAbort(this.container.lengths(names), opts.signal)
+    return new Map(names.map((name, k) => [name, lengths[k] ?? 0]))
+  }
+
+  // The file's name for `refName` and the reference sample it was read on
+  private async resolve(
+    refName: string,
+    opts: { referenceSample?: string; signal?: AbortSignal },
+  ) {
+    const { signal } = opts
+    const header = await this.getHeader({ signal })
+    const sample = opts.referenceSample ?? header.references[0] ?? ''
+    const name = await this.getSequenceName(sample, refName, { signal })
+    if (name === undefined) {
+      throw new MissingSequenceError(
+        refName,
+        sample,
+        await this.getReferenceSequences({ signal }),
+      )
+    }
+    return { refName: name, sample }
+  }
 
   /**
    * The events file's rows for a reference sequence, or undefined where the
@@ -2996,11 +3027,20 @@ export class WalkFile extends ContainerFile<WalkFileHeader> {
     )
     // the drawn stretch as far as the reference's passes over it reach, and
     // the window and its context as walkCut widens them
-    const over = widened(drawn, decoded)
-    const window = widened(
-      { start: region.start - context, end: region.end + context },
-      decoded,
-    )
+    const over = { ...drawn }
+    const bounds = {
+      start: region.start - context,
+      end: region.end + context,
+    }
+    const window = { ...bounds }
+    for (const { path } of decoded) {
+      const hull = path.hull(drawn)
+      over.start = Math.min(over.start, hull?.start ?? over.start)
+      over.end = Math.max(over.end, hull?.end ?? over.end)
+      const reach = path.hull(bounds)
+      window.start = Math.min(window.start, reach?.start ?? window.start)
+      window.end = Math.max(window.end, reach?.end ?? window.end)
+    }
     const onOver = (span: { start: number; end: number }) =>
       span.start < over.end && span.end > over.start
     const abridged = decoded.flatMap((tile, k) =>

@@ -106,7 +106,6 @@ call there ([Moved copies](docs/api.md#moved-copies)).
 - [Large genomic regions and abridged walks](docs/reads.md)
 - [Cut objects](docs/cut.md)
 - [Runs](docs/runs.md)
-- [Coarse walk files](docs/coarse-walks.md)
 - [Counts](docs/counts.md)
 - [Structural forms](docs/structural-forms.md)
 - [Caching](docs/caching.md)

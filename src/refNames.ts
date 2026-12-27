@@ -21,14 +21,9 @@ export class MissingSequenceError extends Error {
   override name = 'MissingSequenceError'
   readonly sequences: string[]
 
-  constructor(
-    refName: string,
-    assemblyName: string,
-    sequences: string[],
-    noun = 'walk file',
-  ) {
+  constructor(refName: string, assemblyName: string, sequences: string[]) {
     super(
-      `The ${noun} has no sequence ${refName} on ${assemblyName}; it holds ${sequences.slice(0, 5).join(', ')}${sequences.length > 5 ? ', …' : ''}`,
+      `The walk file has no sequence ${refName} on ${assemblyName}; it holds ${sequences.slice(0, 5).join(', ')}${sequences.length > 5 ? ', …' : ''}`,
     )
     this.sequences = sequences
   }
