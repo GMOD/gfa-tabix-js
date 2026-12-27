@@ -85,7 +85,7 @@ const ROW_KINDS = new Map([
   ['blocks', ['blocks']],
 ])
 
-async function unitLines(bytes: Uint8Array, unit: string) {
+export async function unitLines(bytes: Uint8Array, unit: string) {
   const text = await unzip(bytes).then(
     unzipped => decoder.decode(unzipped),
     (error: unknown) => {

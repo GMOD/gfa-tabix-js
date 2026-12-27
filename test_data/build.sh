@@ -81,6 +81,15 @@ build farrejoin farrejoin.R.gfa --refs R --tile 10
 build strand strand.R.gfa --refs R --tile 1000
 build reach reach.R.gfa --refs R --tile 1000
 build detailtwice detailtwice.R.gfa --refs R --tile 40 --abridge-bytes 1
+build moved moved.R.gfa --refs R --tile 1000
+# the list of moved copies beside it (gfa-to-tabix's docs/moved-copies.md), which
+# needs bgzip: FAR has 2000-5000 at 10000, and TURN has it in its own place, turned
+# round
+{
+  echo "# graph:Z:$(grep -o 'graph:Z:[0-9a-f]*' moved.R.walks.gz.idx | cut -d: -f3) reference:Z:R"
+  printf '#chrom\tstart\tend\tstretch\tcopies\thaplotypes\n'
+  printf 'c\t2000\t10000\t2000-5000\t10000-10000 2000-5000\tFAR#1 TURN#1\n'
+} | bgzip > moved.R.moved-copies.v1.bed.gz
 # The older twins, unabridged and the *whole files without --abridge-steps 0
 # --abridge-bytes 0, keep the default abridge budgets, which abridge no tile of
 # a graph this small, so each holds every walk as one built with both 0 does

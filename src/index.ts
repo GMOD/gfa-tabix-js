@@ -147,6 +147,12 @@ export type {
   UnabridgedSameAs,
   WalkStatus,
 } from './abridgedWalks.ts'
+export {
+  MovedCopiesError,
+  MovedCopiesFile,
+  withoutMovedCopies,
+} from './movedCopies.ts'
+export type { MovedCopy } from './movedCopies.ts'
 export { checkRange } from './tabixSource.ts'
 export type { TabixSource } from './tabixSource.ts'
 export {

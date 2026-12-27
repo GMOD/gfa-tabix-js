@@ -85,6 +85,21 @@ const { tables, abridged } = await walks.getGraphForRange('chr6', start, end, {
 graph itself. It needs `@gmod/tabix`. The
 [API reference](docs/api.md#the-gfa-tabix-file) shows how to use it.
 
+## Moved copies
+
+A graph can have a haplotype skip a stretch of the reference that its own contig
+has near by, turned round or a little further on. That is no deletion. The
+[list of moved copies](https://github.com/GMOD/gfa-to-tabix/blob/main/docs/moved-copies.md)
+beside a walk file names these haplotypes, and `MovedCopiesFile` reads it:
+
+```ts
+const list = new MovedCopiesFile({ file: new RemoteFile(url), walks })
+const moved = await list.getMovedCopies('chr11')
+```
+
+`withoutMovedCopies(haplotypes, moved)` then leaves those haplotypes with no
+call there ([Moved copies](docs/api.md#moved-copies)).
+
 ## Docs
 
 - [API reference](docs/api.md)

@@ -294,6 +294,41 @@ The GFA tabix file holds the graph's segments and links with no walks.
   format 1
 - `parseGraphHeader` and `parseGraphRow` read single rows of format 2
 
+## Moved copies
+
+```ts
+import { MovedCopiesFile, withoutMovedCopies } from '@gmod/gfa-tabix'
+import { RemoteFile } from 'generic-filehandle2'
+
+const list = new MovedCopiesFile({ file: new RemoteFile(url), walks })
+const moved = await list.getMovedCopies('chr11')
+// [{ start: 5249062, end: 5253982, copies: [{ start: 5254009, end: 5254035 }],
+//    haplotypes: ['HG00097#1', ...] }, ...]
+const haplotypes = withoutMovedCopies(
+  await walks.getFormsForRange('chr11', 5_240_000, 5_260_000),
+  moved,
+)
+```
+
+A graph can have a haplotype skip a stretch of the reference that its own contig
+has near by, turned round or a little further on. The
+[list of moved copies](https://github.com/GMOD/gfa-to-tabix/blob/main/docs/moved-copies.md)
+beside a walk file names these haplotypes.
+
+- `getMovedCopies` returns every listed stretch of a sequence, named as the walk
+  file names it or by its contig. It reads the whole file, once:
+  - `start` and `end` are the stretch that is skipped
+  - `copies` are the places on the reference where the haplotypes' own sequence
+    is that stretch
+  - `haplotypes` have the stretch near by, or it could not be told
+- `withoutMovedCopies` takes the haplotypes of `getFormsForRange` or
+  `getWholeFormsForRange`. One that the list names has no call where its skip
+  lies inside the stretch, and where what it adds stands inside one of the
+  `copies`. `structuralForms` then counts neither a deletion nor an insertion
+- A list that does not fit the walk file, is cut short or has a broken line is
+  refused as a whole. Without the list no skip can be called a deletion, so do
+  not go on as if it were empty
+
 ## Errors
 
 | Error                    | Thrown when                                                                                                 |
@@ -306,6 +341,7 @@ The GFA tabix file holds the graph's segments and links with no walks.
 | `DepartureReadError`     | The departure read is over `departureByteBudget`                                                            |
 | `EventsPairingError`     | The events file's `walks:Z:` is not the hash of the walk file's directory                                   |
 | `RunsRefusedError`       | `getRunsForRange` on a file whose header does not state `revisited:i:0`                                     |
+| `MovedCopiesError`       | The list of moved copies is not for this walk file, is cut short or has a broken line                       |
 
 ## File information
 
