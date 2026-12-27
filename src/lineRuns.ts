@@ -159,6 +159,20 @@ function countBelow(sorted: number[], value: number, orAt: boolean) {
 
 const ascending = (a: number, b: number) => a - b
 
+// Where runs of one strand start on the reference, or end, in order, and the
+// number each run has in its line
+interface RunPlaces {
+  at: number[]
+  run: number[]
+}
+
+const noPlaces = (): RunPlaces => ({ at: [], run: [] })
+
+function inOrder({ at, run }: RunPlaces): RunPlaces {
+  const order = [...at.keys()].sort((a, b) => at[a]! - at[b]!)
+  return { at: order.map(i => at[i]!), run: order.map(i => run[i]!) }
+}
+
 /**
  * One line as its stretches in its own order, the arrays reused from line to
  * line: stretch k reads [lo, hi), `own` bp after the stretch before it, which it
@@ -276,27 +290,52 @@ class Followed {
     const { n, lo, hi, against, own } = this
     const { holes } = this.sequence
     const marks: number[] = []
-    const starts: [number[], number[]] = [[], []]
-    const ends: [number[], number[]] = [[], []]
+    const starts = [noPlaces(), noPlaces()]
+    const ends = [noPlaces(), noPlaces()]
     const flat = (pos: number) => this.read(0, pos)
     const runAt: number[] = []
     for (let from = 0, k = 1; k <= n; k++) {
       if (k === n || !this.readsOn(k)) {
         const [first, last] =
           against[from] === 1 ? [k - 1, from] : [from, k - 1]
-        const [start, end] = [flat(lo[first]!), flat(hi[last]!)]
-        marks.push(start, end)
-        starts[against[from]!]!.push(start)
-        ends[against[from]!]!.push(end)
+        for (const [places, pos] of [
+          [starts[against[from]!]!, flat(lo[first]!)],
+          [ends[against[from]!]!, flat(hi[last]!)],
+        ] as const) {
+          marks.push(pos)
+          places.at.push(pos)
+          places.run.push(runAt.length)
+        }
         runAt.push(from)
         from = k
       }
     }
     runAt.push(n)
-    for (const places of [marks, ...starts, ...ends]) {
-      places.sort(ascending)
+    marks.sort(ascending)
+    for (const strand of [0, 1]) {
+      starts[strand] = inOrder(starts[strand]!)
+      ends[strand] = inOrder(ends[strand]!)
     }
-    const foldable = (first: number, next: number) => {
+    // Whether an earlier run than `run`, of its strand, stops in its stretch k,
+    // or where that ends; or a later one begins there, or where k starts. An end
+    // of `run` is no such place, and one inside a group is near that group, which
+    // stays for it
+    const cutIn = (k: number, run: number, earlier: boolean) => {
+      const strand = against[k]!
+      const places = ((strand === 1) === earlier ? starts : ends)[strand]!
+      const [low, high] = [flat(lo[k]!), flat(hi[k]!)]
+      const withHigh = (strand === 0) === earlier
+      const isEnd = k === (earlier ? runAt[run + 1]! - 1 : runAt[run]!)
+      const from = countBelow(places.at, low, withHigh || isEnd)
+      const to = countBelow(places.at, high, withHigh && !isEnd)
+      for (let i = from; i < to; i++) {
+        if (earlier ? places.run[i]! < run : places.run[i]! > run) {
+          return true
+        }
+      }
+      return false
+    }
+    const foldable = (first: number, next: number, run: number) => {
       let adds = 0
       let skips = 0
       let from = Infinity
@@ -324,9 +363,14 @@ class Followed {
         !(near !== undefined && near < right + apart) &&
         // the run it is in starts below it and stops above it, and so does one
         // that reads that reference again
-        countBelow(starts[strand]!, right, false) -
-          countBelow(ends[strand]!, left, true) ===
-          1
+        countBelow(starts[strand]!.at, right, false) -
+          countBelow(ends[strand]!.at, left, true) ===
+          1 &&
+        // a fold cuts a run back to where an earlier one stopped, or where a
+        // later one begins, and what is folded away in the stretch it cuts can't
+        // be told apart
+        !cutIn(next - 1, run, true) &&
+        !cutIn(first - 1, run, false)
       )
     }
     this.drawn = 0
@@ -336,7 +380,11 @@ class Followed {
       this.first[this.drawn++] = first - 1
       for (let k = first; k < end; k++) {
         if (k + 1 === end || this.read(lo[k]!, hi[k]!) >= apart) {
-          for (const stays = !foldable(first, k + 1); first <= k; first++) {
+          for (
+            const stays = !foldable(first, k + 1, run);
+            first <= k;
+            first++
+          ) {
             if (stays) {
               this.first[this.drawn++] = first
             }

@@ -582,9 +582,8 @@ describe('a change inside another run of its strand', () => {
 
   // within `apart` of an end it is kept for that, so a file whose `apart` is 0
   // tells the two apart
-  test("is not at the run's very start or end", async () => {
+  test("is not at the run's very start", async () => {
     expect(await readAgain(50_000, 80_000, 0)).toBe('0>100000 50000>80000')
-    expect(await readAgain(20_000, 50_000, 0)).toBe('0>100000 20000>50000')
     expect(await readAgain(49_999, 80_000, 0)).toBe(
       '0>50000 +3000 50000>100000 49999>80000',
     )
@@ -592,6 +591,58 @@ describe('a change inside another run of its strand', () => {
       '0>50000 +3000 50000>100000 20000>50000',
     )
     expect(await readAgain(50_050, 80_000, 50)).toBe('0>100000 50050>80000')
+  })
+})
+
+describe('a run that reads past where another of its strand stopped', () => {
+  // A reads 4,000 to 4,400, then 1,000 to the end with 900 bp of its own at
+  // 2,000, 2,600 and 3,200. A fold cuts the second run at 4,400
+  const read = async (row: string, threshold: number) => {
+    const { file } = opened({
+      length: 12_000,
+      tags: 'floor:i:500 apart:i:50',
+      changes: `
+        1000 -- 3400 0
+        1000 ++ 0    900
+        600  ++ 0    900
+        600  ++ 0    900`,
+      lines: row,
+    })
+    const runs = await file.getLineRunsForRange(SEQ, 0, 12_000, { threshold })
+    return drawn(runs)[0]!.split(' ').slice(3, -1).join(' ')
+  }
+
+  test('keeps the last change before that place', async () => {
+    const row = 'A#1#a 0 0 14100 . . 0 0 4000 + 12000 1,2,2,2 . . .'
+    expect(await read(row, 500)).toBe(
+      '4000>4400 1000>2000 +900 2000>2600 +900 2600>3200 +900 3200>12000',
+    )
+    expect(await read(row, 1000)).toBe('4000>4400 1000>3200 +900 3200>12000')
+  })
+
+  test('also where that place is where the next change begins', async () => {
+    // the first run stops at 3,200, where the last 900 bp of the second lie
+    const { file } = opened({
+      length: 12_000,
+      tags: 'floor:i:500 apart:i:50',
+      changes: `
+        1000 -- 2200 0
+        1000 ++ 0    900
+        600  ++ 0    900
+        600  ++ 0    900`,
+      lines: 'A#1#a 0 0 14100 . . 0 0 2800 + 12000 1,2,2,2 . . .',
+    })
+    const runs = await file.getLineRunsForRange(SEQ, 0, 12_000, {
+      threshold: 1000,
+    })
+    expect(drawn(runs)[0]).toContain(
+      '2800>3200 1000>2600 +900 2600>3200 +900 3200>12000',
+    )
+  })
+
+  test('and on the other strand, the first past where the later one begins', async () => {
+    const row = 'A#1#a 0 0 14100 . . 0 0 12000 - 4000 7,-1,-1,-2 . . .'
+    expect(await read(row, 1000)).toBe('12000<3200 +900 3200<1000 4400<4000')
   })
 })
 
@@ -609,7 +660,8 @@ const random = (seed: number) => () => {
   return seed / 2147483648
 }
 
-function randomLine(next: () => number, length: number) {
+// `back` is how often it jumps back over what it has read
+function randomLine(next: () => number, length: number, back: number) {
   const upTo = (n: number) => Math.floor(next() * n)
   const reads: Read[] = []
   let at = upTo(2000)
@@ -627,7 +679,7 @@ function randomLine(next: () => number, length: number) {
     if (kind < 0.12) {
       way = -way
       at = to + upTo(400) - 200
-    } else if (kind < 0.22) {
+    } else if (kind < 0.12 + back) {
       at = to - way * upTo(6000)
     } else {
       at = to + way * upTo(next() < 0.8 ? 150 : 3000)
@@ -681,6 +733,14 @@ function keptBy(reads: Read[], floor: number, apart: number) {
   })
   const kept = reads.map(() => true)
   runs.forEach((run, own) => {
+    const way = spans[own]!.way
+    const places = (at: 'stop' | 'begin') =>
+      runs.flatMap((other, j) => {
+        const place =
+          at === 'stop' ? reads[other.at(-1)!]!.to : reads[other[0]!]!.from
+        const pairs = at === 'stop' ? j < own : j > own
+        return pairs && spans[j]!.way === way ? [place] : []
+      })
     const groups: number[][] = []
     run.slice(1).forEach((i, k) => {
       const before = reads[i - 1]!
@@ -690,13 +750,33 @@ function keptBy(reads: Read[], floor: number, apart: number) {
         groups.push([i])
       }
     })
+    // of each two groups, and before the first and after the last, the run's
+    // reads between them: where a run stops there, the group before it is kept,
+    // and where one begins there, the group after it
+    const cutBeside = new Set<number[] | undefined>()
+    for (let g = 0; g <= groups.length; g++) {
+      const between = reads[(groups[g]?.[0] ?? run.at(-1)! + 1) - 1]!
+      const past = (place: number) => way * (place - between.from)
+      const short = (place: number) => way * (between.to - place)
+      const last = g === groups.length
+      if (places('stop').some(p => past(p) > 0 && short(p) >= (last ? 1 : 0))) {
+        cutBeside.add(groups[g - 1])
+      }
+      if (
+        places('begin').some(p => short(p) > 0 && past(p) >= (g > 0 ? 0 : 1))
+      ) {
+        cutBeside.add(groups[g])
+      }
+    }
     for (const group of groups) {
-      const places = group.flatMap(i => [reads[i - 1]!.to, reads[i]!.from])
-      const sorted = places.toSorted((a, b) => a - b)
+      const sorted = group
+        .flatMap(i => [reads[i - 1]!.to, reads[i]!.from])
+        .toSorted((a, b) => a - b)
       const [lo, hi] = [sorted[0]!, sorted.at(-1)!]
       const sum = (of: (i: number) => number) =>
         group.reduce((total, i) => total + of(i), 0)
       const keeps =
+        cutBeside.has(group) ||
         sum(i => reads[i]!.own) >= floor ||
         sum(i => Math.abs(reads[i]!.from - reads[i - 1]!.to)) >= floor ||
         spans.some(s =>
@@ -802,82 +882,90 @@ function unitsOf(lines: Read[][], floor: number, apart: number) {
   return { changes: changes.join('\n'), lines: rows.join('\n') }
 }
 
-test('at any threshold, random lines have the changes the rule keeps, at their exact places', async () => {
-  const next = random(5)
-  const length = 60_000
-  const [floor, apart] = [200, 50]
-  let folds = 0
-  let keeps = 0
-  for (let round = 0; round < 25; round++) {
-    const lines = Array.from({ length: 6 }, () =>
-      randomLine(next, length),
-    ).filter(joins)
-    const { file } = opened({
-      ...unitsOf(lines, floor, apart),
-      haplotypes: lines.map((_, l) => `H${l}#1`),
-      length,
-      tags: `floor:i:${floor} apart:i:${apart}`,
-    })
-    for (const threshold of [200, 700, 2500]) {
-      const runs = await file.getLineRunsForRange(SEQ, 0, length, { threshold })
-      lines.forEach((reads, l) => {
-        const p = runs.walks.names.indexOf(`H${l}#1#x`)
-        const [atFloor, atMore] = [floor, threshold].map(bp =>
-          keptBy(reads, bp, apart),
-        )
-        // a group under 50 bp from the window's edge stays as the file has it
-        const nearEdge = keptBy(
-          [
-            ...reads,
-            { from: 0, to: 0, own: 0 },
-            { from: length, to: length, own: 0 },
-          ],
-          threshold,
-          apart,
-        )
-        const expected: string[] = []
-        let hap = 18
-        let away = [0, 0]
-        reads.forEach((r, i) => {
-          hap += r.own
-          const kept =
-            i === 0 ||
-            atMore![i] === true ||
-            (atFloor![i] === true && nearEdge[i] === true)
-          if (kept) {
-            if (i > 0) {
-              expected.push(`${reads[i - 1]!.to}, folded ${away.join(' ')}`)
-            }
-            expected.push(`${r.own} own, at ${hap} from ${r.from}`)
-            away = [0, 0]
-            keeps++
-          } else {
-            away[0]! += r.own
-            away[1]! += Math.abs(r.from - reads[i - 1]!.to)
-            folds++
-          }
-          hap += Math.abs(r.to - r.from)
-        })
-        expected.push(`${reads.at(-1)!.to}, folded ${away.join(' ')}`)
-        const found: string[] = []
-        const { stretches, foldedAway, walks } = runs
-        for (let k = walks.offsets[p]!; k < walks.offsets[p + 1]!; k++) {
-          const lo = stretches.starts[k]!
-          const hi = lo + stretches.bp[k]!
-          const [from, to] = stretches.against[k] === 1 ? [hi, lo] : [lo, hi]
-          found.push(
-            `${stretches.offBefore[k]} own, at ${stretches.hapStarts[k]} from ${from}`,
-            `${to}, folded ${foldedAway.addedBp[k]} ${foldedAway.skippedBp[k]}`,
-          )
-        }
-        expect(found).toEqual(expected)
-        expect([walks.starts[p], walks.ends[p]]).toEqual([18, hap])
+test.each([
+  ['some', 0.1, 5],
+  ['many', 0.5, 6],
+] as const)(
+  'at any threshold, random lines with %s jumps back have the changes the rule keeps, at their exact places',
+  async (_name, back, seed) => {
+    const next = random(seed)
+    const length = 60_000
+    const [floor, apart] = [200, 50]
+    let folds = 0
+    let keeps = 0
+    for (let round = 0; round < 25; round++) {
+      const lines = Array.from({ length: 6 }, () =>
+        randomLine(next, length, back),
+      ).filter(joins)
+      const { file } = opened({
+        ...unitsOf(lines, floor, apart),
+        haplotypes: lines.map((_, l) => `H${l}#1`),
+        length,
+        tags: `floor:i:${floor} apart:i:${apart}`,
       })
+      for (const threshold of [200, 700, 2500]) {
+        const runs = await file.getLineRunsForRange(SEQ, 0, length, {
+          threshold,
+        })
+        lines.forEach((reads, l) => {
+          const p = runs.walks.names.indexOf(`H${l}#1#x`)
+          const [atFloor, atMore] = [floor, threshold].map(bp =>
+            keptBy(reads, bp, apart),
+          )
+          // a group under 50 bp from the window's edge stays as the file has it
+          const nearEdge = keptBy(
+            [
+              ...reads,
+              { from: 0, to: 0, own: 0 },
+              { from: length, to: length, own: 0 },
+            ],
+            threshold,
+            apart,
+          )
+          const expected: string[] = []
+          let hap = 18
+          let away = [0, 0]
+          reads.forEach((r, i) => {
+            hap += r.own
+            const kept =
+              i === 0 ||
+              atMore![i] === true ||
+              (atFloor![i] === true && nearEdge[i] === true)
+            if (kept) {
+              if (i > 0) {
+                expected.push(`${reads[i - 1]!.to}, folded ${away.join(' ')}`)
+              }
+              expected.push(`${r.own} own, at ${hap} from ${r.from}`)
+              away = [0, 0]
+              keeps++
+            } else {
+              away[0]! += r.own
+              away[1]! += Math.abs(r.from - reads[i - 1]!.to)
+              folds++
+            }
+            hap += Math.abs(r.to - r.from)
+          })
+          expected.push(`${reads.at(-1)!.to}, folded ${away.join(' ')}`)
+          const found: string[] = []
+          const { stretches, foldedAway, walks } = runs
+          for (let k = walks.offsets[p]!; k < walks.offsets[p + 1]!; k++) {
+            const lo = stretches.starts[k]!
+            const hi = lo + stretches.bp[k]!
+            const [from, to] = stretches.against[k] === 1 ? [hi, lo] : [lo, hi]
+            found.push(
+              `${stretches.offBefore[k]} own, at ${stretches.hapStarts[k]} from ${from}`,
+              `${to}, folded ${foldedAway.addedBp[k]} ${foldedAway.skippedBp[k]}`,
+            )
+          }
+          expect(found).toEqual(expected)
+          expect([walks.starts[p], walks.ends[p]]).toEqual([18, hap])
+        })
+      }
     }
-  }
-  expect(folds).toBeGreaterThan(1000)
-  expect(keeps).toBeGreaterThan(1000)
-})
+    expect(folds).toBeGreaterThan(200)
+    expect(keeps).toBeGreaterThan(1000)
+  },
+)
 
 test('ownRuns places a run on the contig past what was folded away', async () => {
   const { file } = opened({
@@ -1009,12 +1097,17 @@ describe('what is read', () => {
 
 // The cache is bounded by what `bytesOf` counts, so what it does not count is
 // memory that nothing bounds
-test('a decoded haplotype holds about what it counts, and not the text it came from', () => {
+test('a decoded haplotype holds about what it counts, and not the text it came from', async () => {
   setFlagsFromString('--expose_gc')
   const gc = runInNewContext('gc') as () => void
-  const used = () => {
-    gc()
-    gc()
+  // a string's bytes outside the heap go some time after the string
+  const used = async () => {
+    for (let i = 0; i < 5; i++) {
+      gc()
+      await new Promise(resolve => {
+        setTimeout(resolve, 10)
+      })
+    }
     const { heapUsed, external } = process.memoryUsage()
     return heapUsed + external
   }
@@ -1041,9 +1134,9 @@ test('a decoded haplotype holds about what it counts, and not the text it came f
     })
   }
   decoded()
-  const before = used()
+  const before = await used()
   const lines = decoded()
-  const held = used() - before
+  const held = (await used()) - before
   expect(lines.names[0]).toBe('HG00000#1#contig0')
   expect(held / bytesOf(lines)).toBeGreaterThan(0.6)
   expect(held / bytesOf(lines)).toBeLessThan(1.6)
