@@ -50,7 +50,8 @@
     "format:check": "oxfmt --check",
     "test": "vitest run",
     "prepack": "pnpm build",
-    "preversion": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm build && scripts/claims-gate.sh",
+    "own-deps": "pnpm outdated -r '@gmod/*' '@jbrowse/*'",
+    "preversion": "pnpm own-deps && pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm build && scripts/claims-gate.sh",
     "version": "scripts/version.sh",
     "postversion": "git push --follow-tags",
     "release-check": "vitest run --config release-check/vitest.config.ts",
@@ -63,7 +64,7 @@
     "node": ">=20"
   },
   "devDependencies": {
-    "@gmod/tabix": "^3.13.1",
+    "@gmod/tabix": "^3.13.3",
     "@types/node": "^26.6.11",
     "git-cliff": "^2.14.2",
     "oxfmt": "^0.82.0",
@@ -73,8 +74,8 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@gmod/bgzf-filehandle": "^6.8.5",
-    "@gmod/shared-read-cache": "^2.1.0",
-    "generic-filehandle2": "^2.7.1"
+    "@gmod/bgzf-filehandle": "^6.8.6",
+    "@gmod/shared-read-cache": "^2.1.1",
+    "generic-filehandle2": "^2.7.4"
   }
 }
