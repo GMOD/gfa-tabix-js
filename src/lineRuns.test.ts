@@ -208,6 +208,8 @@ describe("the format page's example", () => {
       'D#1#d 500-20800 edge 0>20000 edge',
       'E#1#e 0-20000 edge 0>10000 12000<10000 12000>20000 edge',
     ])
+    expect(runs.floor).toBe(1000)
+    expect(runs.foldedAway).not.toHaveProperty('sites')
     expect(runs.foldedAway).toMatchObject({
       kind: 'totals',
       threshold: 1000,
@@ -533,6 +535,7 @@ describe('a threshold over the floor', () => {
 
   test('folds away the changes a fold at it hides, with their bp', async () => {
     const { runs, drawn: at2000 } = await stretchesAt(2000)
+    expect([runs.floor, runs.foldedAway.threshold]).toEqual([1000, 2000])
     expect(at2000).toEqual([
       'A#1#x 0-98800 edge 0>100000 edge',
       // 30 bp of reference between them: they are one change of 5,200 bp

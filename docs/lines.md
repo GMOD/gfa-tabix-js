@@ -69,6 +69,7 @@ read whole. These differ or are more:
 
 | Field                                  | In runs of lines                                                                                                                                                   |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `floor`                                | As in `getLinesHeader()`: the file's, whatever the `threshold`                                                                                                     |
 | `foldedAway`                           | `{ kind: 'totals', threshold, apart, addedBp, skippedBp }`: what was left out of each stretch, in bp, with the read's `threshold` and the file's `apart`           |
 | `stretches.bp`                         | Holds the reference that is skipped inside the stretch, and not the bp added there                                                                                 |
 | `stretches.hapStarts`                  | Where on its contig the walk comes on to the stretch                                                                                                               |
@@ -132,6 +133,17 @@ no place inside the range you ask for is.
 A window that lies wholly inside a change that was left out has a stretch there.
 `departing` does not list that change. With a `context` of `threshold` or more
 this can't happen.
+
+### What these runs can't say
+
+- **How many haplotypes read a short node of the reference.** A stretch goes on
+  over what was left out of it, so a walk can skip a node that its stretch
+  covers. On a node shorter than `floor`, leave out the count and the names of
+  the haplotypes. A count on a longer node is not exact either, more so at a
+  `threshold` over `floor`
+- **How many variants a fold hides.** What was left out has no places, so there
+  is no `sites` in `foldedAway`, and graph-fold gives no `mergedSites`. Do not
+  read that as none
 
 ## One fragment or two
 
