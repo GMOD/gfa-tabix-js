@@ -9,7 +9,10 @@ import { fnv1a64 } from './walkEvents.ts'
 import { WalkFile } from './walkFile.ts'
 import { END_KINDS, runDepartures } from './walkRuns.ts'
 
-import type { CoarseRunsForRangeOptions } from './coarseWalks.ts'
+import type {
+  CoarseRunsForRangeOptions,
+  CoarseWalksFileOptions,
+} from './coarseWalks.ts'
 import type { WalkRuns } from './walkRuns.ts'
 
 const DATA = new URL('../test_data/coarse/', import.meta.url).pathname
@@ -190,7 +193,10 @@ test('sources that open no file are a TypeError', () => {
     { coarsePath: 'a', coarseUrl: 'b' },
     { coarsePath: 'a', coarseIdxPath: 'b', coarseIdxUrl: 'c' },
   ]) {
-    expect(() => new CoarseWalksFile(opts)).toThrow(TypeError)
+    expect(
+      // as a caller in plain JS can
+      () => new CoarseWalksFile(opts as unknown as CoarseWalksFileOptions),
+    ).toThrow(TypeError)
   }
 })
 
@@ -295,9 +301,9 @@ test('a read makes no stat() and no request but the ones it needs', async () => 
   }
   // the units over the window touch, so one request fetches them all
   expect(requests).toEqual([
+    `${walksName}.idx`,
     `${name}.idx`,
     range(/^#header\t(\d+)\t(\d+)$/m),
-    `${walksName}.idx`,
     range(/^R#0#c\t(\d+)\t(\d+)$/m),
     expect.stringMatching(/\.coarse\.gz bytes=/),
   ])
@@ -485,6 +491,50 @@ test('a file cut short says so, whichever of its reads finds it', async () => {
   await expect(open(whole, `${index.split('\n', 1)[0]!}\n`)).rejects.toThrow(
     'The coarse walk file directory has no #header line',
   )
+  // at the end of a line, where what is left reads as a file of fewer sequences
+  const table = index.split('\n').findIndex(line => line.startsWith(R))
+  await expect(
+    open(whole, `${index.split('\n').slice(0, table).join('\n')}\n`),
+  ).rejects.toThrow(
+    "The coarse walk file's directory is cut short, or has a changed line: the last unit it lists ends at byte 188 of the data",
+  )
+})
+
+test('a sequence the file lacks is said to be missing from the coarse walk file', async () => {
+  await expect(
+    coarseOf('steps').getRunsForRange('none', 0, 100, { threshold: 1000 }),
+  ).rejects.toThrow('The coarse walk file has no sequence none on R')
+})
+
+test("the walk file's directory is asked for with the coarse one, and its failure is the coarse file's own where that fails first", async () => {
+  const name = `${DATA}steps.R.walks.gz.coarse.gz`
+  const directory = new LocalFile(`${name}.idx`)
+  const readFile = directory.readFile.bind(directory)
+  const asked: string[] = []
+  directory.readFile = (async () => {
+    asked.push('coarse')
+    const bytes = await readFile()
+    expect(asked).toEqual(['walks', 'coarse'])
+    return bytes
+  }) as typeof directory.readFile
+  const hash = await walksOf('steps').getDirectoryHash()
+  await new CoarseWalksFile({
+    coarseFilehandle: new LocalFile(name),
+    coarseIdxFilehandle: directory,
+    walks: {
+      getDirectoryHash: () => {
+        asked.push('walks')
+        return Promise.resolve(hash)
+      },
+    },
+  }).getHeader()
+  expect(asked).toEqual(['walks', 'coarse'])
+  await expect(
+    new CoarseWalksFile({
+      coarsePath: `${DATA}none.coarse.gz`,
+      walks: { getDirectoryHash: () => Promise.reject(new Error('walks')) },
+    }).getHeader(),
+  ).rejects.toThrow('ENOENT')
 })
 
 test('a tile the data lacks bytes of says that the file is cut short', async () => {

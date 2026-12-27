@@ -93,6 +93,7 @@ export abstract class ContainerFile<Header extends { references: string[] }> {
         refName,
         sample,
         await this.getReferenceSequences({ signal }),
+        this.container.noun,
       )
     }
     return { refName: name, sample }

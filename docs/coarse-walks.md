@@ -94,7 +94,7 @@ const runs = await coarse.getRunsForRange('chr22', 20_000_000, 30_000_000, {
 | Changes of `floor` or more             | Exact, with their own bp, `missingBp` and `nBp`                                                 |
 | Changes under `floor`                  | May be made up, and most are missing                                                            |
 | `starts`, `ends`, `hapStarts`          | Off by less than three times `floor`. Exact at a gap, a turn or an end of the walk's line       |
-| `drawn`                                | Up to 8,192 bp past the window and its context at each end, as the reference's nodes are longer |
+| `drawn`                                | Up to a node past the window and its context at each end, and its nodes are longer: to 8,192 bp |
 | `reference.names`                      | Ids of no node of the graph                                                                     |
 | `leadBp`, `tailBp` of a contained read | At most `context` ([below](#own-sequence-past-the-window))                                      |
 | `abridged`                             | Absent. Every walk is read whole                                                                |
@@ -103,8 +103,8 @@ const runs = await coarse.getRunsForRange('chr22', 20_000_000, 30_000_000, {
 
 Both files widen the window and its context to whole nodes, and their nodes end
 at other places. So `drawn` ends less than a node apart in the two, and a node
-of the reference in a coarse file is at most 8,192 bp. Two things follow for a
-fold:
+of the reference in a coarse file is at most 8,192 bp, or as long as the walk
+file's own node where that is longer. Two things follow for a fold:
 
 - A change that the edge cuts can be whole in one and cut in the other
 - A fold compares the reference left between a place and the edge with its
@@ -141,9 +141,9 @@ window, up to `context` bp, as `leadBp` and `tailBp`.
   hundreds of kb. So the coarse read stops at `context` bp, partway through the
   node
 
-So a fold draws such a stretch at the same place from both files, but its length
-can differ. Haplotypes whose lengths differ only past `context` are drawn as one
-branch from the coarse file and as several from the walk file.
+So where both reads have such a stretch, a fold draws it at the same place, but
+its length can differ. Haplotypes whose lengths differ only past `context` are
+drawn as one branch from the coarse file and as several from the walk file.
 
 Over 62 windows of 700 kb of chr22, each with 16 of its 463 haplotypes, 20 of
 the windows in the segmental duplications at 17.5 to 22.5 Mb, both files were
@@ -158,17 +158,25 @@ counted as the window's edge:
   stretches of 1 to 14 bp at the window's edge, where the two files' nodes end
   at other places, and one is in a duplication
 
+A read counts only the own sequence that the tiles it reads hold. Where a walk
+leaves the reference in a tile the window and its context do not reach, its own
+sequence can be filed there, and `leadBp` is then 0 although `before.ownBp` is
+not. A read from a walk file has the same limit, but its tiles can hold what the
+coarse file's do not, and the other way round. So one file can give a stretch
+that the other does not, and a stretch can come and go as a window moves. To say
+how much a walk has there, take `ownBp` of `before` and `after`.
+
 The default read, `contained: false`, has no such stretches.
 
 ## Requests
 
 The first read makes, one after the other:
 
-1. the coarse file's directory
-2. its header
-3. the walk file's directory, where `walks` is given and has not read it yet
-4. the sequence's table
-5. the tiles and departure blocks over the window, one request for each run of
+1. the coarse file's directory and, beside it, the walk file's, where `walks` is
+   given and has not read it yet
+2. the coarse file's header
+3. the sequence's table
+4. the tiles and departure blocks over the window, one request for each run of
    them that touch in the file
 
 A later read of the same sequence makes the last alone, for what it does not
@@ -178,8 +186,10 @@ hold.
   exists. Where there is none, each call rejects with the error of the
   directory's read, such as `HTTP 404 fetching <url>`
 - The directory states the length of the data in `bytes:i:`. The reader does not
-  compare it, since a `RemoteFile` gives the length by `stat()` alone. A file
-  cut short fails at the first unit it lacks bytes of, and the error says so
+  compare it with the data, since a `RemoteFile` gives the length by `stat()`
+  alone. A file cut short fails at the first unit it lacks bytes of, and the
+  error says so. It does compare it with where the directory's last unit ends,
+  so a directory cut short is refused
 
 ## Errors
 

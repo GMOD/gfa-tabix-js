@@ -25,6 +25,7 @@ import type { WalkCacheOptions, WalkFilehandle } from './walkContainer.ts'
 import type {
   BytesForRangeOptions,
   RunsForRangeOptions,
+  OneOf,
   WalkFile,
 } from './walkFile.ts'
 import type { WalkHeader } from './walkRows.ts'
@@ -62,6 +63,20 @@ export interface CoarseWalksHeader extends Pick<
   walks: string
 }
 
+type CoarseSource = OneOf<{
+  coarseUrl: string
+  coarsePath: string
+  coarseFilehandle: WalkFilehandle
+}>
+
+type CoarseIdxSource = OneOf<{
+  coarseIdxUrl: string
+  coarseIdxPath: string
+  coarseIdxFilehandle: WalkFilehandle
+}>
+
+type NoCoarseIdx = Partial<Record<keyof CoarseIdxSource, never>>
+
 /**
  * Where the coarse walk file and its directory are: exactly one of
  * `coarseUrl`, `coarsePath` or `coarseFilehandle`, and at most one of
@@ -69,17 +84,17 @@ export interface CoarseWalksHeader extends Pick<
  * `coarseFilehandle` needs. The directory is otherwise `<coarse>.idx`, before
  * any query string or fragment of a URL
  */
-export interface CoarseWalksFileOptions extends WalkCacheOptions {
-  coarseUrl?: string
-  coarsePath?: string
-  coarseFilehandle?: WalkFilehandle
-  coarseIdxUrl?: string
-  coarseIdxPath?: string
-  coarseIdxFilehandle?: WalkFilehandle
-  // the walk file it should have been made from: with it, every call rejects
-  // with a CoarsePairingError where it was made from another
-  walks?: Pick<WalkFile, 'getDirectoryHash'>
-}
+export type CoarseWalksFileOptions = WalkCacheOptions &
+  (
+    | (Exclude<CoarseSource, { coarseFilehandle: WalkFilehandle }> &
+        (CoarseIdxSource | NoCoarseIdx))
+    | (Extract<CoarseSource, { coarseFilehandle: WalkFilehandle }> &
+        CoarseIdxSource)
+  ) & {
+    // the walk file it should have been made from: with it, every call rejects
+    // with a CoarsePairingError where it was made from another
+    walks?: Pick<WalkFile, 'getDirectoryHash'>
+  }
 
 export interface CoarseRunsForRangeOptions extends Pick<
   RunsForRangeOptions,
@@ -119,15 +134,20 @@ function openCoarseFile(opts: CoarseWalksFileOptions) {
     opened.directory,
     opts,
     '#coarse-walks',
-    header => checkPaired(coarseHeader(header), opts.walks),
+    () => {
+      const held = opts.walks?.getDirectoryHash()
+      // where the coarse file's own read fails first, nothing awaits this one
+      held?.catch(() => undefined)
+      return header => checkPaired(coarseHeader(header), held)
+    },
   )
 }
 
 async function checkPaired(
   { walks: stated }: CoarseWalksHeader,
-  walks: CoarseWalksFileOptions['walks'],
+  hash: Promise<string> | undefined,
 ) {
-  const held = await walks?.getDirectoryHash()
+  const held = await hash
   if (held !== undefined && held !== stated) {
     throw new CoarsePairingError(
       `The coarse walk file was made from another walk file, or the walk file has changed since: it states walks:Z:${stated}, and the walk file's directory hashes to ${held}`,

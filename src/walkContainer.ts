@@ -74,6 +74,9 @@ export interface WalkCacheOptions {
   cacheBudget?: Budget
 }
 
+// The empty block a BGZF file ends with, after its last unit
+const EOF_BYTES = 28
+
 const decoder = new TextDecoder()
 
 // The row kinds each unit kind holds; a unit kind not here is a later
@@ -107,7 +110,7 @@ function unitName(unit: WalkUnit, noun: string) {
 }
 
 function endOfTableBefore(
-  { header, tables }: Directory,
+  { header, tables }: Pick<Directory, 'header' | 'tables'>,
   table: { offset: number },
 ) {
   let start = header.offset + header.length
@@ -321,9 +324,19 @@ function parseDirectory(text: string, kind: ContainerKind): Directory {
       `The ${NOUNS[kind]} directory has no #header line`,
     )
   }
+  const bytes = integerTag(fields, 'bytes')
+  if (kind === '#coarse-walks') {
+    // cut short at the end of a line, it would read as a file of fewer sequences
+    const end = endOfTableBefore({ header, tables }, { offset: Infinity })
+    if (bytes !== end + EOF_BYTES) {
+      throw new WalkFormatError(
+        `The coarse walk file's directory is cut short, or has a changed line: the last unit it lists ends at byte ${end} of the data, which it states is of ${bytes ?? 'no'} bytes, not ${end + EOF_BYTES}`,
+      )
+    }
+  }
   return {
     walks: fields.filter(f => !f.startsWith('bytes:i:')),
-    bytes: integerTag(fields, 'bytes'),
+    bytes,
     header,
     tables,
     lengths: new Map([...lengths].filter(([sequence]) => tables.has(sequence))),
@@ -417,6 +430,11 @@ function touchingUnits(units: WalkUnit[]) {
   return runs
 }
 
+// What a file's kind asks of its header before any answer is given. It is
+// called as the first read starts, so that what it reads itself is read beside
+// the directory, and what it returns is given the header's lines
+export type StartCheck = () => (header: string[]) => Promise<void> | void
+
 /**
  * A format 8 walk file read by byte ranges: the directory and the header
  * once, each sequence's table once, tables asked for together and within
@@ -433,8 +451,8 @@ export class WalkContainer {
   >()
   private readonly unitBytes: SharedReadCache<WalkUnit, Uint8Array>
   private readonly kind: ContainerKind
-  private readonly noun: string
-  private readonly checkHeader: (header: string[]) => Promise<void> | void
+  readonly noun: string
+  private readonly startCheck: StartCheck
 
   constructor(
     data: WalkFilehandle,
@@ -445,14 +463,13 @@ export class WalkContainer {
       cacheBudget,
     }: WalkCacheOptions = {},
     kind: ContainerKind = '#walks',
-    // what the file's kind asks of its header before any answer is given
-    checkHeader: (header: string[]) => Promise<void> | void = () => undefined,
+    startCheck: StartCheck = () => () => undefined,
   ) {
     this.data = data
     this.directory = directory
     this.kind = kind
     this.noun = NOUNS[kind]
-    this.checkHeader = checkHeader
+    this.startCheck = startCheck
     this.unitBytes = new SharedReadCache<WalkUnit, Uint8Array>({
       cacheKey: unit => `${unit.offset}:${unit.length}`,
       sizeOf: bytes => bytes.byteLength,
@@ -491,6 +508,7 @@ export class WalkContainer {
 
   // The header unit's lines, once the directory and the data agree
   readonly header = once(async () => {
+    const check = this.startCheck()
     const directory = await this.readDirectory()
     const { offset, length } = directory.header
     const header = await this.lines(
@@ -511,7 +529,7 @@ export class WalkContainer {
         `The ${this.noun}'s directory does not match its data: the directory states ${directory.bytes ?? 'no'} bytes, the data holds ${size}`,
       )
     }
-    await this.checkHeader(header)
+    await check(header)
     return header
   })
 
