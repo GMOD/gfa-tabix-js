@@ -247,19 +247,24 @@ function formatError(format: number) {
 
 /**
  * What a container's directory starts with: `#walks` for a walk file, whose
- * format the reader checks, or `#events` for an events file beside one,
- * which shares the walk file's container and states no format
+ * format the reader checks, or `#events` for an events file or
+ * `#coarse-walks` for a coarse walk file beside one, which share the walk
+ * file's container and state no format
  */
-export type ContainerKind = '#walks' | '#events'
+export type ContainerKind = keyof typeof NOUNS
+
+const NOUNS = {
+  '#walks': 'walk file',
+  '#events': 'events file',
+  '#coarse-walks': 'coarse walk file',
+} as const
 
 function parseDirectory(text: string, kind: ContainerKind): Directory {
   const [first = '', ...rest] = text.split('\n').filter(line => line !== '')
   const fields = first.split('\t')
   if (fields[0] !== kind) {
     throw new WalkFormatError(
-      kind === '#walks'
-        ? `This is not a walk file's directory: its first line starts ${JSON.stringify(first.slice(0, 40))}, not #walks`
-        : `This is not an events file's directory: its first line starts ${JSON.stringify(first.slice(0, 40))}, not #events`,
+      `This is not ${kind === '#events' ? 'an' : 'a'} ${NOUNS[kind]}'s directory: its first line starts ${JSON.stringify(first.slice(0, 40))}, not ${kind}`,
     )
   }
   const format = integerTag(fields, 'format') ?? 1
@@ -417,6 +422,7 @@ export class WalkContainer {
   private readonly unitBytes: SharedReadCache<WalkUnit, Uint8Array>
   private readonly kind: ContainerKind
   private readonly noun: string
+  private readonly checkHeader: (header: string[]) => Promise<void> | void
 
   constructor(
     data: WalkFilehandle,
@@ -427,11 +433,14 @@ export class WalkContainer {
       cacheBudget,
     }: WalkCacheOptions = {},
     kind: ContainerKind = '#walks',
+    // what the file's kind asks of its header before any answer is given
+    checkHeader: (header: string[]) => Promise<void> | void = () => undefined,
   ) {
     this.data = data
     this.directory = directory
     this.kind = kind
-    this.noun = kind === '#walks' ? 'walk file' : 'events file'
+    this.noun = NOUNS[kind]
+    this.checkHeader = checkHeader
     this.unitBytes = new SharedReadCache<WalkUnit, Uint8Array>({
       cacheKey: unit => `${unit.offset}:${unit.length}`,
       sizeOf: bytes => bytes.byteLength,
@@ -465,7 +474,10 @@ export class WalkContainer {
       await this.data.read(length, offset),
       'The header unit',
     )
-    const { size } = await this.data.stat()
+    // a coarse walk file is read without a stat(), which a RemoteFile answers
+    // with a request of its own where CORS hides Content-Range
+    const { size } =
+      this.kind === '#coarse-walks' ? { size: 0 } : await this.data.stat()
     if (header[0] !== directory.walks.join('\t')) {
       throw new WalkFormatError(
         `The ${this.noun}'s directory does not match its data: the directory states ${directory.walks.join(' ')}, the data ${header[0] ?? `no ${this.kind} line`}`,
@@ -475,6 +487,7 @@ export class WalkContainer {
         `The ${this.noun}'s directory does not match its data: the directory states ${directory.bytes ?? 'no'} bytes, the data holds ${size}`,
       )
     }
+    await this.checkHeader(header)
     return header
   })
 

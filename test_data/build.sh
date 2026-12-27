@@ -145,3 +145,19 @@ for planted in other-sequence-as-interior other-tile-as-interior other-sequence-
   cp "$BROKEN/$planted.walks.gz" "$BROKEN/$planted.walks.gz.idx" planted/
 done
 cp "$BROKEN/far.gfa" "$BROKEN/shared.gfa" planted/
+# coarse/: walk files, each with the coarse walk file `gfa-to-tabix coarse`
+# writes beside it, all built with gfa-to-tabix 6.8.3. That version leaves
+# nRuns:i: out of a coarse file's first line, which its format requires and
+# this reader refuses it without, so state-nruns.py adds nRuns:i:0. Rebuild
+# these with the first gfa-to-tabix release that states nRuns:i: itself, and
+# drop state-nruns.py. steps.R.gfa is make-gfa.py's output
+coarse() {
+  local name=$1 gfa=$2; shift 2
+  build "coarse/$name" "$gfa" --refs R "$@"
+  "$B" coarse "coarse/$name.R.walks.gz" > /dev/null 2>&1
+  python3 -I coarse/state-nruns.py "coarse/$name.R.walks.gz.coarse.gz" 0
+}
+python3 -I coarse/make-gfa.py > coarse/steps.R.gfa
+coarse steps coarse/steps.R.gfa
+coarse moved moved.R.gfa
+coarse reach reach.R.gfa

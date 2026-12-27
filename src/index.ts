@@ -32,6 +32,12 @@ export type {
   WalkEvent,
   WalkEvents,
 } from './walkEvents.ts'
+export { CoarsePairingError, CoarseWalksFile } from './coarseWalks.ts'
+export type {
+  CoarseRunsForRangeOptions,
+  CoarseWalksFileOptions,
+  CoarseWalksHeader,
+} from './coarseWalks.ts'
 export { GfaTabixFile } from './gfaTabixFile.ts'
 export type {
   GfaTabixFileOptions,

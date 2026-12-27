@@ -1,0 +1,4 @@
+#coarse-walks	rows:i:8	tile:i:65536	revisited:i:0	floor:i:1000	apart:i:50	nRuns:i:0	walks:Z:baf987b65fe2bc56	leftout:i:0	bytes:i:428
+#header	0	168
+R#0#c	325	75
+#length	R#0#c	12000

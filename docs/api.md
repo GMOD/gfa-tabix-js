@@ -340,6 +340,7 @@ beside a walk file names these haplotypes.
 | `RegionTooLargeError`    | A cut is over a budget or limit ([Large genomic regions](reads.md))                                         |
 | `DepartureReadError`     | The departure read is over `departureByteBudget`                                                            |
 | `EventsPairingError`     | The events file's `walks:Z:` is not the hash of the walk file's directory                                   |
+| `CoarsePairingError`     | A [coarse walk file](coarse-walks.md) was made from another walk file                                       |
 | `RunsRefusedError`       | `getRunsForRange` on a file whose header does not state `revisited:i:0`                                     |
 | `MovedCopiesError`       | The list of moved copies is not for this walk file, is cut short or has a broken line                       |
 
@@ -353,6 +354,7 @@ beside a walk file names these haplotypes.
 | `getSequenceLength(refName)`      | The sequence's length, 0 for a sequence the file lacks                |
 | `getSequenceLengths()`            | Every sequence's length, by name, in few requests                     |
 | `getUnits(refName)`               | The sequence's unit table, empty for a sequence the file lacks        |
+| `getDirectoryHash()`              | The hash of the directory, which a file made from this one states     |
 
 A list of contigs with lengths should call `getSequenceLengths()` once. A
 sequence's length is in the walk file's directory when gfa-to-tabix wrote
@@ -436,6 +438,7 @@ haplotypes.filter(h => calledOver(h, 103_620_000, 103_621_000, window))
 | Fragments, departures and gaps as objects                 | `getCutForRange`        | [Cut objects](cut.md)                           |
 | A region too large to load, or a file with abridged walks | `unabridged`, budgets   | [Large genomic regions](reads.md)               |
 | Each walk as stretches of reference, with no step decoded | `getRunsForRange`       | [Runs](runs.md)                                 |
+| Runs over megabases, to draw changes of 1 kb or more      | `CoarseWalksFile`       | [Coarse walk files](coarse-walks.md)            |
 | How many haplotypes pass through each node and link       | `getCountsForRange`     | [Counts](counts.md)                             |
 | Haplotypes grouped by the structural changes they make    | `getFormsForRange`      | [Structural forms](structural-forms.md)         |
 | The same, with each change touching the range read whole  | `getWholeFormsForRange` | [Structural forms](structural-forms.md)         |
