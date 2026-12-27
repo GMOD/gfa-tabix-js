@@ -118,8 +118,27 @@ export class RefPath {
   readonly handles: number[] = []
   readonly before: number[] = [0]
   readonly starts: number[] = []
-  readonly occurrences = new Map<number, number[]>()
+  private places?: { n: number; of: Map<number, number[]> }
   private held?: ReturnType<RefPath['typed']>
+
+  // the positions that hold each node, found once a caller asks
+  get occurrences() {
+    const n = this.handles.length
+    if (this.places?.n !== n) {
+      const of = new Map<number, number[]>()
+      for (let i = 0; i < n; i++) {
+        const id = idOf(this.handles[i]!)
+        const list = of.get(id)
+        if (list) {
+          list.push(i)
+        } else {
+          of.set(id, [i])
+        }
+      }
+      this.places = { n, of }
+    }
+    return this.places.of
+  }
 
   private typed() {
     const n = this.handles.length
@@ -151,13 +170,6 @@ export class RefPath {
       this.before.push(this.before[i]! + lengths[k]!)
       this.starts.push(start)
       start += lengths[k]!
-      const id = idOf(h)
-      const list = this.occurrences.get(id)
-      if (list) {
-        list.push(i)
-      } else {
-        this.occurrences.set(id, [i])
-      }
     }
   }
 

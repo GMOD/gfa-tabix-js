@@ -2,6 +2,7 @@ import { SharedReadCache } from '@gmod/shared-read-cache'
 import { LocalFile, RemoteFile } from 'generic-filehandle2'
 
 import { abridgedRuns } from './abridgedWalks.ts'
+import { FoldedChanges, foldedTile, lengthsById } from './foldedTile.ts'
 import {
   FillTookRoom,
   InFullChoice,
@@ -24,6 +25,7 @@ import {
   panSNMatchesPrefix,
 } from './util.ts'
 import {
+  RefPath,
   blockLinks,
   blocksOver,
   blocksPlaceholders,
@@ -101,6 +103,8 @@ import type {
   Unabridged,
   UnabridgedSameAs,
 } from './abridgedWalks.ts'
+import type { Folding } from './foldedRuns.ts'
+import type { FoldedTileRef } from './foldedTile.ts'
 import type { InFullPiece, Overflow } from './inFull.ts'
 import type { LineRuns } from './lineRuns.ts'
 import type {
@@ -110,7 +114,6 @@ import type {
   PieceBlocks,
   PlacedNode,
   PieceEnds,
-  RefPath,
 } from './walkChunk.ts'
 import type {
   WalkCacheOptions,
@@ -397,7 +400,11 @@ type WalkRunsOptions = Pick<
   | 'departureByteBudget'
   | 'budgetNames'
 > &
-  AsCut
+  AsCut & {
+    // the bp the caller folds the runs at, or less: the changes a fold at it
+    // hides are folded away as the rows are read, and listed in `foldedAway`
+    threshold?: number
+  }
 
 export interface RunsForRangeOptions
   extends Omit<WalkRunsOptions, 'keep'>, OnReference {
@@ -639,23 +646,38 @@ function inFullBase(
   keep: ((name: string) => boolean) | undefined,
   tallyOf = (k: number) => tileSteps(lines[k] ?? [], keep),
 ) {
-  return {
-    tiles: tiles.map((unit, k) => ({ unit, kept: tallyOf(k)?.kept ?? 0 })),
-    read: tiles.reduce((sum, _, k) => {
-      const tally = tallyOf(k)
-      const stated = statedAbridgedSteps(lines[k] ?? [], keep)
-      return (
-        sum +
-        (tally
-          ? readSteps({
-              n: Math.max(0, tally.n - stated),
-              interior: tally.interior,
-            })
-          : 0)
-      )
-    }, 0),
-  }
+  return inFullBaseOf(
+    tiles,
+    tiles.map((_, k) => tileUse(lines[k] ?? [], keep, tallyOf(k))),
+  )
 }
+
+// What a tile's rows give the budgets a read holds the walks it takes in full
+// to: the steps it surely keeps, and those it reads but for the abridged ones
+interface TileUse {
+  kept: number
+  read: number
+}
+
+const tileUse = (
+  lines: string[],
+  keep: ((name: string) => boolean) | undefined,
+  tally: ReturnType<typeof tileSteps>,
+): TileUse =>
+  tally
+    ? {
+        kept: tally.kept,
+        read: readSteps({
+          n: Math.max(0, tally.n - statedAbridgedSteps(lines, keep)),
+          interior: tally.interior,
+        }),
+      }
+    : { kept: 0, read: 0 }
+
+const inFullBaseOf = (tiles: WalkUnit[], uses: TileUse[]) => ({
+  tiles: tiles.map((unit, k) => ({ unit, kept: uses[k]?.kept ?? 0 })),
+  read: uses.reduce((sum, { read }) => sum + read, 0),
+})
 
 // An abridged row with its blocks row
 interface Read extends Met {
@@ -948,21 +970,233 @@ async function readDetailUnits(
     if (signal?.aborted === true) {
       throw error
     }
-    const each = await Promise.allSettled(
-      wanted.map(({ unit }) => container.read([unit], signal)),
+    return readEachDetailUnit(container, wanted, signal)
+  }
+}
+
+async function readEachDetailUnit(
+  container: WalkContainer,
+  wanted: { unit: WalkUnit; names: string[] }[],
+  signal: AbortSignal | undefined,
+) {
+  const each = await Promise.allSettled(
+    wanted.map(({ unit }) => container.read([unit], signal)),
+  )
+  const failure = each.find(result => result.status === 'rejected')
+  if (failure?.status === 'rejected') {
+    throw new DetailUnread(
+      wanted.flatMap(({ names }, k) =>
+        each[k]?.status === 'rejected' ? names : [],
+      ),
+      failure.reason,
     )
-    const failure = each.find(result => result.status === 'rejected')
-    if (failure?.status === 'rejected') {
-      throw new DetailUnread(
-        wanted.flatMap(({ names }, k) =>
-          each[k]?.status === 'rejected' ? names : [],
-        ),
-        failure.reason,
+  }
+  return each.flatMap(result =>
+    result.status === 'fulfilled' ? result.value : [],
+  )
+}
+
+// A detail unit runs read, of the walk `name` and tile `k`
+interface RunsDetail {
+  unit: WalkUnit
+  k: number
+  name: string
+}
+
+// What runs read of a window's tiles and departure blocks, and how they take
+// the pieces of a walk read in full from its detail units
+interface RunsTiles {
+  decoded: Pick<ReturnType<typeof runsTile>, 'path' | 'pieces' | 'abridged'>[]
+  departureLines: string[]
+  base: () => ReturnType<typeof inFullBaseOf>
+  takeDetails: (details: RunsDetail[]) => Promise<RunsPiece[][]>
+}
+
+interface RunsUnits {
+  tiles: WalkUnit[]
+  departureBlocks: WalkUnit[]
+  keep: ((name: string) => boolean) | undefined
+  signal: AbortSignal | undefined
+}
+
+// What `take` gives for a detail, where a failure names its walk
+function takeDetail<T>({ name }: RunsDetail, take: () => T) {
+  try {
+    return take()
+  } catch (error) {
+    throw new DetailUnread([name], error)
+  }
+}
+
+const namedUnits = (details: RunsDetail[]) =>
+  details.map(({ unit, name }) => ({ unit, names: [name] }))
+
+async function readRuns(
+  container: WalkContainer,
+  { tiles, departureBlocks, keep, signal }: RunsUnits,
+): Promise<RunsTiles> {
+  const read = await container.read([...tiles, ...departureBlocks], signal)
+  const decoded = tiles.map((unit, k) =>
+    runsTile(split(read[k]!), Number(unit.name), keep),
+  )
+  return {
+    decoded,
+    departureLines: read.slice(tiles.length).flat(),
+    base: () => inFullBase(tiles, read.slice(0, tiles.length), keep),
+    takeDetails: async details => {
+      const lines = await readDetailUnits(
+        container,
+        namedUnits(details),
+        signal,
       )
+      return details.map((detail, d) =>
+        takeDetail(
+          detail,
+          () =>
+            runsTile(
+              split(lines[d]!),
+              Number(tiles[detail.k]!.name),
+              name => name === detail.name,
+              decoded[detail.k],
+            ).pieces,
+        ),
+      )
+    },
+  }
+}
+
+// readRuns with the changes a fold at the threshold hides folded away. One
+// unit's text is held at a time, and of a tile only what its pieces need
+async function readFolded(
+  container: WalkContainer,
+  {
+    refName,
+    tiles,
+    departureBlocks,
+    keep,
+    signal,
+    folding,
+    window,
+  }: RunsUnits & {
+    refName: string
+    folding: Folding
+    window: { start: number; end: number }
+  },
+): Promise<RunsTiles> {
+  const names = walkNames(keep)
+  const placeOf = new Map(
+    [...tiles, ...departureBlocks].map((unit, k) => [unit, k]),
+  )
+  const decoded: (RunsTiles['decoded'][number] & {
+    ref?: FoldedTileRef
+    lengths?: Map<number, number>
+  })[] = tiles.map(() => ({ path: new RefPath(), pieces: [], abridged: [] }))
+  const uses: TileUse[] = tiles.map(() => ({ kept: 0, read: 0 }))
+  const departures: string[][] = []
+  const shared = { refName, window, ...folding }
+  await container.each(
+    [...tiles, ...departureBlocks],
+    signal,
+    (unit, text, at, lines) => {
+      const k = placeOf.get(unit)!
+      if (k >= tiles.length) {
+        departures[k - tiles.length] = lines()
+        return
+      }
+      const tileStart = Number(unit.name)
+      const tile = foldedTile(text, at, { ...shared, tileStart, nameOf: names })
+      if (tile) {
+        const { path, pieces, abridged, tally } = tile
+        decoded[k] = {
+          path,
+          pieces,
+          abridged,
+          ...(abridged.length > 0 ? { ref: tile } : {}),
+        }
+        uses[k] = {
+          kept: tally.kept,
+          read: readSteps({
+            n: tally.n + abridged.filter(a => a.abridged.steps === 0).length,
+            interior: tally.interior,
+          }),
+        }
+      } else {
+        const rows = lines()
+        decoded[k] = runsTile(split(rows), tileStart, keep)
+        uses[k] = tileUse(rows, keep, tileSteps(rows, keep))
+      }
+    },
+  )
+  const take = (
+    { k, name }: RunsDetail,
+    text: string,
+    at: number,
+    lines: () => string[],
+  ) => {
+    const tile = decoded[k]!
+    const { ref } = tile
+    const tileStart = Number(tiles[k]!.name)
+    const only = (walk: string) => (walk === name ? name : undefined)
+    const read = ref
+      ? foldedTile(text, at, { ...shared, tileStart, nameOf: only, ref })
+      : undefined
+    if (read) {
+      return read.pieces
     }
-    return each.flatMap(result =>
-      result.status === 'fulfilled' ? result.value : [],
-    )
+    tile.lengths ??= ref ? lengthsById(ref) : new Map()
+    return runsTile(split(lines()), tileStart, walk => walk === name, {
+      path: tile.path,
+      lengths: tile.lengths,
+    }).pieces
+  }
+  return {
+    decoded,
+    departureLines: departures.flat(),
+    base: () => inFullBaseOf(tiles, uses),
+    takeDetails: async details => {
+      const detailOf = new Map(details.map((detail, d) => [detail.unit, d]))
+      const taken: RunsPiece[][] = details.map(() => [])
+      try {
+        await container.each(
+          details.map(detail => detail.unit),
+          signal,
+          (unit, text, at, lines) => {
+            const d = detailOf.get(unit)!
+            taken[d] = takeDetail(details[d]!, () =>
+              take(details[d]!, text, at, lines),
+            )
+          },
+        )
+        return taken
+      } catch (error) {
+        if (signal?.aborted === true || error instanceof DetailUnread) {
+          throw error
+        }
+        const lines = await readEachDetailUnit(
+          container,
+          namedUnits(details),
+          signal,
+        )
+        return details.map((detail, d) =>
+          takeDetail(detail, () => take(detail, '', 0, () => lines[d]!)),
+        )
+      }
+    },
+  }
+}
+
+// The names of the walks `keep` takes, each held once. A name cut out of a
+// unit's text would keep the whole text
+function walkNames(keep: ((name: string) => boolean) | undefined) {
+  const names = new Map<string, string | undefined>()
+  return (name: string) => {
+    if (names.has(name)) {
+      return names.get(name)
+    }
+    const held = name.split('').join('')
+    const taken = keep === undefined || keep(held) ? held : undefined
+    names.set(held, taken)
+    return taken
   }
 }
 
@@ -3033,8 +3267,14 @@ export class WalkFile {
       stepBudget = WALK_BUDGETS.stepBudget,
       byteBudget = WALK_BUDGETS.byteBudget,
       departureByteBudget = WALK_BUDGETS.departureByteBudget,
+      threshold,
     } = opts
     checkRange(refName, region.start, region.end)
+    if (threshold !== undefined && !(threshold >= 1)) {
+      throw new RangeError(
+        `threshold is ${threshold}, and it is the bp a fold draws changes from, 1 or more`,
+      )
+    }
     checkSameAs(opts.unabridged, {
       refName,
       ...region,
@@ -3070,18 +3310,30 @@ export class WalkFile {
     }
     checkBytes(tileBytesTo)
     checkDepartureBytes(departureBlocks, departureByteBudget)
-    const read = await this.container.read(
-      [...tiles, ...departureBlocks],
-      signal,
-    )
-    const { records } = departureRecords(
-      read.slice(tiles.length).flat(),
-      drawn,
-      keep,
-    )
-    const decoded = tiles.map((unit, k) =>
-      runsTile(split(read[k]!), Number(unit.name), keep),
-    )
+    const folding =
+      threshold === undefined
+        ? undefined
+        : { threshold, changes: new FoldedChanges() }
+    const { decoded, departureLines, base, takeDetails } = folding
+      ? await readFolded(this.container, {
+          refName,
+          tiles,
+          departureBlocks,
+          keep,
+          signal,
+          folding,
+          window: {
+            start: region.start - context,
+            end: region.end + context,
+          },
+        })
+      : await readRuns(this.container, {
+          tiles,
+          departureBlocks,
+          keep,
+          signal,
+        })
+    const { records } = departureRecords(departureLines, drawn, keep)
     const blocksUnits = new Map(
       units.filter(u => u.kind === 'blocks').map(u => [u.name, u]),
     )
@@ -3160,7 +3412,7 @@ export class WalkFile {
       },
       fallback: WALK_BUDGETS,
       drawn,
-      baseOf: () => inFullBase(tiles, read.slice(0, tiles.length), keep),
+      baseOf: base,
       tries,
     })
     const builtPieces = abridged.filter(({ piece }) => built(piece))
@@ -3207,21 +3459,14 @@ export class WalkFile {
         tileBytesTo(end) +
         bytesOf(wanted.filter(x => x.from < end + context).map(x => x.unit)),
     )
-    const readDetails = () =>
-      readDetailUnits(
-        this.container,
-        Array.from(details, ([unit, detail]) => ({
-          unit,
-          names: [detail.name],
-        })),
-        signal,
-      )
-    const [blocksRead, detailsRead] = await Promise.all([
+    const [blocksRead, takenInFull] = await Promise.all([
       this.container.read(
         wanted.map(x => x.unit),
         signal,
       ),
-      readDetails(),
+      takeDetails(
+        Array.from(details, ([unit, { k, name }]) => ({ unit, k, name })),
+      ),
     ])
     const blocksRows = new Map<number, Map<string, string[]>>()
     wanted.forEach(({ k }, w) => {
@@ -3238,27 +3483,22 @@ export class WalkFile {
     const pieces: RunsPiece[] = decoded.flatMap(tile => tile.pieces)
     const inFull = new Set<AbridgedPiece>()
     Array.from(details).forEach(([unit, detail], d) => {
-      try {
-        const tile = decoded[detail.k]!
-        const taken = runsTile(
-          split(detailsRead[d]!),
-          Number(tiles[detail.k]!.name),
-          name => name === detail.name,
-          tile,
-        ).pieces.filter(piece => detail.pieces.has(keyOf(piece)))
-        if (taken.length !== detail.pieces.size) {
-          throw new WalkFormatError(
+      const taken = takenInFull[d]!.filter(piece =>
+        detail.pieces.has(keyOf(piece)),
+      )
+      if (taken.length !== detail.pieces.size) {
+        throw new DetailUnread(
+          [detail.name],
+          new WalkFormatError(
             `${refName}'s detail unit ${unit.name} holds walk rows for ${taken.length} of the ${detail.pieces.size} pieces of ${detail.name} that the runs read from it`,
-          )
-        }
-        for (const piece of taken) {
-          pieces.push(piece)
-        }
-        for (const piece of detail.pieces.values()) {
-          inFull.add(piece)
-        }
-      } catch (error) {
-        throw new DetailUnread([detail.name], error)
+          ),
+        )
+      }
+      for (const piece of taken) {
+        pieces.push(piece)
+      }
+      for (const piece of detail.pieces.values()) {
+        inFull.add(piece)
       }
     })
     for (const { piece, k } of abridged) {
@@ -3285,6 +3525,7 @@ export class WalkFile {
       context,
       holes: header.holes,
       revisited: header.revisited ?? Number.NaN,
+      folding,
     })
     const abridgedCut = choice.result(
       abridgedRuns(runs),

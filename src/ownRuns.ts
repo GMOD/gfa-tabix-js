@@ -1,5 +1,6 @@
 import { END_KINDS } from './walkRuns.ts'
 
+import type { LineRuns } from './lineRuns.ts'
 import type { WalkRuns } from './walkRuns.ts'
 
 const rejoining = (kind: number) => kind <= END_KINDS.indexOf('elsewhere')
@@ -27,17 +28,19 @@ interface OwnRow {
  * where the walk takes it against the reference, and rejoined at its start,
  * or its end where taken against it; an end's rejoin, own bp, missing bp and
  * `nBp` are the end's. A run's `missingBp` is 0, since a fragment lies on one
- * W line.
+ * W line. Runs read with a `threshold` give no row for a change folded away.
  */
 export function ownRuns({
   walks,
   stretches,
   holes = [],
+  foldedAway,
 }: Pick<WalkRuns, 'walks'> & {
   // which a stretch of a LineRuns goes on over
   holes?: WalkRuns['holes']
-  // `hapStarts` is a LineRuns', whose stretches have bp folded away in them
+  // `hapStarts` is a LineRuns', which has no place for what was folded away
   stretches: WalkRuns['stretches'] & { hapStarts?: Float64Array }
+  foldedAway?: WalkRuns['foldedAway'] | LineRuns['foldedAway']
 }): WalkRuns['departing'] {
   const names: string[] = []
   const hapStarts: number[] = []
@@ -71,12 +74,24 @@ export function ownRuns({
     stretches.against[k] === 1 ? stretches.starts[k]! : highOf(k)
   const rejoinOf = (k: number) =>
     stretches.against[k] === 1 ? highOf(k) : stretches.starts[k]!
+  // a stretch's bp of the walk, which adds and skips what was folded away in it
+  const walkedBp = (k: number) => {
+    let bp = stretches.bp[k]!
+    if (foldedAway?.kind === 'changes') {
+      const { order } = foldedAway
+      const end = foldedAway.to[k]!
+      for (let i = foldedAway.from[k]!; i < end; i++) {
+        bp += foldedAway.addedBp[order[i]!]! - foldedAway.skippedBp[order[i]!]!
+      }
+    }
+    return bp
+  }
   walks.names.forEach((name, p) => {
     const first = walks.offsets[p]!
     const last = walks.offsets[p + 1]! - 1
     const lead = walks.starts[p]! + walks.leadBp[p]!
     const { after } = walks
-    let at = lead + stretches.bp[first]!
+    let at = lead + (last >= first ? walkedBp(first) : 0)
     for (let k = first + 1; k <= last; k++) {
       const own = stretches.offBefore[k]!
       if (own > 0) {
@@ -91,7 +106,7 @@ export function ownRuns({
           rejoinAgainst: stretches.against[k]!,
         })
       }
-      at += own + stretches.bp[k]!
+      at += own + walkedBp(k)
     }
     if (last >= first && rejoining(after.kinds[p]!)) {
       push(name, {

@@ -1,3 +1,4 @@
+import { breakpointsOf, foldedColumns } from './foldedRuns.ts'
 import {
   RefPath,
   abridgedPiece,
@@ -24,6 +25,8 @@ import {
 import { chainCrossings } from './walkDepartures.ts'
 import { consecutivePieces, edgeKey } from './walkRows.ts'
 
+import type { Breakpoints, Folding, RunsFoldedAway } from './foldedRuns.ts'
+import type { FoldedChanges } from './foldedTile.ts'
 import type { GraphTables } from './util.ts'
 import type { AbridgedPiece, Route } from './walkChunk.ts'
 import type { Hole, WalkDeparture } from './walkDeparture.ts'
@@ -115,6 +118,9 @@ export interface WalkRuns {
     offBefore: Float64Array
     loaded: Uint8Array
   }
+  // what a read with a `threshold` left out of the stretches, each of which
+  // then spans the reference skipped inside it
+  foldedAway?: RunsFoldedAway
   // the departures over the drawn stretch of the walks with no fragment,
   // such as one that jumps the window, as the cut's departure table lists
   // them, by walk, then contig position and leave
@@ -158,6 +164,10 @@ interface OnItem {
   a: number
   b: number
   against: boolean
+  // the changes a read that folds left out of it: entries `from` to `to` of
+  // `changes.order`, and the bp they add less those they skip. The stretch
+  // runs on over what they skip
+  folded?: { changes: FoldedChanges; from: number; to: number; netBp: number }
 }
 
 // Steps off R, each step's bp; one placeholder where not `loaded`
@@ -175,7 +185,7 @@ interface SkipItem {
   bp: number
 }
 
-type Item = OnItem | OffItem | SkipItem
+export type Item = OnItem | OffItem | SkipItem
 
 export interface RunsPiece {
   name: string
@@ -457,12 +467,38 @@ const stepBp = (item: Item, k: number) =>
       ? item.bp[k]!
       : item.bp
 
+// the bp the changes folded away before a stretch's step k add, less those
+// they skip
+function netBefore(item: OnItem, k: number) {
+  const { folded, path, against } = item
+  if (folded === undefined || k === 0) {
+    return 0
+  } else if (k === stepsIn(item)) {
+    return folded.netBp
+  }
+  const { starts, skippedBp, addedBp, order } = folded.changes
+  const p = positionAt(item, k)
+  let bp = 0
+  for (let i = folded.from; i < folded.to; i++) {
+    const c = order.at(i)
+    bp += (
+      against
+        ? starts[c]! >= path.end(p)
+        : starts[c]! + skippedBp[c]! <= path.starts[p]!
+    )
+      ? addedBp[c]! - skippedBp[c]!
+      : 0
+  }
+  return bp
+}
+
 // bp of an item's first k steps
 const bpBefore = (item: Item, k: number) =>
   item.kind === 'on'
-    ? item.against
-      ? item.path.before[item.a + 1]! - item.path.before[item.a + 1 - k]!
-      : item.path.before[item.a + k]! - item.path.before[item.a]!
+    ? (item.against
+        ? item.path.before[item.a + 1]! - item.path.before[item.a + 1 - k]!
+        : item.path.before[item.a + k]! - item.path.before[item.a]!) +
+      netBefore(item, k)
     : item.kind === 'off'
       ? item.bp.slice(0, k).reduce((sum, bp) => sum + bp, 0)
       : k > 0
@@ -650,7 +686,7 @@ interface Departed {
   nBp?: number
 }
 
-interface Fragment {
+export interface Fragment {
   name: string
   start: number
   end: number
@@ -669,15 +705,25 @@ interface Fragment {
   // the walk's bp the read holds before the first stretch and after the last
   readBefore: number
   readAfter: number
-  reference?: { names: string[]; starts: number[]; lengths: number[] }
+  // its nodes, for the reference's own, joined where a read that folds gives
+  // `breakpoints`
+  reference?: (breakpoints?: Breakpoints) => ReferenceNodes
 }
 
-interface Stretch {
+interface ReferenceNodes {
+  names: string[]
+  starts: number[]
+  lengths: number[]
+}
+
+export interface Stretch {
   lo: number
   hi: number
   against: boolean
   offBefore: number
   loaded: boolean
+  // the changes folded away in it, as ranges of a FoldedChanges' `order`
+  folded: { from: number; to: number }[]
 }
 
 // A departure of a walk with no fragment, computed or a `record`
@@ -745,6 +791,8 @@ export interface RunsInput {
   context: number
   holes: Hole[]
   revisited: number
+  // given by a read that folds, whose pieces are foldedTile's
+  folding?: Folding
 }
 
 /**
@@ -763,6 +811,7 @@ export function windowRuns({
   context,
   holes,
   revisited,
+  folding,
 }: RunsInput): WalkRuns {
   const squeeze = squeezer(holes, refName)
   const leaves = new Map<string, WalkDeparture>()
@@ -831,7 +880,12 @@ export function windowRuns({
               against: item.against,
               offBefore: off,
               loaded: offLoaded,
+              folded: [],
             })
+          }
+          if (item.folded) {
+            const { from: listed, to: past } = item.folded
+            stretches.at(-1)!.folded.push({ from: listed, to: past })
           }
           off = 0
           offLoaded = true
@@ -914,7 +968,12 @@ export function windowRuns({
                 false,
               )
       const reference =
-        name === refName ? referenceSteps(items, first, last) : undefined
+        name === refName
+          ? (breakpoints?: Breakpoints) =>
+              breakpoints
+                ? joinedSteps(items, first, last, breakpoints)
+                : referenceSteps(items, first, last)
+          : undefined
       fragments.push({
         name,
         start,
@@ -944,6 +1003,7 @@ export function windowRuns({
     revisited,
     holes,
     [...jumping, ...recorded].filter(d => !held.has(d.name)),
+    folding,
   )
 }
 
@@ -1017,6 +1077,77 @@ function referenceSteps(items: Item[], first: Step, last: Step) {
   return { names, starts, lengths }
 }
 
+// Whether each place asked for, in order, is one of `sorted`
+function finder(sorted: Float64Array) {
+  let k = 0
+  return (place: number) => {
+    while (k < sorted.length && sorted[k]! < place) {
+      k++
+    }
+    return sorted[k] === place
+  }
+}
+
+// referenceSteps with the nodes `breakpoints` allows joined to those they
+// touch, under the name of the first and the last
+function joinedSteps(
+  items: Item[],
+  first: Step,
+  last: Step,
+  breakpoints: Breakpoints,
+) {
+  const names: string[] = []
+  const starts: number[] = []
+  const lengths: number[] = []
+  const isChange = finder(breakpoints.changes)
+  const isEnd = finder(breakpoints.ends)
+  let start = 0
+  let end = 0
+  // whether the node before touches a stretch's end
+  let alone = false
+  let from = -1
+  let to = -1
+  const close = () => {
+    if (from >= 0) {
+      names.push(from === to ? String(from) : `${from}~${to}`)
+      starts.push(start)
+      lengths.push(end - start)
+    }
+  }
+  for (let i = first.i; i <= last.i; i++) {
+    const item = items[i]!
+    if (item.kind === 'on') {
+      const { path } = item
+      const stop = i === last.i ? last.k : stepsIn(item) - 1
+      for (let k = i === first.i ? first.k : 0; k <= stop; k++) {
+        const p = positionAt(item, k)
+        const id = idOf(path.handles[p]!)
+        const place = path.starts[p]!
+        const startsStretch = isEnd(place)
+        const past = path.end(p)
+        const endsStretch = isEnd(past)
+        if (
+          from < 0 ||
+          place !== end ||
+          isChange(place) ||
+          alone ||
+          startsStretch ||
+          endsStretch
+        ) {
+          close()
+          from = id
+          start = place
+        }
+        alone = startsStretch || endsStretch
+        to = id
+        end = past
+      }
+    }
+  }
+  close()
+  return { names, starts, lengths }
+}
+
 const byWalk = (refName: string) => (a: Fragment, b: Fragment) =>
   Number(b.name === refName) - Number(a.name === refName) ||
   (a.name < b.name ? -1 : a.name > b.name ? 1 : a.start - b.start)
@@ -1039,8 +1170,13 @@ function runsTables(
   revisited: number,
   holes: Hole[],
   departing: Departing[],
+  folding?: Folding,
 ): WalkRuns {
   const fragments = unsorted.toSorted(byWalk(refName))
+  const foldedAway = folding ? foldedColumns(fragments, folding) : undefined
+  const breakpoints = foldedAway
+    ? breakpointsOf(fragments, foldedAway)
+    : undefined
   const names: string[] = []
   const starts: number[] = []
   const lengths: number[] = []
@@ -1048,10 +1184,11 @@ function runsTables(
   let drawnEnd = -Infinity
   for (const f of fragments) {
     if (f.reference) {
-      for (let k = 0; k < f.reference.names.length; k++) {
-        names.push(f.reference.names[k]!)
-        starts.push(f.reference.starts[k]!)
-        lengths.push(f.reference.lengths[k]!)
+      const nodes = f.reference(breakpoints)
+      for (let k = 0; k < nodes.names.length; k++) {
+        names.push(nodes.names[k]!)
+        starts.push(nodes.starts[k]!)
+        lengths.push(nodes.lengths[k]!)
       }
       for (const s of f.stretches) {
         drawnStart = Math.min(drawnStart, s.lo)
@@ -1148,6 +1285,7 @@ function runsTables(
     },
     stretches,
     departing: departingTable(departing),
+    ...(foldedAway ? { foldedAway } : {}),
   }
 }
 
@@ -1247,6 +1385,7 @@ export function fragmentRuns(
             against,
             offBefore: firstOn < 0 ? 0 : off,
             loaded: firstOn < 0 ? true : offLoaded,
+            folded: [],
           })
         }
         firstOn = firstOn < 0 ? s : firstOn
@@ -1276,7 +1415,7 @@ export function fragmentRuns(
     const tailBp = off
     const reference =
       name === refName
-        ? {
+        ? () => ({
             names: Array.from(
               walks.steps.subarray(from, to),
               node => nodes.names[node]!,
@@ -1286,7 +1425,7 @@ export function fragmentRuns(
               walks.steps.subarray(from, to),
               node => nodes.lengths[node]!,
             ),
-          }
+          })
         : undefined
     return {
       name,

@@ -85,7 +85,7 @@ const ROW_KINDS = new Map([
   ['blocks', ['blocks']],
 ])
 
-export async function unitLines(bytes: Uint8Array, unit: string) {
+async function unitText(bytes: Uint8Array, unit: string) {
   const text = await unzip(bytes).then(
     unzipped => decoder.decode(unzipped),
     (error: unknown) => {
@@ -99,8 +99,16 @@ export async function unitLines(bytes: Uint8Array, unit: string) {
       `${unit} ends partway through a line: ${JSON.stringify(text.slice(-40))}`,
     )
   }
-  return text.split('\n').filter(line => line !== '')
+  return text
 }
+
+const linesOf = (text: string) => text.split('\n').filter(line => line !== '')
+
+export const unitLines = async (bytes: Uint8Array, unit: string) =>
+  linesOf(await unitText(bytes, unit))
+
+const unitHead = (unit: WalkUnit) =>
+  ['#unit', unit.refName, unit.start, unit.end, unit.kind, unit.name].join('\t')
 
 function unitName(unit: WalkUnit) {
   return `The unit at byte ${unit.offset} of the walk file, ${unit.refName}'s ${unit.kind} ${unit.name} over [${unit.start}, ${unit.end}) as its table lists it,`
@@ -149,7 +157,7 @@ const FIXED_COLUMNS = new Map([
   ['departure', 15],
 ])
 
-const TAG = /^[A-Za-z][A-Za-z0-9]*:[A-Za-z]:/
+export const TAG = /^[A-Za-z][A-Za-z0-9]*:[A-Za-z]:/
 
 // A column after a row's fixed ones that is no tag
 function untagged(row: string) {
@@ -177,14 +185,7 @@ function lacking(row: string) {
 }
 
 function checkUnit(unit: WalkUnit, head: string | undefined, rows: string[]) {
-  const stated = [
-    '#unit',
-    unit.refName,
-    unit.start,
-    unit.end,
-    unit.kind,
-    unit.name,
-  ].join('\t')
+  const stated = unitHead(unit)
   const kinds = ROW_KINDS.get(unit.kind)
   let stray: string | undefined
   let extra: string | undefined
@@ -668,13 +669,10 @@ export class WalkContainer {
     return { length, units }
   }
 
-  /**
-   * The lines of each unit, without its `#unit` line, in the order given.
-   * Units not held whose byte ranges touch are fetched by one read, which
-   * stops once every caller of every unit of it has aborted, and each unit
-   * is gunzipped on its own.
-   */
-  async read(units: WalkUnit[], signal?: AbortSignal) {
+  // Each unit's bytes, by its offset. Units not held whose byte ranges touch
+  // are fetched by one read, which stops once every caller of every unit of it
+  // has aborted
+  private bytesOf(units: WalkUnit[], signal?: AbortSignal) {
     const wanted = [...new Map(units.map(u => [u.offset, u])).values()].filter(
       u => u.length > 0,
     )
@@ -689,25 +687,36 @@ export class WalkContainer {
     const fetches = new SharedReadCache<WalkUnit[], Uint8Array>({
       cacheKey: run => String(run[0]?.offset),
     })
+    return wanted.map(unit => {
+      const run = runOf.get(unit) ?? [unit]
+      const first = run[0] ?? unit
+      const last = run.at(-1) ?? unit
+      const bytes = this.unitBytes.get(unit, signal, async wantedBy => {
+        const fetched = await fetches.get(run, wantedBy, reading =>
+          this.data.read(
+            last.offset + last.length - first.offset,
+            first.offset,
+            { signal: reading },
+          ),
+        )
+        const at = unit.offset - first.offset
+        return new Uint8Array(fetched.subarray(at, at + unit.length))
+      })
+      return { unit, bytes }
+    })
+  }
+
+  /**
+   * The lines of each unit, without its `#unit` line, in the order given.
+   * Units are fetched as bytesOf does, and each is gunzipped on its own.
+   */
+  async read(units: WalkUnit[], signal?: AbortSignal) {
     const held = new Map<number, string[]>()
     await Promise.all(
-      wanted.map(async unit => {
-        const run = runOf.get(unit) ?? [unit]
-        const first = run[0] ?? unit
-        const last = run.at(-1) ?? unit
-        const bytes = await this.unitBytes.get(unit, signal, async wantedBy => {
-          const fetched = await fetches.get(run, wantedBy, reading =>
-            this.data.read(
-              last.offset + last.length - first.offset,
-              first.offset,
-              { signal: reading },
-            ),
-          )
-          const at = unit.offset - first.offset
-          return new Uint8Array(fetched.subarray(at, at + unit.length))
-        })
+      this.bytesOf(units, signal).map(async ({ unit, bytes }) => {
+        const read = await bytes
         try {
-          const [head, ...rest] = await unitLines(bytes, unitName(unit))
+          const [head, ...rest] = await unitLines(read, unitName(unit))
           checkUnit(unit, head, rest)
           held.set(unit.offset, rest)
         } catch (error) {
@@ -717,5 +726,55 @@ export class WalkContainer {
       }),
     )
     return units.map(unit => held.get(unit.offset) ?? [])
+  }
+
+  /**
+   * Hands `use` each unit's text one after another, with where its rows start
+   * past the `#unit` line, so that no more than one unit's is held. It makes
+   * the requests `read` does. `lines` checks the rows and gives what `read`
+   * gives, for a caller that does not check each row as it reads the text.
+   */
+  async each(
+    units: WalkUnit[],
+    signal: AbortSignal | undefined,
+    use: (
+      unit: WalkUnit,
+      text: string,
+      at: number,
+      lines: () => string[],
+    ) => void,
+  ) {
+    const reads: (Promise<Uint8Array> | undefined)[] = []
+    const wanted = this.bytesOf(units, signal).map(({ unit, bytes }, k) => {
+      reads[k] = bytes
+      // a read that fails is thrown at its turn, or not where an earlier one is
+      bytes.catch(() => {})
+      return unit
+    })
+    for (const [k, unit] of wanted.entries()) {
+      signal?.throwIfAborted()
+      const bytes = await reads[k]!
+      reads[k] = undefined
+      const refuse = (error: unknown) => {
+        this.unitBytes.delete(unit)
+        throw error
+      }
+      const text = await unitText(bytes, unitName(unit)).catch(refuse)
+      const head = `${unitHead(unit)}\n`
+      const lines = () => {
+        const [first, ...rest] = linesOf(text)
+        try {
+          checkUnit(unit, first, rest)
+        } catch (error) {
+          refuse(error)
+        }
+        return rest
+      }
+      if (text.startsWith(head)) {
+        use(unit, text, head.length, lines)
+      } else {
+        use(unit, '', 0, lines)
+      }
+    }
   }
 }

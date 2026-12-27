@@ -43,7 +43,7 @@ export interface LineFoldedAway {
  *   `<start>-<end>`. No node of the graph has that name
  * - `leadBp` and `tailBp` are at most `context`
  */
-export interface LineRuns extends WalkRuns {
+export interface LineRuns extends Omit<WalkRuns, 'foldedAway'> {
   // the file's: a change under this many bp may not be here at any `threshold`
   floor: number
   stretches: WalkRuns['stretches'] & { hapStarts: Float64Array }
