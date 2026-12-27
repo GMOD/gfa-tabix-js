@@ -32,7 +32,10 @@ interface OwnRow {
 export function ownRuns({
   walks,
   stretches,
-}: Pick<WalkRuns, 'walks' | 'stretches'>): WalkRuns['departing'] {
+}: Pick<WalkRuns, 'walks'> & {
+  // `hapStarts` is a LineRuns', whose stretches have bp folded away in them
+  stretches: WalkRuns['stretches'] & { hapStarts?: Float64Array }
+}): WalkRuns['departing'] {
   const names: string[] = []
   const hapStarts: number[] = []
   const ownBp: number[] = []
@@ -71,7 +74,7 @@ export function ownRuns({
       const own = stretches.offBefore[k]!
       if (own > 0) {
         push(name, {
-          hapStart: at,
+          hapStart: stretches.hapStarts ? stretches.hapStarts[k]! - own : at,
           own,
           missing: 0,
           n: 0,

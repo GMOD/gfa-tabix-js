@@ -1,0 +1,146 @@
+# Runs over a whole chromosome
+
+An events file can hold each line of the walk file without its small changes.
+`getLineRunsForRange` reads those lines as [runs](runs.md), for a caller that
+folds them: that draws the changes of some number of bp or more and leaves out
+the rest. It reads all of chr1 for the 463 haplotypes of the HPRC graph in about
+two seconds.
+
+```ts
+import { WalkFile } from '@gmod/gfa-tabix'
+
+const walks = new WalkFile({ walksUrl, eventsUrl: `${walksUrl}.events.gz` })
+const lines = await walks.getLinesHeader()
+if (lines?.apart === APART_BP) {
+  const runs = await walks.getLineRunsForRange('chr1', 0, 248_956_422, {
+    threshold: 10_000,
+    contained: true,
+  })
+}
+```
+
+| Term      | Meaning                                                                         |
+| --------- | ------------------------------------------------------------------------------- |
+| Line      | A walk of the graph as the walk file holds it, one or more for each contig      |
+| Change    | A place where a line leaves the reference and rejoins it                        |
+| Stretch   | Reference that a line reads one way from one end to the other                   |
+| Fold      | To draw the changes of a threshold in bp or more, and leave out the rest        |
+| Floor     | The bp from which every change of a line is in the file                         |
+| Contained | A read with `contained: true`, which splits a line where it goes off the window |
+
+gfa-to-tabix's `docs/events-format.md` has the format, under "Lines".
+
+## Before you read
+
+- `getLinesHeader()` gives `floor`, `apart` and `nRuns`, or undefined where the
+  `WalkFile` has no events file or the file has no lines. Read runs of the walk
+  file then
+- `apart` is the distance within which changes were kept or left out together. A
+  fold has to join changes by the same one. Compare it with your fold's, which
+  graph-fold exports as `APART_BP`, and do not use the lines where they differ
+- `nRuns` is how many runs of N the walk file was built with. Without it, a
+  change can be a gap in the assembly
+- **The lines are not confirmed by anything outside the graph,** though the
+  events of the same file can be. Do not present a change as confirmed
+- **A skip is not by itself a loss.** Where the graph has a
+  [list of moved copies](api.md#moved-copies), hand it to the fold as you do for
+  a walk file. The places are the walk file's, so the list matches. If the list
+  can't be read, tell the fold so
+
+## Options
+
+| Option            | Effect                                                                       | Default        |
+| ----------------- | ---------------------------------------------------------------------------- | -------------- |
+| `threshold`       | The bp the runs are folded at, or less. Needed, and `floor` or more          |                |
+| `haplotypes`      | The walks to read beside the reference, by PanSN prefix. No other is decoded | every walk     |
+| `context`         | bp of reference read past each end of the range                              | 1000           |
+| `contained`       | `true` keeps each stretch on the window, which graph-fold needs              | false          |
+| `referenceSample` | The sample whose contig `refName` names                                      | header's first |
+| `signal`          | An `AbortSignal` that stops the read                                         |                |
+
+The changes that a fold at `threshold` hides are left out of the runs, by the
+rule the file's writer uses at `floor`. A change that the window's edge cuts, or
+that lies within `apart` bp of the edge, is left as the file has it.
+
+## What comes back
+
+The [fields of runs](runs.md#returned-fields), but for `abridged`: every walk is
+read whole. These differ or are more:
+
+| Field                                  | In runs of lines                                                                      |
+| -------------------------------------- | ------------------------------------------------------------------------------------- |
+| `threshold`                            | The least bp these runs can be folded at                                              |
+| `apart`                                | As in `getLinesHeader()`                                                              |
+| `foldedAway`                           | `{ kind: 'totals', addedBp, skippedBp }`: what was left out of each stretch, in bp    |
+| `stretches.bp`                         | Holds the reference that is skipped inside the stretch, and not the bp added there    |
+| `stretches.hapStarts`                  | Where on its contig the walk comes on to the stretch                                  |
+| `drawn`                                | The window and its context to the base. The walk file's reaches to the ends of nodes  |
+| `reference`                            | A node from each place where a stretch starts or ends to the next, `<start>-<end>`    |
+| `leadBp`, `tailBp` of a contained read | At most `context`. The walk file's are whole nodes, and 0 where a read lacks the tile |
+
+- `reference.names` are names of no node of the graph, so nothing can be looked
+  up by them
+- Pass `foldedAway` to graph-fold's `foldRuns` as it is, with the rows of the
+  stretches you pass. Without it the fold gives walks lengths they do not have
+- Places on the reference are exact, and so are a change's own bp, `missingBp`
+  and `nBp`
+
+### Where a place on the contig is exact
+
+At every change, and at the ends of a line. `ownRuns(runs)` works on these runs
+and gives exact `hapStarts`. The bp of the stretches do not add up to a place on
+the contig: use `stretches.hapStarts`.
+
+The file has the bp folded away in a stretch as two sums with no places. So
+where the window's edge or a [hole](runs.md) cuts a stretch, how much of them
+lies on either side is not known. Each part gets the share of both that it has
+of the stretch's length. Then these are not exact, and are off by about the
+greater of the two sums of the whole stretch at most:
+
+- `foldedAway` of a stretch that is cut
+- `starts` or `ends` of a fragment that the window's edge cuts, and the
+  `hapStarts` of a part
+
+A window that lies wholly inside a change that was left out has a stretch there.
+`departing` does not list that change. With a `context` of `threshold` or more
+this can't happen.
+
+## One fragment or two
+
+A line is held whole, so which fragments it is in follows from the line and the
+window, and never from what was read:
+
+- **With `contained`,** a fragment for each time the line is on the window. It
+  ends where the line steps on to reference off the window, its context counted
+  in. Own sequence between two steps on the window splits nothing, whatever its
+  length
+- **Without,** one fragment, from the line's first base on the window to its
+  last, with all that it reads between them, off the window too
+
+A contig that is in several lines has a fragment or more for each. Runs of the
+walk file can also split a walk where it went through a tile that was not read.
+
+## Requests
+
+The first read makes six: both directories, both headers, the sequence's table
+in the events file, and its lines. On the HPRC file chr1's lines are 1.4 MB. Any
+later read of the sequence, for any range and haplotypes, makes none while they
+are held.
+
+- The two files' directories and headers are read once
+- The reader makes no `stat()` call
+- What is decoded is kept in typed arrays, apart from the compressed bytes, each
+  within `maxCacheBytes`, `cacheIdleTimeoutMs` and `cacheBudget`
+  ([Caching](caching.md)). A haplotype is decoded once
+- There is no byte budget: a sequence's lines are read whole or not at all
+
+## Errors
+
+| Error                | Thrown where                                                                     |
+| -------------------- | -------------------------------------------------------------------------------- |
+| `NoLinesError`       | The `WalkFile` has no events file, or the events file has no lines               |
+| `EventsPairingError` | The events file was built from another walk file                                 |
+| `TypeError`          | `threshold` is missing                                                           |
+| `RangeError`         | `threshold` is under `floor`                                                     |
+| `WalkFormatError`    | A row does not follow the format, or its bp do not add up to the end of its line |
+| `RunsRefusedError`   | The walk file's reference passes a node twice, as for `getRunsForRange`          |

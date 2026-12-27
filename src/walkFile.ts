@@ -10,6 +10,7 @@ import {
   checkSameAs,
   placedSteps,
 } from './inFull.ts'
+import { lineRuns } from './lineRuns.ts'
 import {
   MissingSequenceError,
   refNameLookup,
@@ -66,6 +67,7 @@ import {
   parseEventsUnit,
   unitBytes,
 } from './walkEvents.ts'
+import { LinesReader } from './walkLines.ts'
 import {
   WalkGraph,
   byteBudgetError,
@@ -100,6 +102,7 @@ import type {
   UnabridgedSameAs,
 } from './abridgedWalks.ts'
 import type { InFullPiece, Overflow } from './inFull.ts'
+import type { LineRuns } from './lineRuns.ts'
 import type {
   AbridgedPiece,
   ChunkRef,
@@ -401,6 +404,15 @@ export interface RunsForRangeOptions
   // the `sample#haplotype` walks to keep beside the reference; every walk when
   // undefined or empty
   haplotypes?: string[]
+}
+
+export interface LineRunsForRangeOptions extends Pick<
+  RunsForRangeOptions,
+  'signal' | 'haplotypes' | 'context' | 'contained' | 'referenceSample'
+> {
+  // the bp the caller folds the runs at, or less, and `floor` of
+  // getLinesHeader() or more. The changes a fold at it hides are folded away
+  threshold: number
 }
 
 export interface BytesForRangeOptions extends OnReference {
@@ -1069,9 +1081,12 @@ export class WalkFile {
   // the same bounds as the units' bytes
   private readonly eventsUnits: SharedReadCache<WalkUnit, EventsUnit>
 
+  private readonly lines: LinesReader
+
   constructor(opts: WalkFileOptions) {
     this.container = openWalkFile(opts)
     this.events = openEventsFile(opts)
+    this.lines = new LinesReader(this.container, this.events, opts)
     this.eventsUnits = new SharedReadCache<WalkUnit, EventsUnit>({
       cacheKey: unit => `${unit.offset}:${unit.length}`,
       sizeOf: unitBytes,
@@ -1086,6 +1101,7 @@ export class WalkFile {
 
   // Drops every unit the file holds, which the next cut of each reads again
   clearCache() {
+    this.lines.clearCache()
     this.container.clearCache()
     this.events?.clearCache()
     this.eventsUnits.clear()
@@ -1264,6 +1280,50 @@ export class WalkFile {
       cover: [...coarseRows!.cover],
       events: mergeEvents(coarseRows!.events, fineRows?.events ?? []),
     }
+  }
+
+  /**
+   * What the events file's lines can be folded at, or undefined where the
+   * WalkFile was given no events file or it has no lines. Throws
+   * EventsPairingError where the events file was built from another walk file
+   */
+  getLinesHeader(opts: { signal?: AbortSignal } = {}) {
+    return this.lines.header(opts.signal)
+  }
+
+  /**
+   * A range's walks as runs to fold at `threshold` bp or more, read from the
+   * lines of the events file (lineRuns.ts), which says how they differ from
+   * getRunsForRange's. One request reads a sequence's lines whole, so every
+   * later range of it, for any haplotypes, reads nothing while they are held.
+   *
+   * Throws a TypeError without a `threshold`, a RangeError for one under the
+   * file's `floor`, a NoLinesError where there is no events file or it has no
+   * lines, and an EventsPairingError where it was built from another walk file
+   */
+  async getLineRunsForRange(
+    refName: string,
+    start: number,
+    end: number,
+    opts: LineRunsForRangeOptions,
+  ): Promise<LineRuns> {
+    // a caller in plain JS can leave out `threshold`, or `opts` with it
+    const { threshold } = (opts as LineRunsForRangeOptions | undefined) ?? {}
+    if (typeof threshold !== 'number' || Number.isNaN(threshold)) {
+      throw new TypeError(
+        `getLineRunsForRange needs threshold, the bp its runs are folded at, and was given ${String(threshold)}`,
+      )
+    }
+    checkRange(refName, start, end)
+    const { context = WALK_CONTEXT, contained = false } = opts
+    const header = await this.lines.header(opts.signal)
+    if (header && threshold < header.floor) {
+      throw new RangeError(
+        `The events file's lines hold every change of ${header.floor.toLocaleString('en-US')} bp or more, so their runs can be folded at a threshold of ${header.floor} or more, not ${threshold}`,
+      )
+    }
+    const sequence = await this.lines.read(refName, opts)
+    return lineRuns(sequence, { start, end, context, contained, threshold })
   }
 
   private readonly eventsPaired = once(async () => {

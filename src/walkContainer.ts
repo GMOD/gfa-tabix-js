@@ -457,22 +457,32 @@ export class WalkContainer {
     parseDirectory(decoder.decode(await this.directoryBytes()), this.kind),
   )
 
-  // The header unit's lines, once the directory and the data agree
-  readonly header = once(async () => {
+  // The header unit's lines, once the directory and the data state the same
+  // file. It makes no stat() call, which `header` makes
+  readonly headerLines = once(async () => {
     const directory = await this.readDirectory()
     const { offset, length } = directory.header
     const header = await unitLines(
       await this.data.read(length, offset),
       'The header unit',
     )
-    const { size } = await this.data.stat()
     if (header[0] !== directory.walks.join('\t')) {
       throw new WalkFormatError(
         `The ${this.noun}'s directory does not match its data: the directory states ${directory.walks.join(' ')}, the data ${header[0] ?? `no ${this.kind} line`}`,
       )
-    } else if (size > 0 && directory.bytes !== size) {
+    }
+    return header
+  })
+
+  // The header unit's lines, once the directory and the data agree, their
+  // length too
+  readonly header = once(async () => {
+    const header = await this.headerLines()
+    const { bytes } = await this.readDirectory()
+    const { size } = await this.data.stat()
+    if (size > 0 && bytes !== size) {
       throw new WalkFormatError(
-        `The ${this.noun}'s directory does not match its data: the directory states ${directory.bytes ?? 'no'} bytes, the data holds ${size}`,
+        `The ${this.noun}'s directory does not match its data: the directory states ${bytes ?? 'no'} bytes, the data holds ${size}`,
       )
     }
     return header
@@ -482,14 +492,29 @@ export class WalkContainer {
   // and the data agree
   async sequences() {
     await this.header()
+    return this.sequenceNames()
+  }
+
+  // The same from the directory alone
+  async sequenceNames() {
     return [...(await this.readDirectory()).tables.keys()]
   }
 
   // A sequence's units in file order, once the directory and the data
   // agree; none for a sequence the file lacks
   async units(refName: string) {
+    const table = this.sequenceTable(refName)
+    // where the header fails too, its error is the one thrown
+    table.catch(() => undefined)
+    await this.header()
+    return (await table).units
+  }
+
+  // A sequence's length and units by its table, with no stat() call; none and
+  // 0 for a sequence the file lacks
+  async sequenceTable(refName: string) {
     const [table] = await this.tables([refName])
-    return table?.units ?? []
+    return table ?? { length: 0, units: [] }
   }
 
   // Each sequence's length, as the directory states it or else as its
@@ -498,7 +523,10 @@ export class WalkContainer {
   async lengths(refNames: string[]) {
     const { lengths } = await this.readDirectory()
     const unstated = refNames.filter(refName => !lengths.has(refName))
-    const [, tables] = await Promise.all([this.header(), this.tables(unstated)])
+    const reading = this.tables(unstated)
+    reading.catch(() => undefined)
+    await this.header()
+    const tables = await reading
     const read = new Map(unstated.map((refName, k) => [refName, tables[k]]))
     return refNames.map(
       refName => lengths.get(refName) ?? read.get(refName)?.length ?? 0,
@@ -552,7 +580,7 @@ export class WalkContainer {
       this.tableReads.get(refName) ??
       once(async () => {
         const [checked, table] = await Promise.allSettled([
-          this.header(),
+          this.headerLines(),
           range && fetch
             ? this.table(refName, directory, range, fetch)
             : { length: 0, units: [] },

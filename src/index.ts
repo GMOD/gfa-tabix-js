@@ -15,6 +15,7 @@ export type {
   FormsProgress,
   GraphForRange,
   GraphForRangeOptions,
+  LineRunsForRangeOptions,
   RunsForRange,
   RunsForRangeOptions,
   WalkCountOptions,
@@ -32,6 +33,9 @@ export type {
   WalkEvent,
   WalkEvents,
 } from './walkEvents.ts'
+export { NoLinesError } from './walkLines.ts'
+export type { LinesHeader } from './walkLines.ts'
+export type { LineFoldedAway, LineRuns } from './lineRuns.ts'
 export { GfaTabixFile } from './gfaTabixFile.ts'
 export type {
   GfaTabixFileOptions,
