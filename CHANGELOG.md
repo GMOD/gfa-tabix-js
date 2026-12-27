@@ -1,3 +1,22 @@
+## [14.7.0](https://github.com/GMOD/gfa-tabix-js/compare/v14.6.0...v14.7.0) (2026-12-27)
+
+### Features
+
+- MovedCopiesFile reads the list of moved copies ([7c685e3](https://github.com/GMOD/gfa-tabix-js/commit/7c685e31e23982c901bcf08a2f8517fac8ec5025))
+
+  - A graph can have a haplotype skip a stretch of the reference that its own
+    contig has near by, turned round or a little further on. The list of moved
+    copies beside a walk file names these haplotypes
+  - `new MovedCopiesFile({ file, walks })` takes a filehandle of
+    generic-filehandle2. `getMovedCopies(refName)` gives every listed stretch of a
+    sequence. The file is read once
+  - A list is refused as a whole where it is for another graph or reference, names
+    a sequence or a haplotype that the walk file lacks, is cut short or has a
+    broken line
+  - `withoutMovedCopies(haplotypes, moved)` leaves a haplotype that the list names
+    with no call where its skip lies inside a listed stretch, and where what it
+    adds stands inside the place of a copy
+
 ## [14.6.0](https://github.com/GMOD/gfa-tabix-js/compare/v14.5.0...v14.6.0) (2026-12-26)
 
 ### Features
