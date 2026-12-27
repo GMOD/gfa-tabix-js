@@ -89,7 +89,9 @@ Without `threshold` the result is as it was before there was one. With it:
   `walks` but for `offsets`, with every contig position and end, `drawn`,
   `holes`, `departing` and `abridged`
 - A reference node beside a stretch's end is not joined, so a fold gives what it
-  draws the same names, save where it opens a change
+  draws the same names, save where it opens a change. The fold's `members` lists
+  the reference's nodes as this read gives them, joined ones by their joined
+  name
 - Where a stretch starts on a walk's contig is the fragment's start, its
   `leadBp`, and for each stretch before it `offBefore`, `bp`, and the `addedBp`
   less the `skippedBp` of the changes inside it. Every contig position is exact
