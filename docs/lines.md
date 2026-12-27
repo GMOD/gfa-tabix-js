@@ -95,14 +95,25 @@ and gives exact `hapStarts`. The bp of the stretches do not add up to a place on
 the contig: use `stretches.hapStarts`.
 
 The file has the bp folded away in a stretch as two sums with no places. So
-where the window's edge or a [hole](runs.md) cuts a stretch, how much of them
-lies on either side is not known. Each part gets the share of both that it has
-of the stretch's length. Then these are not exact, and are off by about the
-greater of the two sums of the whole stretch at most:
+where the window's edge cuts a stretch, how much of them lies on either side is
+not known. The part in the window gets the share of both that it has of the
+stretch's length. Then these are not exact, and are off by about the greater of
+the two sums of the whole stretch at most:
 
 - `foldedAway` of a stretch that is cut
-- `starts` or `ends` of a fragment that the window's edge cuts, and the
-  `hapStarts` of a part
+- `starts` or `ends` of a fragment that the window's edge cuts
+
+### A hole in the reference
+
+A stretch goes on over a [hole](runs.md), where one of the walk file's is in
+two. What was folded away in it could not be told apart on either side.
+
+- Its `bp` leave the hole out. So it ends at `starts` and `bp` added up, and the
+  bp of the `holes` in it more. `ownRuns` counts them
+- graph-fold refuses a reference with a gap in it. To fold a window with a hole,
+  take the hole out of every place first: subtract the bp of the holes before it
+  from the `starts` of the stretches and of the reference's nodes, and from the
+  `pos` of the ends. Leave `bp` as they are
 
 ### At the window's edge
 

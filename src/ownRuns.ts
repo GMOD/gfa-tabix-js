@@ -32,7 +32,10 @@ interface OwnRow {
 export function ownRuns({
   walks,
   stretches,
+  holes = [],
 }: Pick<WalkRuns, 'walks'> & {
+  // which a stretch of a LineRuns goes on over
+  holes?: WalkRuns['holes']
   // `hapStarts` is a LineRuns', whose stretches have bp folded away in them
   stretches: WalkRuns['stretches'] & { hapStarts?: Float64Array }
 }): WalkRuns['departing'] {
@@ -56,14 +59,18 @@ export function ownRuns({
     rejoinPos.push(row.rejoin)
     rejoinReversed.push(row.rejoinAgainst)
   }
+  const highOf = (k: number) => {
+    const start = stretches.starts[k]!
+    let end = start + stretches.bp[k]!
+    for (const hole of holes) {
+      end += hole.start >= start && hole.start < end ? hole.end - hole.start : 0
+    }
+    return end
+  }
   const leaveOf = (k: number) =>
-    stretches.against[k] === 1
-      ? stretches.starts[k]!
-      : stretches.starts[k]! + stretches.bp[k]!
+    stretches.against[k] === 1 ? stretches.starts[k]! : highOf(k)
   const rejoinOf = (k: number) =>
-    stretches.against[k] === 1
-      ? stretches.starts[k]! + stretches.bp[k]!
-      : stretches.starts[k]!
+    stretches.against[k] === 1 ? highOf(k) : stretches.starts[k]!
   walks.names.forEach((name, p) => {
     const first = walks.offsets[p]!
     const last = walks.offsets[p + 1]! - 1

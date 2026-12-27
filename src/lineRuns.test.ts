@@ -15,6 +15,7 @@ import { END_KINDS } from './walkRuns.ts'
 import type { LineRuns } from './lineRuns.ts'
 import type { WalkCacheOptions } from './walkContainer.ts'
 import type { LineRunsForRangeOptions } from './walkFile.ts'
+import type { WalkRuns } from './walkRuns.ts'
 import type { ReadFileOptions } from 'generic-filehandle2'
 
 const SEQ = 'REF#0#chr'
@@ -146,7 +147,7 @@ function opened({
 
 // Each fragment as `name start-end`, its ends' kinds, and its stretches as
 // `start>end` or `end<start` with the own bp before each past the first
-const drawn = ({ walks, stretches }: LineRuns) =>
+const drawn = ({ walks, stretches, holes }: LineRuns) =>
   walks.names.flatMap((name, p) =>
     name === SEQ
       ? []
@@ -159,7 +160,13 @@ const drawn = ({ walks, stretches }: LineRuns) =>
               (_, i) => {
                 const k = walks.offsets[p]! + i
                 const lo = stretches.starts[k]!
-                const hi = lo + stretches.bp[k]!
+                const hi = holes.reduce(
+                  (end, hole) =>
+                    hole.start >= lo && hole.start < end
+                      ? end + hole.end - hole.start
+                      : end,
+                  lo + stretches.bp[k]!,
+                )
                 const own = stretches.offBefore[k]!
                 const read =
                   stretches.against[k] === 1 ? `${hi}<${lo}` : `${lo}>${hi}`
@@ -443,28 +450,42 @@ describe('a hole in the reference', () => {
       B#1#b 0 0 17030 . . 0 0 20000 - 0     1 1 50 20`,
   }
 
-  test('no stretch spans it, and its bp are on no contig', async () => {
+  test('a stretch goes on over it, and its bp are on no contig', async () => {
     const { file } = opened(HOLED)
     const runs = await whole(file)
     expect(runs.walks.names.slice(0, 2)).toEqual([SEQ, SEQ])
     expect(drawn(runs)).toEqual([
-      'A#1#a 0-17030 edge 0>8000 9000>12000 14000>20000 edge',
-      'B#1#b 0-17030 edge 20000<14000 12000<9000 8000<0 edge',
+      'A#1#a 0-17030 edge 0>12000 14000>20000 edge',
+      'B#1#b 0-17030 edge 20000<14000 12000<0 edge',
     ])
     expect(runs.holes).toEqual([{ start: 8000, end: 9000 }])
-    // which side of the hole the 50 bp lie on is not in the file
-    expect([...runs.foldedAway.addedBp]).toEqual([0, 0, 36, 14, 0, 0, 13, 37])
-    expect([...runs.stretches.hapStarts].slice(2, 5)).toEqual([
-      0,
-      8000 + 36 - 14,
-      11_030,
+    // the reference's two, A's two and B's
+    expect([...runs.stretches.bp]).toEqual([
+      8000, 11_000, 11_000, 6000, 6000, 11_000,
     ])
+    expect([...runs.foldedAway.addedBp]).toEqual([0, 0, 50, 0, 0, 50])
+    expect([...runs.foldedAway.skippedBp]).toEqual([0, 0, 20, 0, 0, 20])
+    expect([...runs.stretches.hapStarts].slice(2)).toEqual([0, 11_030, 0, 6000])
     expect(runs.reference.names).toEqual([
       '0-8000',
       '9000-12000',
       '12000-14000',
       '14000-20000',
     ])
+  })
+
+  test('ownRuns leaves and rejoins at the far side of it', async () => {
+    const { file } = opened({
+      holes: ['8000-9000'],
+      changes: '12000 ++ 0 3000',
+      lines: `
+        A#1#a 0 0 22000 . . 0 0 0     + 20000 0 . . .
+        B#1#b 0 0 22000 . . 0 0 20000 - 0     1 . . .`,
+    })
+    const own = ownRuns(await whole(file))
+    expect([...own.leavePos]).toEqual([12_000, 12_000])
+    expect([...own.rejoinPos]).toEqual([12_000, 12_000])
+    expect([...own.hapStarts]).toEqual([11_000, 8000])
   })
 
   test('a window that ends in one is drawn to its edge', async () => {
@@ -643,6 +664,114 @@ describe('a run that reads past where another of its strand stopped', () => {
   test('and on the other strand, the first past where the later one begins', async () => {
     const row = 'A#1#a 0 0 14100 . . 0 0 12000 - 4000 7,-1,-1,-2 . . .'
     expect(await read(row, 1000)).toBe('12000<3200 +900 3200<1000 4400<4000')
+  })
+})
+
+// Random graphs that a review of this reader found faults with, built by
+// gfa-to-tabix: a hole in the reference with bp folded away on one side of it
+// (60004), or a piece of 1 bp beside it (1052, 1066 and 1107), and a small change
+// on the edge of a window (40139)
+describe('graphs from gfa-to-tabix', () => {
+  const DATA = new URL('../test_data/lines/', import.meta.url).pathname
+  const read = async (seed: number, start: number, end: number) => {
+    const file = new WalkFile({
+      walksPath: `${DATA}seed${seed}.REF.walks.gz`,
+      eventsPath: `${DATA}seed${seed}.events.gz`,
+    })
+    const window = { contained: true, context: 0 }
+    const walk = await file.getRunsForRange(SEQ, start, end, {
+      ...window,
+      unabridged: 'all',
+    })
+    const { drawn: over } = walk
+    const lines = await file.getLineRunsForRange(SEQ, over.start, over.end, {
+      ...window,
+      threshold: 1000,
+    })
+    return { walk, lines }
+  }
+
+  // Each stretch of `runs`, one a fragment's contig is on at `hap`, from where to
+  // where it reads and the bp of it, of the holes in it and folded away in it
+  const readsOf = (runs: WalkRuns | LineRuns, p: number) => {
+    const { walks, stretches, holes } = runs
+    const foldedAway = 'foldedAway' in runs ? runs.foldedAway : undefined
+    let hap = walks.starts[p]! + walks.leadBp[p]!
+    const count = walks.offsets[p + 1]! - walks.offsets[p]!
+    return Array.from({ length: count }, (_, i) => {
+      const k = walks.offsets[p]! + i
+      const own = stretches.offBefore[k]!
+      const lo = stretches.starts[k]!
+      const bp = stretches.bp[k]!
+      const hi = holes.reduce(
+        (end, h) =>
+          h.start >= lo && h.start < end ? end + h.end - h.start : end,
+        lo + bp,
+      )
+      const [added, skipped] = foldedAway
+        ? [foldedAway.addedBp[k]!, foldedAway.skippedBp[k]!]
+        : [0, 0]
+      const at = 'hapStarts' in stretches ? stretches.hapStarts[k]! : hap + own
+      hap = at + bp + added - skipped
+      const against = stretches.against[k] === 1
+      const [from, to] = against ? [hi, lo] : [lo, hi]
+      return { from, to, against, own, bp, added, skipped, at }
+    })
+  }
+
+  // The walk file's stretches of a fragment joined to those of the lines, with
+  // what lies between them as what was folded away
+  const joinedTo = (
+    lines: ReturnType<typeof readsOf>,
+    walk: ReturnType<typeof readsOf>,
+    holes: WalkRuns['holes'],
+  ) => {
+    let i = 0
+    return lines.map(({ to }) => {
+      const held = { ...walk[i++]! }
+      while (held.to !== to && i < walk.length) {
+        const next = walk[i++]!
+        const low = Math.min(held.to, next.from)
+        const high = Math.max(held.to, next.from)
+        const skips = holes.reduce(
+          (sum, h) =>
+            h.start >= low && h.end <= high ? sum - (h.end - h.start) : sum,
+          high - low,
+        )
+        held.to = next.to
+        held.added += next.own
+        held.skipped += skips
+        held.bp += next.bp + skips
+      }
+      return held
+    })
+  }
+
+  test.each([60_004, 40_139, 1052, 1066, 1107])(
+    "seed %i: each stretch has the walk file's bp, places and folded sums",
+    async seed => {
+      const { walk, lines } = await read(seed, 0, 200_000)
+      expect(lines.holes.length).toBeGreaterThan(0)
+      expect(lines.walks.names).toEqual(walk.walks.names)
+      const found = lines.walks.names.map((_, p) => readsOf(lines, p))
+      expect(found).toEqual(
+        found.map((f, p) => joinedTo(f, readsOf(walk, p), walk.holes)),
+      )
+    },
+  )
+
+  test("seed 40139: a small skip over the window's edge is read to the edge", async () => {
+    const { walk, lines } = await read(40_139, 6664, 19_048)
+    const p = lines.walks.names.indexOf('H4#1#c')
+    expect(walk.walks.names.indexOf('H4#1#c')).toBe(p)
+    expect(readsOf(walk, p)[0]).toMatchObject({ from: 6705, to: 8783 })
+    expect(readsOf(lines, p)[0]).toMatchObject({ from: 6639, to: 8783 })
+    expect(walk.walks.before.pos[p]).toBe(6639)
+    expect(END_KINDS[lines.walks.before.kinds[p]!]).toBe('edge')
+    const found = readsOf(lines, p)
+    expect(found.slice(1)).toEqual(
+      joinedTo(found, readsOf(walk, p), walk.holes).slice(1),
+    )
   })
 })
 

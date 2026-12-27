@@ -31,11 +31,13 @@ export interface LineFoldedAway {
  *   has their bp
  * - `hapStarts` is where on its contig the walk comes on to each stretch, which
  *   is exact at every change
- * - Where the window's edge or a hole cuts a stretch, the file does not say on
- *   which side of the cut the bp folded away in it lie. A part has the share of
- *   them that it has of the stretch's length. So those bp are not exact there,
- *   and nor is a place on the contig at a cut: a fragment's `starts` or `ends`
- *   there, or the `hapStarts` of a part
+ * - Where the window's edge cuts a stretch, the file does not say on which side of
+ *   it the bp folded away in it lie. The part in the window has the share of them
+ *   that it has of the stretch's length. So those bp are not exact there, and nor
+ *   is where on the contig the edge is, a fragment's `starts` or `ends`
+ * - A stretch goes on over a hole in the reference, since what was folded away in
+ *   it can't be told apart on either side. Its `bp` leave the hole out, so it ends
+ *   the bp of `holes` in it further on than `starts` and `bp` add up to
  * - `drawn` is the window and its context to the base, and `reference` has a node
  *   from each place where a stretch starts or ends to the next, named
  *   `<start>-<end>`. No node of the graph has that name
@@ -283,12 +285,11 @@ class Followed {
    * page). That rule asks of a group of changes how much it adds and skips, and
    * where the line's runs lie, which no folding moves. So doing it again at more
    * bp leaves what doing it once would. A group not wholly on `window`, or near
-   * its edge, stays, for the window cuts it, and so does one with a hole in it.
+   * its edge, stays, for the window cuts it.
    */
   fold(threshold: number, window: { start: number; end: number }) {
     const { apart } = this.sequence.header
     const { n, lo, hi, against, own } = this
-    const { holes } = this.sequence
     const marks: number[] = []
     const starts = [noPlaces(), noPlaces()]
     const ends = [noPlaces(), noPlaces()]
@@ -350,7 +351,6 @@ class Followed {
       if (
         adds >= threshold ||
         skips >= threshold ||
-        holes.between(from, to) > 0 ||
         from < window.start + apart ||
         to > window.end - apart
       ) {
@@ -402,14 +402,19 @@ class Followed {
    */
   part(k: number, from: number, to: number) {
     const [lo, hi] = [this.lo[k]!, this.hi[k]!]
-    const [added, skipped, hap] = [
+    const [allAdded, allSkipped, hap] = [
       this.added[k]!,
       this.skipped[k]!,
       this.hap[k]!,
     ]
     const bp = this.read(from, to)
     if (from === lo && to === hi) {
-      return { added, skipped, start: hap, end: hap + bp + added - skipped }
+      return {
+        added: allAdded,
+        skipped: allSkipped,
+        start: hap,
+        end: hap + bp + allAdded - allSkipped,
+      }
     }
     const whole = this.read(lo, hi)
     const before =
@@ -417,19 +422,14 @@ class Followed {
     const share = (all: number, at: number) => Math.floor((all * at) / whole)
     const shareOf = (all: number) =>
       share(all, before + bp) - share(all, before)
-    const adds = shareOf(added)
+    const added = shareOf(allAdded)
     // a walk reads some of a stretch
-    const skips = Math.min(bp - 1, shareOf(skipped))
+    const skipped = Math.min(bp - 1, shareOf(allSkipped))
     const start =
       before + bp === whole
-        ? hap + whole + added - skipped - (bp + adds - skips)
-        : hap + before + share(added, before) - share(skipped, before)
-    return {
-      added: adds,
-      skipped: skips,
-      start,
-      end: start + bp + adds - skips,
-    }
+        ? hap + before + allAdded - allSkipped - added + skipped
+        : hap + before + share(allAdded, before) - share(allSkipped, before)
+    return { added, skipped, start, end: start + bp + added - skipped }
   }
 }
 
@@ -497,46 +497,33 @@ export function lineRuns(
   let hapEnd = 0
 
   // the line over [from, to), one way from its stretch `head` to its stretch
-  // `foot` with what lies between those folded away, as a stretch each side of a
-  // hole
+  // `foot` with what lies between those folded away
   const pushStretch = (
     [head, foot]: [number, number],
     [from, to]: [number, number],
     own: number,
   ) => {
-    const against = line.against[head]!
-    const pushPart = (low: number, high: number, ownBp: number) => {
-      const row = out.push()
-      out.starts[row] = low
-      out.bp[row] = high - low
-      out.against[row] = against
-      out.offBefore[row] = ownBp
-      let begun = false
-      for (let k = head; k <= foot; k++) {
-        const [lo, hi] = [line.lo[k]!, line.hi[k]!]
-        if (lo < high && hi > low) {
-          const part = line.part(k, Math.max(lo, low), Math.min(hi, high))
-          out.addedBp[row]! += part.added
-          out.skippedBp[row]! += part.skipped
-          if (begun) {
-            const [left, right] = line.skips(k)
-            out.addedBp[row]! += line.own[k]!
-            out.skippedBp[row]! += line.read(left, right)
-          } else {
-            out.hapStarts[row] = part.start
-            begun = true
-          }
-          hapEnd = part.end
-        }
+    const row = out.push()
+    out.starts[row] = from
+    out.bp[row] = line.read(from, to)
+    out.against[row] = line.against[head]!
+    out.offBefore[row] = own
+    for (let k = head; k <= foot; k++) {
+      const part = line.part(
+        k,
+        Math.max(line.lo[k]!, from),
+        Math.min(line.hi[k]!, to),
+      )
+      out.addedBp[row]! += part.added
+      out.skippedBp[row]! += part.skipped
+      if (k > head) {
+        const [left, right] = line.skips(k)
+        out.addedBp[row]! += line.own[k]!
+        out.skippedBp[row]! += line.read(left, right)
+      } else {
+        out.hapStarts[row] = part.start
       }
-    }
-    if (holes.between(from, to) > 0) {
-      const parts = betweenHoles(holes, from, to)
-      ;(against === 1 ? parts.reverse() : parts).forEach((part, i) => {
-        pushPart(part.start, part.end, i === 0 ? own : 0)
-      })
-    } else {
-      pushPart(from, to, own)
+      hapEnd = part.end
     }
   }
 

@@ -137,6 +137,12 @@ events cover events-cover.gfa --refs REF --tile 10000
 events back events-back.gfa --refs REF --tile 10000
 events paira events-pair-a.gfa --refs REF --tile 1000000
 events pairb events-pair-b.gfa --refs REF --tile 1000000
+# lines/: random graphs that a review of the lines reader found faults with, and
+# the events file of each with its lines
+for seed in 60004 40139 1052 1066 1107; do
+  build "lines/seed$seed" "lines/seed$seed.gfa" --refs REF --gaps "lines/seed$seed.bed"
+  "$B" events "lines/seed$seed.REF.walks.gz" -o "lines/seed$seed" > /dev/null
+done
 # planted/: files that checkout's broken.sh breaks by hand, as they are: three
 # with a step on a node the reference passes once filed away from its pass,
 # entry-dropped, whose table leaves out a unit's entry, and length-disagrees,
