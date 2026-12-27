@@ -247,6 +247,13 @@ function pushList(text: string, from: number, to: number, into: number[]) {
   return true
 }
 
+const encoder = new TextEncoder()
+const decoder = new TextDecoder()
+
+// A string with bytes of its own. A slice of a row keeps the text of the whole
+// unit in memory for as long as it is held
+const copied = (text: string) => decoder.decode(encoder.encode(text))
+
 const NUMBERS = [
   'start',
   'end',
@@ -454,7 +461,7 @@ export function parseLines(
     )
   }
   return {
-    names: parsed.map(({ name }) => name),
+    names: parsed.map(({ name }) => copied(name)),
     ...numbers,
     against,
     lastAgainst,
@@ -499,13 +506,18 @@ export function linesHeader(line: string): LinesHeader | undefined {
   return { floor, apart, ...(nRuns === undefined ? {} : { nRuns }) }
 }
 
-// What a decoded unit or haplotype holds in memory, but for its paths' names
-function bytesOf(held: LineChanges | HaplotypeLines) {
-  let bytes = 0
+// What an array holds beside its numbers, and a path's name with its place in
+// the list, about, by the heap that 22 sequences of HPRC free
+const ARRAY_BYTES = 200
+const NAME_BYTES = 64
+
+// What a decoded unit or haplotype holds in memory, about
+export function bytesOf(held: LineChanges | HaplotypeLines) {
+  let bytes = 'names' in held ? NAME_BYTES * held.names.length : 0
   for (const column of Object.values(held) as unknown[]) {
-    bytes += ArrayBuffer.isView(column) ? column.byteLength : 0
+    bytes += ARRAY_BYTES + (ArrayBuffer.isView(column) ? column.byteLength : 0)
   }
-  return bytes + ('names' in held ? 64 * held.names.length : 0)
+  return bytes
 }
 
 interface LinesOpened {

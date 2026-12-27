@@ -12,6 +12,11 @@ import type { EndKind, WalkEnds, WalkRuns } from './walkRuns.ts'
  */
 export interface LineFoldedAway {
   kind: 'totals'
+  // the read's `threshold`: a fold at less would miss changes and not say so
+  threshold: number
+  // a fold has to join changes with under this many bp of reference between
+  // them, no more and no fewer, to draw what it draws of the walk file
+  apart: number
   addedBp: Float64Array
   skippedBp: Float64Array
 }
@@ -37,11 +42,6 @@ export interface LineFoldedAway {
  * - `leadBp` and `tailBp` are at most `context`
  */
 export interface LineRuns extends WalkRuns {
-  // the least bp these can be folded at: the read's `threshold`
-  threshold: number
-  // a fold has to join changes with under this many bp of reference between
-  // them, no more and no fewer, to draw what it draws of the walk file
-  apart: number
   stretches: WalkRuns['stretches'] & { hapStarts: Float64Array }
   foldedAway: LineFoldedAway
 }
@@ -92,14 +92,14 @@ class Stretches {
     this.size = size
   }
 
-  columns(): Pick<LineRuns, 'stretches' | 'foldedAway'> {
+  columns() {
     this.resize(this.n)
     const { starts, bp, against, offBefore, hapStarts } = this
     const { addedBp, skippedBp } = this
     const loaded = new Uint8Array(this.n).fill(1)
     return {
       stretches: { starts, bp, against, offBefore, loaded, hapStarts },
-      foldedAway: { kind: 'totals', addedBp, skippedBp },
+      foldedBp: { addedBp, skippedBp },
     }
   }
 }
@@ -670,10 +670,9 @@ export function lineRuns(
     }
   }
   const loaded = new Uint8Array(names.length).fill(1)
+  const { stretches, foldedBp } = out.columns()
   return {
     refName,
-    threshold,
-    apart: header.apart,
     drawn,
     revisited: 0,
     holes: holes.spans.map(hole => ({ ...hole })),
@@ -692,7 +691,13 @@ export function lineRuns(
       before: before.columns(),
       after: after.columns(),
     },
-    ...out.columns(),
+    stretches,
+    foldedAway: {
+      kind: 'totals',
+      threshold,
+      apart: header.apart,
+      ...foldedBp,
+    },
     departing: departing.table(),
   }
 }

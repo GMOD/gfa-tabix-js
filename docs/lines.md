@@ -67,23 +67,26 @@ that lies within `apart` bp of the edge, is left as the file has it.
 The [fields of runs](runs.md#returned-fields), but for `abridged`: every walk is
 read whole. These differ or are more:
 
-| Field                                  | In runs of lines                                                                      |
-| -------------------------------------- | ------------------------------------------------------------------------------------- |
-| `threshold`                            | The least bp these runs can be folded at                                              |
-| `apart`                                | As in `getLinesHeader()`                                                              |
-| `foldedAway`                           | `{ kind: 'totals', addedBp, skippedBp }`: what was left out of each stretch, in bp    |
-| `stretches.bp`                         | Holds the reference that is skipped inside the stretch, and not the bp added there    |
-| `stretches.hapStarts`                  | Where on its contig the walk comes on to the stretch                                  |
-| `drawn`                                | The window and its context to the base. The walk file's reaches to the ends of nodes  |
-| `reference`                            | A node from each place where a stretch starts or ends to the next, `<start>-<end>`    |
-| `leadBp`, `tailBp` of a contained read | At most `context`. The walk file's are whole nodes, and 0 where a read lacks the tile |
+| Field                                  | In runs of lines                                                                                                                                                   |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `foldedAway`                           | `{ kind: 'totals', threshold, apart, addedBp, skippedBp }`: what was left out of each stretch, in bp, with the read's `threshold` and the file's `apart`           |
+| `stretches.bp`                         | Holds the reference that is skipped inside the stretch, and not the bp added there                                                                                 |
+| `stretches.hapStarts`                  | Where on its contig the walk comes on to the stretch                                                                                                               |
+| `drawn`                                | The window and its context to the base. The walk file's reaches to the ends of nodes                                                                               |
+| `reference`                            | A node from each place where a stretch starts or ends to the next, `<start>-<end>`                                                                                 |
+| `leadBp`, `tailBp` of a contained read | At most `context`. The walk file's are whole nodes, and 0 where a read lacks the tile                                                                              |
+| `trimmedBefore`, `trimmedAfter`        | The bp of the whole line past either end of the fragment. The walk file's are of the part of the line that its read holds, so they differ in nearly every fragment |
 
 - `reference.names` are names of no node of the graph, so nothing can be looked
   up by them
 - Pass `foldedAway` to graph-fold's `foldRuns` as it is, with the rows of the
   stretches you pass. Without it the fold gives walks lengths they do not have
-- Places on the reference are exact, and so are a change's own bp, `missingBp`
-  and `nBp`
+- Fold at `foldedAway.threshold` or more. The changes a fold at less would draw
+  are not there. To fold at less, read again at that threshold, which makes no
+  request
+- Places on the reference are exact, but
+  [at the window's edge](#at-the-windows-edge), and so are a change's own bp,
+  `missingBp` and `nBp`
 
 ### Where a place on the contig is exact
 
@@ -100,6 +103,20 @@ greater of the two sums of the whole stretch at most:
 - `foldedAway` of a stretch that is cut
 - `starts` or `ends` of a fragment that the window's edge cuts, and the
   `hapStarts` of a part
+
+### At the window's edge
+
+Most changes under `floor` are in the file as bp alone, with no place. So where
+one crosses the edge of the window and its context, the runs read on to the
+edge:
+
+- **A breakpoint can move to the edge,** by less than `floor`. A walk that stops
+  reading the reference at 8,878 and goes on past an edge at 9,270 has a stretch
+  to 9,270. An inversion that ends there is then drawn 392 bp longer
+- The fragment's end is `edge`, where the walk file's is `beyond` or `elsewhere`
+
+Changes of `floor` or more are not moved. With a `context` of `floor` or more,
+no place inside the range you ask for is.
 
 A window that lies wholly inside a change that was left out has a stretch there.
 `departing` does not list that change. With a `context` of `threshold` or more

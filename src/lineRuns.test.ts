@@ -1,4 +1,6 @@
 import { readFileSync } from 'node:fs'
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
 
 import { BlobFile } from 'generic-filehandle2'
 
@@ -7,7 +9,7 @@ import { bgzf } from './testing.ts'
 import { WalkFormatError } from './walkContainer.ts'
 import { EventsPairingError, fnv1a64 } from './walkEvents.ts'
 import { WalkFile } from './walkFile.ts'
-import { NoLinesError } from './walkLines.ts'
+import { NoLinesError, bytesOf, holesOn, parseLines } from './walkLines.ts'
 import { END_KINDS } from './walkRuns.ts'
 
 import type { LineRuns } from './lineRuns.ts'
@@ -199,8 +201,11 @@ describe("the format page's example", () => {
       'D#1#d 500-20800 edge 0>20000 edge',
       'E#1#e 0-20000 edge 0>10000 12000<10000 12000>20000 edge',
     ])
-    expect(runs.threshold).toBe(1000)
-    expect(runs.apart).toBe(50)
+    expect(runs.foldedAway).toMatchObject({
+      kind: 'totals',
+      threshold: 1000,
+      apart: 50,
+    })
     expect(runs.drawn).toEqual({ refName: SEQ, start: 0, end: 20_000 })
     expect(runs.reference).toEqual({
       names: ['0-10000', '10000-12000', '12000-20000'],
@@ -245,6 +250,8 @@ describe("the format page's example", () => {
     ])
     expect(runs.foldedAway).toEqual({
       kind: 'totals',
+      threshold: 1000,
+      apart: 50,
       addedBp: Float64Array.of(0, 0, 75),
       skippedBp: Float64Array.of(0, 0, 0),
     })
@@ -998,6 +1005,48 @@ describe('what is read', () => {
     expect(await read()).toEqual(first)
     expect(requests.length).toBeGreaterThan(0)
   })
+})
+
+// The cache is bounded by what `bytesOf` counts, so what it does not count is
+// memory that nothing bounds
+test('a decoded haplotype holds about what it counts, and not the text it came from', () => {
+  setFlagsFromString('--expose_gc')
+  const gc = runInNewContext('gc') as () => void
+  const used = () => {
+    gc()
+    gc()
+    const { heapUsed, external } = process.memoryUsage()
+    return heapUsed + external
+  }
+  const decoded = () => {
+    const rows = Array.from({ length: 5000 }, (_, i) =>
+      [`HG00000#1#contig${i}`, 0, 0, 100, '.', '.', 0, 0, 0, '+', 100]
+        .concat(['.', '.', '.', '.'])
+        .join('\t'),
+    )
+    // a unit's text is mostly of haplotypes that were not asked for
+    const text = new TextDecoder().decode(
+      new TextEncoder().encode(`${rows.join('\n')}\n${'x'.repeat(30_000_000)}`),
+    )
+    const none = new Float64Array(0)
+    return parseLines(text.split('\n').slice(0, -1), {
+      refName: SEQ,
+      changes: {
+        leave: none,
+        rejoin: none,
+        own: none,
+        strands: new Uint8Array(),
+      },
+      holes: holesOn([], SEQ),
+    })
+  }
+  decoded()
+  const before = used()
+  const lines = decoded()
+  const held = used() - before
+  expect(lines.names[0]).toBe('HG00000#1#contig0')
+  expect(held / bytesOf(lines)).toBeGreaterThan(0.6)
+  expect(held / bytesOf(lines)).toBeLessThan(1.6)
 })
 
 describe('what is refused', () => {
