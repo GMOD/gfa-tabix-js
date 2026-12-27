@@ -93,7 +93,7 @@ const runs = await coarse.getRunsForRange('chr22', 20_000_000, 30_000_000, {
 | Places on the reference                | Exact                                                                                           |
 | Changes of `floor` or more             | Exact, with their own bp, `missingBp` and `nBp`                                                 |
 | Changes under `floor`                  | May be made up, and most are missing                                                            |
-| `starts`, `ends`, `hapStarts`          | Off by less than twice `floor`. Exact at a gap, a turn or an end of the walk's line             |
+| `starts`, `ends`, `hapStarts`          | Off by less than three times `floor`. Exact at a gap, a turn or an end of the walk's line       |
 | `drawn`                                | Up to 8,192 bp past the window and its context at each end, as the reference's nodes are longer |
 | `reference.names`                      | Ids of no node of the graph                                                                     |
 | `leadBp`, `tailBp` of a contained read | At most `context` ([below](#own-sequence-past-the-window))                                      |

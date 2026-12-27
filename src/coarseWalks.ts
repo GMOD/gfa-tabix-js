@@ -247,7 +247,7 @@ export class CoarseWalksFile extends ContainerFile<CoarseWalksHeader> {
    * WalkFile.getRunsForRange gives them but for these:
    *
    * - A change under `threshold` may be made up, so none is to be drawn
-   * - A place on a walk's contig is off by less than twice `floor`, but at a
+   * - A place on a walk's contig is off by less than three times `floor`, but at a
    *   gap in the assembly, a turn or an end of the walk's line
    * - `reference.names` are ids of no node of the graph
    * - `leadBp` and `tailBp` of a contained read are at most `context`
