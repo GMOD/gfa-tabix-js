@@ -322,12 +322,11 @@ class Followed {
       const strand = against[first]!
       return (
         !(near !== undefined && near < right + apart) &&
-        !(
-          left < right &&
-          countBelow(starts[strand]!, right, false) -
-            countBelow(ends[strand]!, left, true) >
-            1
-        )
+        // the run it is in starts below it and stops above it, and so does one
+        // that reads that reference again
+        countBelow(starts[strand]!, right, false) -
+          countBelow(ends[strand]!, left, true) ===
+          1
       )
     }
     this.drawn = 0

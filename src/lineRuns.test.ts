@@ -547,6 +547,47 @@ describe('a threshold over the floor', () => {
   })
 })
 
+describe('a change inside another run of its strand', () => {
+  // A reads 0 to 100,000 with 3,000 bp of its own at 50,000, and then goes back
+  // to read `from` to `to` again
+  const readAgain = async (from: number, to: number, apart: number) => {
+    const [changes, items] =
+      from < 50_000
+        ? [`${from} -- ${100_000 - from} 0\n${50_000 - from} ++ 0 3000`, '2,-1']
+        : [`50000 ++ 0 3000\n${from - 50_000} -- ${100_000 - from} 0`, '0,3']
+    const { file } = opened({
+      length: 100_000,
+      tags: `floor:i:1000 apart:i:${apart}`,
+      changes,
+      lines: `A#1#a 0 0 ${103_000 + to - from} . . 0 0 0 + ${to} ${items} . . .`,
+    })
+    const runs = await file.getLineRunsForRange(SEQ, 0, 100_000, {
+      threshold: 4000,
+    })
+    return drawn(runs)[0]!.split(' ').slice(3, -1).join(' ')
+  }
+
+  test('is kept at a threshold over it, though it skips nothing', async () => {
+    expect(await readAgain(20_000, 80_000, 50)).toBe(
+      '0>50000 +3000 50000>100000 20000>80000',
+    )
+  })
+
+  // within `apart` of an end it is kept for that, so a file whose `apart` is 0
+  // tells the two apart
+  test("is not at the run's very start or end", async () => {
+    expect(await readAgain(50_000, 80_000, 0)).toBe('0>100000 50000>80000')
+    expect(await readAgain(20_000, 50_000, 0)).toBe('0>100000 20000>50000')
+    expect(await readAgain(49_999, 80_000, 0)).toBe(
+      '0>50000 +3000 50000>100000 49999>80000',
+    )
+    expect(await readAgain(20_000, 50_000, 50)).toBe(
+      '0>50000 +3000 50000>100000 20000>50000',
+    )
+    expect(await readAgain(50_050, 80_000, 50)).toBe('0>100000 50050>80000')
+  })
+})
+
 // A line as a list of stretches, and the units that say it, with nothing
 // folded away under `floor` but what the page's rule folds. The rule here is
 // written as the page has it, a group at a time over every run
@@ -656,12 +697,7 @@ function keptBy(reads: Read[], floor: number, apart: number) {
         ) ||
         spans.some(
           (s, j) =>
-            // a point has no base for another run to lie over
-            lo < hi &&
-            j !== own &&
-            s.way === spans[own]!.way &&
-            s.lo < hi &&
-            s.hi > lo,
+            j !== own && s.way === spans[own]!.way && s.lo < hi && s.hi > lo,
         )
       for (const i of group) {
         kept[i] = keeps
