@@ -104,9 +104,15 @@ the two sums of the whole stretch at most:
 - `foldedAway` of a stretch that is cut
 - `starts` or `ends` of a fragment that the window's edge cuts
 
-A fold can turn on them where a walk is all but even. graph-fold calls the side
-of a walk inverted that reads less of the reference, so it can choose the other
-side of one that reads about as much each way.
+### A walk that reads about as much each way
+
+graph-fold calls the side of a walk inverted that reads less of the reference.
+Where both sides read about as much, the bp of a stretch that the window's edge
+cuts can decide it, so a fold of these runs can draw the other side as the
+inversion. It is then at another place, which can be far inside the window. In
+chr2:91,194,633-91,594,633 of the HPRC file, the inversion of NA18959#1 is at
+91,407,342-91,415,838 from the walk file and at 91,500,316-91,525,742 from the
+lines.
 
 ### A hole in the reference
 
@@ -132,7 +138,9 @@ edge:
 - The fragment's end is `edge`, where the walk file's is `beyond` or `elsewhere`
 
 Changes of `floor` or more are not moved. With a `context` of `floor` or more,
-no place inside the range you ask for is.
+no place inside the range you ask for is. What a fold calls inverted can still
+differ there, in
+[a walk that reads about as much each way](#a-walk-that-reads-about-as-much-each-way).
 
 A window that lies wholly inside a change that was left out has a stretch there.
 `departing` does not list that change. With a `context` of `threshold` or more
