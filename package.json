@@ -64,7 +64,7 @@
     "node": ">=20"
   },
   "devDependencies": {
-    "@gmod/tabix": "^3.13.3",
+    "@gmod/tabix": "^3.13.4",
     "@types/node": "^26.6.11",
     "git-cliff": "^2.14.2",
     "oxfmt": "^0.82.0",
@@ -74,7 +74,7 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@gmod/bgzf-filehandle": "^6.8.6",
+    "@gmod/bgzf-filehandle": "^6.8.7",
     "@gmod/shared-read-cache": "^2.1.1",
     "generic-filehandle2": "^2.7.4"
   }
