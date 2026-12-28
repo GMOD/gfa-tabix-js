@@ -589,6 +589,11 @@ describe('a read with a threshold', () => {
       threshold: 100,
       contained: true,
     })
+    expect(runs.foldedAway).toMatchObject({
+      kind: 'changes',
+      threshold: 100,
+      apart: 50,
+    })
     expect(shown(runs, 'A#1')).toEqual([
       { on: [0, at(13), 0, 0], folded: [[at(6), 10, 7]] },
       { on: [at(13), END - at(13), 0, 300], folded: [] },

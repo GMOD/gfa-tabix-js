@@ -1,9 +1,13 @@
+import { APART_BP } from './foldedTile.ts'
+
 import type { FoldedChanges } from './foldedTile.ts'
 import type { Fragment } from './walkRuns.ts'
 
 /**
  * What a read of runs with a `threshold` folded away, as
- * `@jbrowse/graph-fold`'s `foldRuns` takes it. Change `c` leaves the reference
+ * `@jbrowse/graph-fold`'s `foldRuns` takes it. `threshold` is the read's, and
+ * `apart` the bp of reference read that part two changes, by which a fold
+ * refuses runs it can't read. Change `c` leaves the reference
  * at `starts[c]`, skips `skippedBp[c]` of it and adds `addedBp[c]`. `order`
  * holds the numbers of the changes inside stretch `k`, in the walk's order, at
  * `from[k]` up to `to[k]`
@@ -11,6 +15,7 @@ import type { Fragment } from './walkRuns.ts'
 export interface RunsFoldedAway {
   kind: 'changes'
   threshold: number
+  apart: number
   from: Int32Array
   to: Int32Array
   order: Int32Array
@@ -81,6 +86,7 @@ export function foldedColumns(
   return {
     kind: 'changes',
     threshold,
+    apart: APART_BP,
     from,
     to,
     order,

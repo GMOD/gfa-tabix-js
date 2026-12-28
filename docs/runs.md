@@ -66,9 +66,9 @@ foldRuns({ ...input, stretches, foldedAway }, { threshold: 1000 })
 A change is a place where a walk leaves the reference and comes back to it,
 where it skips reference, adds sequence of its own, or both. What the read folds
 away is in the result, so the fold of these runs is the fold of the whole runs:
-the same variants, haplotypes, places, sizes and amounts folded away. That holds
-at any threshold of the fold, but one under the read's opens the changes again
-and gains no time.
+the same variants, haplotypes, places, sizes and amounts folded away. Fold at
+the read's `threshold` or a larger one. graph-fold refuses a smaller one, since
+the changes it draws can be among those folded away.
 
 **Pass `foldedAway` on.** `@jbrowse/graph-fold` reads it from X.Y.Z on. An
 earlier one ignores it, gives walks other lengths than they have, and says
@@ -102,6 +102,7 @@ Without `threshold` the result is as it was before there was one. With it:
 | ----------- | ---------------------------------------------------------------------------------------------- |
 | `kind`      | `'changes'`, the form of `foldRuns`' input with a place for each change                        |
 | `threshold` | The threshold of the read                                                                      |
+| `apart`     | 50, the bp of reference read that part two changes. graph-fold refuses another                 |
 | `from`,`to` | Per stretch: its changes are entries `from[k]` up to `to[k]` of `order`                        |
 | `order`     | The numbers of the changes, in the walk's order, so down the reference in a stretch against it |
 | `starts`    | Per change: where it leaves the reference, at its lower end                                    |

@@ -144,9 +144,8 @@ this can't happen.
   over what was left out of it, so a haplotype can lack a node that its stretch
   covers, and nothing here says so. Do not count or name the haplotypes on a
   node of the reference from these runs
-- **How many variants a fold hides.** What was left out has no places, so there
-  is no `sites` in `foldedAway`, and graph-fold gives no `mergedSites`. Do not
-  read that as none
+- **How many variants a fold hides.** What was left out has no places, so
+  graph-fold gives no `mergedSites`. Do not read that as none
 
 ## One fragment or two
 
