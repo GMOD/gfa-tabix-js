@@ -70,7 +70,7 @@ the same variants, haplotypes, places, sizes and amounts folded away. Fold at
 the read's `threshold` or a larger one. graph-fold refuses a smaller one, since
 the changes it draws can be among those folded away.
 
-**Pass `foldedAway` on.** `@jbrowse/graph-fold` reads it from X.Y.Z on. An
+**Pass `foldedAway` on.** `@jbrowse/graph-fold` reads it from 6.3.0 on. An
 earlier one ignores it, gives walks other lengths than they have, and says
 nothing was folded away, so with an earlier one leave `threshold` out.
 
