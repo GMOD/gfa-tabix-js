@@ -670,6 +670,72 @@ describe('a run that reads past where another of its strand stopped', () => {
   })
 })
 
+describe('a contig in two lines', () => {
+  // the first line has 900 bp of its own at 5,000, and the second reads over that
+  // from 2,000, `between` bp further on the contig, or from where the first stops
+  const read = async (
+    { missing = 100, n = 0, between = 100 },
+    enter = 2000,
+    exit = 8000,
+  ) => {
+    const start = 9900 + between
+    const { file } = opened({
+      length: 12_000,
+      tags: 'floor:i:500 apart:i:50',
+      changes: '5000 ++ 0 900',
+      lines: `
+        A#1#a 0        0        9900 .          .    0 0 0        + 9000 0 . . .
+        A#1#a ${start} ${start} ${start + exit - enter} ${missing} ${n} 0 0 ${enter} + ${exit} . . . .`,
+    })
+    const runs = await file.getLineRunsForRange(SEQ, 0, 12_000, {
+      threshold: 1000,
+    })
+    return drawn(runs)[0]!.split(' ').slice(3, -1).join(' ')
+  }
+  const kept = '0>5000 +900 5000>9000'
+  const folded = '0>9000'
+
+  test('keeps a change that the other line reads over, as a fold can join them', async () => {
+    expect(await read({})).toBe(kept)
+    expect(await read({ missing: 0, between: 0 })).toBe(kept)
+    expect(await read({ between: 999 })).toBe(kept)
+  })
+
+  test('and not across a gap in the assembly, which nothing joins', async () => {
+    expect(await read({ n: 100 })).toBe(folded)
+  })
+
+  test('nor across as much of the contig as the fold draws', async () => {
+    expect(await read({ between: 1000 })).toBe(folded)
+  })
+})
+
+describe('three lines of a contig', () => {
+  // the third reads over the first's change. The second comes on to the reference
+  // 1 bp past where the first stops, or where it does
+  const read = async (enter: number, missing: number) => {
+    const { file } = opened({
+      length: 12_000,
+      tags: 'floor:i:500 apart:i:50',
+      changes: '5000 ++ 0 900',
+      lines: `
+        A#1#a 0     0     9900  .          . 0 0 0        + 9000  0 . . .
+        A#1#a 10000 10000 ${20_000 - enter} ${missing} 0 0 0 ${enter} + 10000 . . . .
+        A#1#a 11100 11100 17100 100        0 0 0 2000     + 8000  . . . .`,
+    })
+    const runs = await file.getLineRunsForRange(SEQ, 0, 12_000, {
+      threshold: 1500,
+    })
+    return drawn(runs)[0]!.split(' ').slice(3, -1).join(' ')
+  }
+
+  test('are parted where the graph lacks some of the contig and skips reference', async () => {
+    expect(await read(9000, 100)).toBe('0>5000 +900 5000>9000')
+    expect(await read(9001, 0)).toBe('0>5000 +900 5000>9000')
+    expect(await read(9001, 100)).toBe('0>9000')
+  })
+})
+
 // Random graphs that a review of this reader found faults with, built by
 // gfa-to-tabix: a hole in the reference with bp folded away on one side of it
 // (60004), or a piece of 1 bp beside it (1052, 1066 and 1107), and a small change

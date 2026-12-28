@@ -164,7 +164,7 @@ function countBelow(sorted: number[], value: number, orAt: boolean) {
 const ascending = (a: number, b: number) => a - b
 
 // Where runs of one strand start on the reference, or end, in order, and the
-// number each run has in its line
+// number each run has in the walk
 interface RunPlaces {
   at: number[]
   run: number[]
@@ -175,6 +175,39 @@ const noPlaces = (): RunPlaces => ({ at: [], run: [] })
 function inOrder({ at, run }: RunPlaces): RunPlaces {
   const order = [...at.keys()].sort((a, b) => at[a]! - at[b]!)
   return { at: order.map(i => at[i]!), run: order.map(i => run[i]!) }
+}
+
+/**
+ * Where the runs of a walk start and end on the reference with the holes left out,
+ * by strand. The walk is the lines of a contig that can be joined into one: those
+ * with no N between them
+ */
+class WalkEndsOfRuns {
+  count = 0
+  readonly marks: number[] = []
+  readonly starts = [noPlaces(), noPlaces()]
+  readonly ends = [noPlaces(), noPlaces()]
+
+  add(strand: number, start: number, end: number) {
+    const run = this.count++
+    for (const [places, pos] of [
+      [this.starts[strand]!, start],
+      [this.ends[strand]!, end],
+    ] as const) {
+      this.marks.push(pos)
+      places.at.push(pos)
+      places.run.push(run)
+    }
+  }
+
+  sorted() {
+    this.marks.sort(ascending)
+    for (const strand of [0, 1]) {
+      this.starts[strand] = inOrder(this.starts[strand]!)
+      this.ends[strand] = inOrder(this.ends[strand]!)
+    }
+    return this
+  }
 }
 
 /**
@@ -281,44 +314,49 @@ class Followed {
       : [this.hi[k - 1]!, this.lo[k]!]
   }
 
+  // The first stretch of each of the line's runs, and one past the last's end
+  private runStarts() {
+    const runAt = [0]
+    for (let k = 1; k < this.n; k++) {
+      if (!this.readsOn(k)) {
+        runAt.push(k)
+      }
+    }
+    runAt.push(this.n)
+    return runAt
+  }
+
+  // Puts where the line's runs start and end in `walk`
+  addRuns(walk: WalkEndsOfRuns) {
+    const { lo, hi, against } = this
+    const runAt = this.runStarts()
+    for (let run = 0; run + 1 < runAt.length; run++) {
+      const from = runAt[run]!
+      const to = runAt[run + 1]! - 1
+      const [low, high] = against[from] === 1 ? [to, from] : [from, to]
+      walk.add(against[from]!, this.read(0, lo[low]!), this.read(0, hi[high]!))
+    }
+  }
+
   /**
    * Folds away what a fold at `threshold` has no use for, by the rule the file's
    * writer keeps changes by at its floor ("What is folded away" in the format's
    * page). That rule asks of a group of changes how much it adds and skips, and
-   * where the line's runs lie, which no folding moves. So doing it again at more
-   * bp leaves what doing it once would. A group not wholly on `window`, or near
-   * its edge, stays, for the window cuts it.
+   * where the runs lie of the walk the line is in, which no folding moves. So doing
+   * it again at more bp leaves what doing it once would. A group not wholly on
+   * `window`, or near its edge, stays, for the window cuts it. The line's first run is
+   * number `base` of `walk`.
    */
-  fold(threshold: number, window: { start: number; end: number }) {
+  fold(
+    threshold: number,
+    window: { start: number; end: number },
+    { marks, starts, ends }: WalkEndsOfRuns,
+    base: number,
+  ) {
     const { apart } = this.sequence.header
     const { n, lo, hi, against, own } = this
-    const marks: number[] = []
-    const starts = [noPlaces(), noPlaces()]
-    const ends = [noPlaces(), noPlaces()]
     const flat = (pos: number) => this.read(0, pos)
-    const runAt: number[] = []
-    for (let from = 0, k = 1; k <= n; k++) {
-      if (k === n || !this.readsOn(k)) {
-        const [first, last] =
-          against[from] === 1 ? [k - 1, from] : [from, k - 1]
-        for (const [places, pos] of [
-          [starts[against[from]!]!, flat(lo[first]!)],
-          [ends[against[from]!]!, flat(hi[last]!)],
-        ] as const) {
-          marks.push(pos)
-          places.at.push(pos)
-          places.run.push(runAt.length)
-        }
-        runAt.push(from)
-        from = k
-      }
-    }
-    runAt.push(n)
-    marks.sort(ascending)
-    for (const strand of [0, 1]) {
-      starts[strand] = inOrder(starts[strand]!)
-      ends[strand] = inOrder(ends[strand]!)
-    }
+    const runAt = this.runStarts()
     // Whether an earlier run than `run`, of its strand, stops in its stretch k,
     // or where that ends; or a later one begins there, or where k starts. An end
     // of `run` is no such place, and one inside a group is near that group, which
@@ -332,7 +370,8 @@ class Followed {
       const from = countBelow(places.at, low, withHigh || isEnd)
       const to = countBelow(places.at, high, withHigh && !isEnd)
       for (let i = from; i < to; i++) {
-        if (earlier ? places.run[i]! < run : places.run[i]! > run) {
+        const other = places.run[i]! - base
+        if (earlier ? other < run : other > run) {
           return true
         }
       }
@@ -570,13 +609,61 @@ export function lineRuns(
   }
   for (const [lines, first, last] of byPath(sequence.lines, keep)) {
     const fragments = names.length
-    for (let r = first; r < last; r++) {
-      if (!(lines.low[r]! < drawn.end && lines.high[r]! > drawn.start)) {
-        continue
+    const onDrawn = (r: number) =>
+      lines.low[r]! < drawn.end && lines.high[r]! > drawn.start
+    // the runs of the lines before `past` that a caller can join, with the number of
+    // each line's first. A line off the window has no run over a change on it
+    let walk: WalkEndsOfRuns | undefined
+    let bases: number[] = []
+    let past = first
+    // whether a fold at `threshold` can join line r to the one before it: not across N, nor
+    // across as much of the contig as it draws, nor where the graph lacks some of the
+    // contig and reads on further along the reference
+    const joins = (r: number) => {
+      const own =
+        lines.start[r]! +
+        lines.lead[r]! -
+        (lines.end[r - 1]! - lines.tail[r - 1]!)
+      const against = lines.against[r]!
+      const further =
+        lines.lastAgainst[r - 1] === against &&
+        (against === 1
+          ? lines.exit[r - 1]! > lines.enter[r]!
+          : lines.enter[r]! > lines.exit[r - 1]!)
+      return (
+        !(lines.n[r]! > 0) &&
+        own < threshold &&
+        !(lines.missing[r]! > 0 && further)
+      )
+    }
+    const foldLine = (r: number) => {
+      if (!walk || r >= past) {
+        past = r + 1
+        while (past < last && joins(past)) {
+          past++
+        }
+        walk = new WalkEndsOfRuns()
+        bases = []
+        for (let other = r; other < past; other++) {
+          if (onDrawn(other)) {
+            bases[other] = walk.count
+            line.follow(lines, other)
+            line.addRuns(walk)
+          }
+        }
+        walk.sorted()
       }
       line.follow(lines, r)
+      line.fold(threshold, drawn, walk, bases[r]!)
+    }
+    for (let r = first; r < last; r++) {
+      if (!onDrawn(r)) {
+        continue
+      }
       if (threshold > header.floor) {
-        line.fold(threshold, drawn)
+        foldLine(r)
+      } else {
+        line.follow(lines, r)
       }
       const { n, lo, hi, against, own } = line
       // the drawn stretch that the next fragment starts with, or one before it

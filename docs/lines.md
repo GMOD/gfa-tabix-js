@@ -62,6 +62,15 @@ The changes that a fold at `threshold` hides are left out of the runs, by the
 rule the file's writer uses at `floor`. A change that the window's edge cuts, or
 that lies within `apart` bp of the edge, is left as the file has it.
 
+You can join a line of a contig to the one before it and fold the two as one
+walk, except in these cases, for which the runs don't have what the fold needs:
+
+- there is N between them, an `nBp` above 0
+- `threshold` bp or more of the contig lie between them
+- the graph lacks some of the contig between them, a `missingBp` above 0, and
+  the later line reads on further along the same strand. Joined, that would be a
+  deletion that nobody knows of
+
 ## What comes back
 
 The [fields of runs](runs.md#returned-fields), but for `abridged`: every walk is
@@ -173,7 +182,7 @@ walk file can also split a walk where it went through a tile that was not read.
 ## Requests
 
 The first read makes six: both directories, both headers, the sequence's table
-in the events file, and its lines. On the HPRC file chr1's lines are 1.4 MB. Any
+in the events file, and its lines. On the HPRC file chr1's lines are 1.5 MB. Any
 later read of the sequence, for any range and haplotypes, makes none while they
 are held.
 
