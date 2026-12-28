@@ -44,8 +44,7 @@ export interface LineFoldedAway {
  * - `leadBp` and `tailBp` are at most `context`
  */
 export interface LineRuns extends WalkRuns {
-  // the file's: a change under this many bp may not be here at any `threshold`,
-  // so how many walks read a node of the reference shorter than it isn't known
+  // the file's: a change under this many bp may not be here at any `threshold`
   floor: number
   stretches: WalkRuns['stretches'] & { hapStarts: Float64Array }
   foldedAway: LineFoldedAway

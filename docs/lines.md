@@ -104,6 +104,10 @@ the two sums of the whole stretch at most:
 - `foldedAway` of a stretch that is cut
 - `starts` or `ends` of a fragment that the window's edge cuts
 
+A fold can turn on them where a walk is all but even. graph-fold calls the side
+of a walk inverted that reads less of the reference, so it can choose the other
+side of one that reads about as much each way.
+
 ### A hole in the reference
 
 A stretch goes on over a [hole](runs.md), where one of the walk file's is in
@@ -136,11 +140,10 @@ this can't happen.
 
 ### What these runs can't say
 
-- **How many haplotypes read a short node of the reference.** A stretch goes on
-  over what was left out of it, so a walk can skip a node that its stretch
-  covers. On a node shorter than `floor`, leave out the count and the names of
-  the haplotypes. A count on a longer node is not exact either, more so at a
-  `threshold` over `floor`
+- **Which haplotypes skip the whole of a reference node.** A stretch goes on
+  over what was left out of it, so a haplotype can lack a node that its stretch
+  covers, and nothing here says so. Do not count or name the haplotypes on a
+  node of the reference from these runs
 - **How many variants a fold hides.** What was left out has no places, so there
   is no `sites` in `foldedAway`, and graph-fold gives no `mergedSites`. Do not
   read that as none
