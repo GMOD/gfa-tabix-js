@@ -1,3 +1,42 @@
+## [14.8.0](https://github.com/GMOD/gfa-tabix-js/compare/v14.7.0...v14.8.0) (2026-12-28)
+
+### Features
+
+- GetRunsForRange takes the threshold its runs are folded at ([a2c8550](https://github.com/GMOD/gfa-tabix-js/commit/a2c8550df6cb62f2c1a8710f7836a41a2f7e106f))
+
+  - `threshold` is the bp a caller folds the runs at. The read then folds away the
+    changes under it as it reads them: a stretch goes on over them, and
+    `foldedAway` lists each with its place, the bp it skips and the bp it adds
+  - `@jbrowse/graph-fold` 6.3.0's `foldRuns` takes `foldedAway`, and gives the fold
+    it gives of the whole runs. An earlier graph-fold ignores it, so leave
+    `threshold` out with one
+  - Changes less than 50 bp apart that together reach the threshold are kept, as
+    are those near a turn, a jump or a walk's end. `docs/runs.md` says what else
+    differs in the result
+  - 2 Mb of the MHC with 463 haplotypes reads and folds in 6 s where it took 30,
+    and 10 Mb in 1.2 GB where it took 5.5
+  - Without `threshold` the result is as before
+- GetLineRunsForRange reads runs of a whole chromosome ([8522634](https://github.com/GMOD/gfa-tabix-js/commit/8522634923fa55370b2ed10b82bcc6880e650b75))
+
+  - An events file of gfa-to-tabix 6.9.0 or later holds each line of the walk file
+    without its small changes. `WalkFile.getLineRunsForRange` returns them as runs,
+    for a caller that draws only the changes of `threshold` bp or more. One request
+    reads a sequence, and later ranges of it read nothing
+  - `threshold` is required, and one under the file's `floor` is a `RangeError`.
+    `foldedAway` gives the bp that the changes left out of each stretch add and
+    skip, as `foldRuns` takes them. Their places are not in the file
+  - `getLinesHeader` gives `floor`, `apart` and `nRuns`, or undefined where there
+    are no lines. Compare `apart` with the distance your fold joins changes by
+  - A `NoLinesError` says that the `WalkFile` has no events file, or one with no
+    lines
+  - `docs/lines.md` says how these runs differ from `getRunsForRange`'s, which
+    counts can't be had from them, and which lines of a contig can be joined into
+    one walk
+
+### Chores
+
+- Take @gmod/tabix 3.13.4 and @gmod/bgzf-filehandle 6.8.7 ([bc978e0](https://github.com/GMOD/gfa-tabix-js/commit/bc978e0cdb781067d39f3f4b26f3c9e9e3dc5ef9))
+
 ## [14.7.0](https://github.com/GMOD/gfa-tabix-js/compare/v14.6.0...v14.7.0) (2026-12-27)
 
 ### Features
