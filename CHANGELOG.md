@@ -1,3 +1,23 @@
+## [14.9.0](https://github.com/GMOD/gfa-tabix-js/compare/v14.8.0...v14.9.0) (2026-12-29)
+
+### Chores
+
+- Take @gmod/bgzf-filehandle 6.8.8 ([a1822c1](https://github.com/GMOD/gfa-tabix-js/commit/a1822c1c8c14ad0fe647a88df3f18dfdbbdd1766))
+
+### Features
+
+- Forms are read from an events file's lines ([3db31c1](https://github.com/GMOD/gfa-tabix-js/commit/3db31c11a1b8d76e97a5543699a3bd95e4aa8cf8))
+
+  - `getFormsForRange` and `getWholeFormsForRange` take `lines: { floorBp }`. The
+    departures then come from the lines of the events file, which hold each walk
+    without its changes under 1 kb, and not from the walk file. Pass the result to
+    `structuralForms` with that `floorBp` or a higher one
+  - The marks are the walk file's at that floor. `docs/structural-forms.md` says
+    where the two can differ
+  - A `floorBp` under the file's `floor` is a `RangeError`. A `WalkFile` with no
+    events file, one without lines, and a sequence with a hole in the reference are
+    a `NoLinesError`
+
 ## [14.8.0](https://github.com/GMOD/gfa-tabix-js/compare/v14.7.0...v14.8.0) (2026-12-28)
 
 ### Features
