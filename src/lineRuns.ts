@@ -218,7 +218,7 @@ class WalkEndsOfRuns {
  * of them stretches `first[m]` up to `first[m + 1]` with the changes between
  * those folded away
  */
-class Followed {
+export class Followed {
   n = 0
   drawn = 0
   first: number[] = []
@@ -887,7 +887,7 @@ function referenceNodes(segments: Segment[], places: number[]) {
 }
 
 // Each path's lines, as the range of rows they are, by the path's name
-function byPath(
+export function byPath(
   haplotypes: HaplotypeLines[],
   keep: ((name: string) => boolean) | undefined,
 ) {
@@ -914,7 +914,7 @@ function byPath(
  * is the first of the path's lines, `first`, or goes on where the one before
  * stopped: it `leaves` that one's last stretch and `rejoins` on r's first
  */
-function brokenFrom(
+export function brokenFrom(
   { holes }: SequenceLines,
   lines: HaplotypeLines,
   r: number,

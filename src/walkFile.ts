@@ -11,6 +11,7 @@ import {
   checkSameAs,
   placedSteps,
 } from './inFull.ts'
+import { changesAcross, lineChains } from './lineForms.ts'
 import { lineRuns } from './lineRuns.ts'
 import {
   MissingSequenceError,
@@ -62,14 +63,20 @@ import {
   parseDepartureRow,
   squeezer,
 } from './walkDeparture.ts'
-import { FORMS_STEP_BUDGET, overGap, walkDepartures } from './walkDepartures.ts'
+import {
+  FORMS_STEP_BUDGET,
+  STRUCTURAL_BP,
+  chainsDepartures,
+  overGap,
+  walkDepartures,
+} from './walkDepartures.ts'
 import {
   checkPairing,
   mergeEvents,
   parseEventsUnit,
   unitBytes,
 } from './walkEvents.ts'
-import { LinesReader } from './walkLines.ts'
+import { LinesReader, NoLinesError } from './walkLines.ts'
 import {
   WalkGraph,
   byteBudgetError,
@@ -121,7 +128,11 @@ import type {
   WalkUnit,
 } from './walkContainer.ts'
 import type { CountUnit, CountWalk } from './walkCounts.ts'
-import type { DepartureRecord, WalkDeparture } from './walkDeparture.ts'
+import type {
+  DepartureEnds,
+  DepartureRecord,
+  WalkDeparture,
+} from './walkDeparture.ts'
 import type {
   HaplotypeDepartures,
   WalkDeparturesOptions,
@@ -438,6 +449,10 @@ export interface FormsForRangeOptions extends OnReference {
   // the most compressed bytes the cut's departure read fetches;
   // WALK_BUDGETS' by default
   departureByteBudget?: number
+  // read the lines of the events file in place of the walk file, for
+  // structuralForms at this `floorBp` or more: `floor` of getLinesHeader() at
+  // least. No smaller change is there, and the budgets do not apply
+  lines?: { floorBp: number }
   // the runs of N in the reference sequence, as `[start, end]`: a departure
   // that leaves one out states no change (WalkDeparturesOptions)
   referenceGaps?: WalkDeparturesOptions['referenceGaps']
@@ -490,9 +505,14 @@ const WHOLE_FORMS_READS = 8
 // further read: HLA class II's records end 53 bp short of its read's
 const WHOLE_FORMS_PAD_BP = 1000
 
+// bp a read of lines takes past each end of the range. A cut reads WALK_CONTEXT
+// and on to the ends of its nodes, so what it leaves unread lies past the
+// context, and here it lies as far past it as changes join over
+const LINES_CONTEXT = WALK_CONTEXT + STRUCTURAL_BP
+
 // The R a departure record spans: a jump back's, from its rejoin to its
 // leave, is the stretch it walks again
-const spanOf = (d: DepartureRecord) => ({
+const spanOf = (d: Pick<DepartureRecord, 'leavePos' | 'rejoinPos'>) => ({
   refStart: Math.min(d.leavePos, d.rejoinPos),
   refEnd: Math.max(d.leavePos, d.rejoinPos),
 })
@@ -500,7 +520,7 @@ const spanOf = (d: DepartureRecord) => ({
 // `window` widened to the far ends of the departure records touching it, but
 // for those walkDepartures gives as `gap`, which no read shows whole
 export const recordsReach = (
-  records: DepartureRecord[],
+  records: (DepartureEnds & Pick<DepartureRecord, 'missingBp'>)[],
   window: { start: number; end: number },
   referenceGaps?: WalkDeparturesOptions['referenceGaps'],
 ) =>
@@ -3561,6 +3581,7 @@ export class WalkFile {
       stepBudget = FORMS_STEP_BUDGET,
       byteBudget,
       departureByteBudget,
+      lines,
       referenceGaps,
       signal,
       onProgress,
@@ -3572,7 +3593,30 @@ export class WalkFile {
       this.getHeader({ signal }),
       this.resolve(refName, opts),
     ])
+    const ofEvery = (haplotypes: HaplotypeDepartures[]) => {
+      const seen = new Set(haplotypes.map(h => h.haplotype))
+      return haplotypes.concat(
+        header.haplotypes
+          .filter(haplotype => !seen.has(haplotype))
+          .map(haplotype => ({ haplotype, covered: [], departures: [] })),
+      )
+    }
     report('fetching')
+    if (lines) {
+      const held = await this.linesForForms(sequence.refName, lines, signal)
+      report('departures')
+      return ofEvery(
+        chainsDepartures(
+          lineChains(
+            held,
+            { start: start - LINES_CONTEXT, end: end + LINES_CONTEXT },
+            { followBp: header.tile, referenceGaps },
+          ),
+          sequence.refName,
+          { referenceGaps },
+        ),
+      )
+    }
     const cut = await this.cut(
       sequence.refName,
       { start, end },
@@ -3591,22 +3635,44 @@ export class WalkFile {
       },
     )
     report('departures')
-    const haplotypes = walkDepartures(
-      {
-        fragments: cut.fragments,
-        departures: cut.departures,
-        nodes: cut.graph.nodes,
-      },
-      sequence.refName,
-      { referenceGaps },
+    return ofEvery(
+      walkDepartures(
+        {
+          fragments: cut.fragments,
+          departures: cut.departures,
+          nodes: cut.graph.nodes,
+        },
+        sequence.refName,
+        { referenceGaps },
+      ),
     )
-    const seen = new Set(haplotypes.map(h => h.haplotype))
-    for (const haplotype of header.haplotypes) {
-      if (!seen.has(haplotype)) {
-        haplotypes.push({ haplotype, covered: [], departures: [] })
-      }
+  }
+
+  // A sequence's lines, where they hold every change that forms at `floorBp`
+  // are made of
+  private async linesForForms(
+    refName: string,
+    { floorBp }: { floorBp: number },
+    signal?: AbortSignal,
+  ) {
+    const header = await this.lines.header(signal)
+    if (header && !(floorBp >= header.floor)) {
+      throw new RangeError(
+        `The events file's lines hold every change of ${header.floor} bp or more, so forms can be read from them for a floorBp of ${header.floor} or more, not ${String(floorBp)}`,
+      )
     }
-    return haplotypes
+    if (header && header.apart < STRUCTURAL_BP) {
+      throw new RangeError(
+        `The events file's lines keep or leave out together the changes under ${header.apart} bp apart, and forms join those under ${STRUCTURAL_BP} bp apart`,
+      )
+    }
+    const held = await this.lines.read(refName, { signal })
+    if (held.holes.spans.length > 0) {
+      throw new NoLinesError(
+        `No line of the reference covers some of ${held.refName}. A skip over that is folded away in the events file's lines by its length without it, and forms count it, so they are read from the walk file`,
+      )
+    }
+    return held
   }
 
   /**
@@ -3654,9 +3720,21 @@ export class WalkFile {
       const haplotypes = await read(window)
       askedRead = window === asked ? haplotypes : askedRead
       const reach = crossedSpan(haplotypes, window, { exclude })
+      // lines hold changes as loaded that are megabases wide, which a cut mostly
+      // has not loaded. One that no read can hold keeps no other from being whole
+      const fitting = (h: HaplotypeDepartures) => ({
+        ...h,
+        departures: h.departures.filter(({ refStart, refEnd }) =>
+          fits(reachOf([{ refStart, refEnd }], window)),
+        ),
+      })
       const crossed = fits(padded(reach, window))
         ? reach
-        : crossedSpan(haplotypes, window, { exclude, loadedOnly: true })
+        : crossedSpan(
+            formsOpts.lines ? haplotypes.map(fitting) : haplotypes,
+            window,
+            { exclude, loadedOnly: true },
+          )
       const next = padded(crossed, window)
       return within(crossed, window)
         ? { ...window, whole: true, haplotypes }
@@ -3694,15 +3772,26 @@ export class WalkFile {
   }
 
   // `window` widened to the far ends of the departure records touching it
-  // of the paths `widens` keeps
+  // of the paths `widens` keeps, or of the changes of their lines
   private async recordsSpan(
     refName: string,
     window: { start: number; end: number },
     widens: (name: string) => boolean,
     opts: WholeFormsOptions,
   ) {
-    const { signal, departureByteBudget = WALK_BUDGETS.departureByteBudget } =
-      opts
+    const {
+      signal,
+      lines,
+      departureByteBudget = WALK_BUDGETS.departureByteBudget,
+    } = opts
+    if (lines) {
+      const held = await this.linesForForms(refName, lines, signal)
+      return recordsReach(
+        changesAcross(held, window, widens),
+        window,
+        opts.referenceGaps,
+      )
+    }
     const units = await this.getUnits(refName, { signal })
     const { departureBlocks } = windowUnits(units, window)
     checkDepartureBytes(departureBlocks, departureByteBudget)

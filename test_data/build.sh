@@ -143,6 +143,9 @@ for seed in 60004 40139 1052 1066 1107; do
   build "lines/seed$seed" "lines/seed$seed.gfa" --refs REF --gaps "lines/seed$seed.bed"
   "$B" events "lines/seed$seed.REF.walks.gz" -o "lines/seed$seed" > /dev/null
 done
+# one haplotype for each kind of change that forms are made of, by name
+build lines/forms lines/forms.R.gfa --refs R --tile 10000 --gaps lines/forms.bed
+"$B" events lines/forms.R.walks.gz -o lines/forms > /dev/null
 # planted/: files that checkout's broken.sh breaks by hand, as they are: three
 # with a step on a node the reference passes once filed away from its pass,
 # entry-dropped, whose table leaves out a unit's entry, and length-disagrees,

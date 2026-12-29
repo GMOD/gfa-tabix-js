@@ -452,6 +452,14 @@ describe('a hole in the reference', () => {
       B#1#b 0 0 17030 . . 0 0 20000 - 0     1 1 50 20`,
   }
 
+  test('forms count its bp in a skip, and the lines leave them out, so they are not read from these', async () => {
+    const { file, handles } = opened(HOLED)
+    handles.walks.stat = () => Promise.resolve({ size: 0 })
+    await expect(
+      file.getFormsForRange(SEQ, 0, 20_000, { lines: { floorBp: 1000 } }),
+    ).rejects.toThrow(NoLinesError)
+  })
+
   test('a stretch goes on over it, and its bp are on no contig', async () => {
     const { file } = opened(HOLED)
     const runs = await whole(file)
@@ -1355,6 +1363,22 @@ describe('what is refused', () => {
     await expect(read(PAGE, { threshold: 999 })).rejects.toThrow(
       /threshold of 1000 or more, not 999/,
     )
+  })
+
+  test('forms of lines that were kept or left out by another rule than theirs', async () => {
+    const forms = (tags: string, floorBp = 1000) => {
+      const { file, handles } = opened({ ...PAGE, tags })
+      handles.walks.stat = () => Promise.resolve({ size: 0 })
+      return file.getFormsForRange(SEQ, 0, 20_000, { lines: { floorBp } })
+    }
+    expect((await forms('floor:i:1000 apart:i:50')).length).toBe(5)
+    await expect(forms('floor:i:1000 apart:i:50', 999)).rejects.toThrow(
+      /floorBp of 1000 or more, not 999/,
+    )
+    await expect(forms('floor:i:1000 apart:i:49')).rejects.toThrow(
+      /under 49 bp apart, and forms join those under 50/,
+    )
+    await expect(forms('')).rejects.toThrow(NoLinesError)
   })
 
   test('an events file with no lines, or none at all', async () => {

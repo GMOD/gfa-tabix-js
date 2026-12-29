@@ -341,7 +341,7 @@ beside a walk file names these haplotypes.
 | `DepartureReadError`     | The departure read is over `departureByteBudget`                                                            |
 | `EventsPairingError`     | The events file's `walks:Z:` is not the hash of the walk file's directory                                   |
 | `RunsRefusedError`       | `getRunsForRange` on a file whose header does not state `revisited:i:0`                                     |
-| `NoLinesError`           | [`getLineRunsForRange`](lines.md) with no events file, or one that has no lines                             |
+| `NoLinesError`           | [`getLineRunsForRange`](lines.md) or `lines` with no events file, or one that has no lines                  |
 | `MovedCopiesError`       | The list of moved copies is not for this walk file, is cut short or has a broken line                       |
 
 ## File information
@@ -441,6 +441,7 @@ haplotypes.filter(h => calledOver(h, 103_620_000, 103_621_000, window))
 | The same over megabases, to draw changes of 1 kb or more  | `getLineRunsForRange`              | [Runs over a whole chromosome](lines.md)        |
 | How many haplotypes pass through each node and link       | `getCountsForRange`                | [Counts](counts.md)                             |
 | Haplotypes grouped by the structural changes they make    | `getFormsForRange`                 | [Structural forms](structural-forms.md)         |
+| The same at a floor of 1 kb or more, in less time         | `getFormsForRange` with `lines`    | [Structural forms](structural-forms.md)         |
 | The same, with each change touching the range read whole  | `getWholeFormsForRange`            | [Structural forms](structural-forms.md)         |
 | The bytes a cut would read, before making it              | `getBytesForRange`                 | [Units a cut reads](reads.md#units-a-cut-reads) |
 | Every pass of the reference over a range                  | `getReferenceNodes`                |                                                 |

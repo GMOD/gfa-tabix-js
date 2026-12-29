@@ -142,6 +142,53 @@ const result = structuralForms(read.haplotypes, { window: read })
   already have
 - A range no change crosses reads as `getFormsForRange` reads it
 
+## Reading from the lines of an events file
+
+A walk file holds every change of every haplotype. For forms at a floor of 1 kb
+that is more than is needed, and most of a read's time goes on it. An
+[events file](lines.md) can hold each walk without its small changes, and both
+reads take the departures from there with `lines`:
+
+```ts
+const walks = new WalkFile({ walksUrl, eventsUrl })
+const lines = { floorBp: 1000 }
+const read = await walks.getWholeFormsForRange('chr6', 32_485_358, 32_600_000, {
+  lines,
+})
+const result = structuralForms(read.haplotypes, {
+  window: read,
+  floorBp: lines.floorBp,
+})
+```
+
+- `floorBp` is the floor you pass to `structuralForms`, or less. It has to be
+  the `floor` of `getLinesHeader()` or more, or the read throws a `RangeError`
+- The read throws a `NoLinesError` where there is no events file, it has no
+  lines, or the sequence has a [hole](runs.md). It does not go to the walk file
+  by itself
+- Pass `referenceGaps` here too. The file does not say where a walk leaves out a
+  short run of N in the reference, so each walk over one gets a departure with
+  `gap: true` there
+- The first read of a sequence fetches its lines whole. Later ones make no
+  request, and the step and byte budgets do not apply
+
+The marks at `floorBp` are the ones the walk file gives, but for these:
+
+- A change under the floor is not there. Two of them on two passes of one
+  stretch do not add up to a mark, and one beside a `gap` on another pass has no
+  `gap`
+- A read of the walk file does not load the contig a haplotype reads far from
+  the window, and can so leave a change with no call that the lines hold whole
+- Where a haplotype leaves out a run of N in the reference and less than the
+  floor beside it, only the N has no call. From the walk file, what it leaves
+  out beside the N has none either
+- `getWholeFormsForRange` reads the other changes whole where one of them is too
+  wide for `maxBp`. From the walk file the read is then the range alone. A
+  change under the floor widens no read. So the window read can be another one
+- The haplotypes come in the order of their paths' names
+
+To check forms against the walk file, read them again without `lines`.
+
 ## Progress
 
 `onProgress` is called as a read moves to its next phase. Most of a read's time
@@ -160,7 +207,7 @@ const read = await walks.getWholeFormsForRange('chr6', 32_485_358, 32_600_000, {
 | ------------ | ---------------------------------------------------------------------------------------------- |
 | `records`    | Reading the departure records over `start`–`end`, to learn how far the changes touching it run |
 | `fetching`   | Fetching the compressed tiles of the window `start`–`end`                                      |
-| `cutting`    | Decoding the walks out of the tiles                                                            |
+| `cutting`    | Decoding the walks out of the tiles. Not reported with `lines`                                 |
 | `departures` | Tracing each haplotype against the reference                                                   |
 
 - `records` comes from `getWholeFormsForRange` alone, once per widening the
