@@ -74,7 +74,7 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@gmod/bgzf-filehandle": "^6.8.7",
+    "@gmod/bgzf-filehandle": "^6.8.8",
     "@gmod/shared-read-cache": "^2.1.1",
     "generic-filehandle2": "^2.7.4"
   }
