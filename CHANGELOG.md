@@ -1,3 +1,20 @@
+## [14.10.0](https://github.com/GMOD/gfa-tabix-js/compare/v14.9.0...v14.10.0) (2026-12-31)
+
+### Chores
+
+- Take @gmod/bgzf-filehandle 6.9.0 ([9c3ebb4](https://github.com/GMOD/gfa-tabix-js/commit/9c3ebb4f225ab3361c57b555eb3e3b7a87743ea3))
+
+### Features
+
+- PairWalks finds the stretches two haplotypes share ([19c0ca4](https://github.com/GMOD/gfa-tabix-js/commit/19c0ca4e7cb0cb82184c4b91113bcdf175dfef92))
+
+  - `@gmod/gfa-tabix/pairs` exports `pairWalks`, which pairs the steps of two
+    walks that pass the same node, as chains that run the same way along both
+  - An inversion or a moved block comes as a chain of its own, and what follows a
+    copy-number change is still paired
+  - `minSharedBp`, `cut` and `maxChains` say how short a chain may be, whether it
+    is cut at wide gaps, and how many to look for
+
 ## [14.9.0](https://github.com/GMOD/gfa-tabix-js/compare/v14.8.0...v14.9.0) (2026-12-29)
 
 ### Chores
