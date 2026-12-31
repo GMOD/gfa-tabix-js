@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@gmod/bgzf-filehandle':
-        specifier: ^6.8.8
-        version: 6.8.8
+        specifier: ^6.9.0
+        version: 6.9.0
       '@gmod/shared-read-cache':
         specifier: ^2.1.1
         version: 2.1.1
@@ -45,8 +45,8 @@ importers:
 
 packages:
 
-  '@gmod/bgzf-filehandle@6.8.8':
-    resolution: {integrity: sha512-hAoM5i0awi970D6SzyCbFdB3K29AsFHqhDNyz1N5t/Mu5FfHMhS1PXzZb2PXFyx5y7gI2q34ydpp8MDoMP70Yg==}
+  '@gmod/bgzf-filehandle@6.9.0':
+    resolution: {integrity: sha512-m9DlsG4f+JAIZZaevvSf8INuRJyLA5BdToX5r5FjCUMuZUA+oF60Ki9uhlP9n/k99yMfCbw6cj+rXYulGb7zwA==}
 
   '@gmod/shared-read-cache@2.1.1':
     resolution: {integrity: sha512-NYsSzTzbMCYTviY1NymzwkZFWxGojqwXTNOcPiiUuOLEJ0lojupRGpiaAsFelbZYhs7Ir/Afs6kgbw9nG32njg==}
@@ -1044,7 +1044,7 @@ packages:
 
 snapshots:
 
-  '@gmod/bgzf-filehandle@6.8.8':
+  '@gmod/bgzf-filehandle@6.9.0':
     dependencies:
       generic-filehandle2: 2.7.4
       pako-esm2: 2.0.2
@@ -1053,7 +1053,7 @@ snapshots:
 
   '@gmod/tabix@3.13.4':
     dependencies:
-      '@gmod/bgzf-filehandle': 6.8.8
+      '@gmod/bgzf-filehandle': 6.9.0
       '@gmod/shared-read-cache': 2.1.1
       '@jbrowse/quick-lru': 8.0.0
       generic-filehandle2: 2.7.4
