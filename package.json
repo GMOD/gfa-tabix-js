@@ -23,6 +23,7 @@
   "packageManager": "pnpm@11.20.0",
   "exports": {
     ".": "./src/index.ts",
+    "./pairs": "./src/pairs.ts",
     "./text": "./src/text.ts"
   },
   "publishConfig": {
@@ -31,6 +32,10 @@
       ".": {
         "types": "./esm/index.d.ts",
         "default": "./esm/index.js"
+      },
+      "./pairs": {
+        "types": "./esm/pairs.d.ts",
+        "default": "./esm/pairs.js"
       },
       "./text": {
         "types": "./esm/text.d.ts",

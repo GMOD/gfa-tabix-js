@@ -329,6 +329,32 @@ beside a walk file names these haplotypes.
   refused as a whole. Without the list no skip can be called a deletion, so do
   not go on as if it were empty
 
+## Pairing two walks
+
+`pairWalks` finds the stretches two haplotypes share, for a ribbon between two
+rows or an alignment record. It reads arrays and no file, so it is in a module
+of its own:
+
+```ts
+import { pairWalks } from '@gmod/gfa-tabix/pairs'
+
+const chains = pairWalks(first, second, { cut: 'chains' })
+```
+
+- A `PairedWalk` has an entry a step: the node in `ids`, the strand in `strands`
+  (1, -1, or 0 where it is not known), and where the step lies along the
+  haplotype in `starts` and `ends`
+- A `WalkChain` lists the paired steps of both walks in `first` and `second`,
+  with `strand` -1 where the second walk runs the stretch backwards
+- The heaviest chain comes first, then the heaviest of the steps still unpaired,
+  so an inversion or a moved block is a chain of its own
+- Each step pairs at most once. Where one walk has more copies of a repeat, the
+  extra copies stay unpaired, and which ones do can change when the walks are
+  swapped
+- `minSharedBp` leaves out short chains, `cut: 'runs'` cuts a chain at wide
+  gaps, and `maxChains` bounds the work on walks that share many nodes in no
+  common order
+
 ## Errors
 
 | Error                    | Thrown when                                                                                                 |
