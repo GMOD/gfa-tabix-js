@@ -79,6 +79,8 @@ const fold = foldGraph(nodes, tracks, { ...options, threshold: 1000 })
   through it
 - `fold.branches` lists the differences kept, each with its size, its place on
   the reference and the number of haplotypes that have it
+- Insertions of different lengths at one place are listed apart. Pass
+  `cluster: true` to `foldGraph` to list them as one
 - Read a region wider than the variants you look for. An inversion that turns
   outside the region, or a deletion of all of it, is not listed
 - A deletion in `fold.branches` can be sequence that the haplotype has close by.

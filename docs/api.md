@@ -283,12 +283,10 @@ const fold = foldGraph(nodes, tracks, { ...options, threshold: 1000 })
 - Where the reference passes a node twice, `foldGraph` returns the graph
   unfolded with a `reason`. Where the file's header has no `revisited` count, it
   finds only the nodes passed twice in the range
-- A [placeholder](reads.md#placeholders) between two reference steps is marked
-  `lengthOnly`. The fold lists it as a `length-only` branch of its own, so the
-  haplotypes of one insertion can be split over several branches. One at a
-  walk's end is not marked, so a change across the edge of the range keeps its
-  size. It is drawn as sequence that was read is, and can share a branch with
-  other haplotypes. `tables.nodes.placeholders` marks it
+- A [placeholder](reads.md#placeholders) is folded by its length, as sequence
+  that was read is. So the branches are the same whichever walks the read has in
+  full. It is not marked `lengthOnly`, which would count the haplotypes of one
+  insertion apart. `tables.nodes.placeholders` marks it
 - To fold megabases, see [Runs for a fold](runs.md#runs-for-a-fold)
 
 ## The GFA tabix file

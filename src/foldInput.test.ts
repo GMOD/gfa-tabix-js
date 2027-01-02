@@ -58,12 +58,13 @@ async function foldEveryFixture() {
     folds: 0,
     branches: 0,
     open: 0,
-    lengthOnly: 0,
+    placeholders: 0,
     unreadEnds: 0,
     holes: 0,
     plainRefused: 0,
     differences: [] as string[],
     problems: [] as string[],
+    unread: [] as string[],
     unexpected: [] as string[],
   }
   for (const name of FIXTURES) {
@@ -102,6 +103,7 @@ async function foldEveryFixture() {
               out.unexpected.push(`${where}: ${ofCut} and ${ofRuns}`)
             }
           }
+          const inFull = new Map<number, string>()
           for (const unabridged of ['all', 'none'] as const) {
             const reads = await read(true, unabridged)
             if (reads && reads[1].walks.names.length > 0) {
@@ -124,7 +126,9 @@ async function foldEveryFixture() {
                   out.folds++
                   out.branches += a.branches.length
                   out.open += a.branches.filter(x => x.open === true).length
-                  out.lengthOnly += nodes.filter(n => n.lengthOnly).length
+                  out.placeholders +=
+                    cut.tables.nodes.placeholders?.filter(p => p === 1)
+                      .length ?? 0
                   for (const problem of foldProblems(
                     nodes,
                     tracks,
@@ -139,6 +143,17 @@ async function foldEveryFixture() {
                     facts(a.branches),
                     facts(b.branches),
                   ]
+                  const all = inFull.get(threshold)
+                  if (unabridged === 'all') {
+                    inFull.set(threshold, fromGraph.join('\n'))
+                  } else if (
+                    all !== undefined &&
+                    all !== fromGraph.join('\n')
+                  ) {
+                    out.unread.push(
+                      `${where} at ${threshold}:\n in full ${all}\n unread  ${fromGraph.join('\n')}`,
+                    )
+                  }
                   if (
                     a.folded !== b.folded ||
                     a.haplotypes !== b.haplotypes ||
@@ -169,11 +184,15 @@ describe('foldGraphInput and foldRunsInput', () => {
     expect(differences).toEqual([])
   })
 
+  it('fold walks left unread as they fold the same walks read in full', async () => {
+    expect((await swept).unread).toEqual([])
+  })
+
   it('are compared over the cases a hand-made input gets wrong', async () => {
     const counts = await swept
     expect(counts.folds).toBeGreaterThan(0)
     expect(counts.open).toBeGreaterThan(0)
-    expect(counts.lengthOnly).toBeGreaterThan(0)
+    expect(counts.placeholders).toBeGreaterThan(0)
     expect(counts.unreadEnds).toBeGreaterThan(0)
     expect(counts.holes).toBeGreaterThan(0)
     expect(counts.plainRefused).toBeGreaterThan(0)

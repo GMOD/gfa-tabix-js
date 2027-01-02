@@ -17,6 +17,10 @@ const notContained = (name: string) =>
  * walk in two, since a fold of either is wrong and does not say so.
  * A hole past the range is taken out of `ends`, and so out of a branch's
  * `beyond`: no walk skips it.
+ *
+ * A placeholder is not marked `lengthOnly`. A fold tells alleles apart by their
+ * length, which a placeholder has, and keeps each node so marked to the walks
+ * that step it, so the haplotypes of one insertion would be counted apart.
  */
 export function foldGraphInput({
   tables,
@@ -46,25 +50,16 @@ export function foldGraphInput({
   for (let k = 0; k < (offsets[1] ?? 0); k++) {
     onReference[steps[k]!] = 1
   }
-  // A placeholder between two reference steps of its walk. One at a walk's end is
-  // left unmarked: foldGraph gives an end that holds a length-only node no open
-  // branch, so a deletion across the range's edge would lose its size, and
-  // foldRuns has no mark for it
-  const lengthOnly = new Uint8Array(nodes.names.length)
   const tracks = names.map((name, w) => {
     const sequence: string[] = []
-    let unread: number[] | undefined
     for (let k = offsets[w]!; k < offsets[w + 1]!; k++) {
       const node = steps[k]!
-      if (onReference[node] === 1) {
-        for (const placeholder of unread ?? []) {
-          lengthOnly[placeholder] = 1
-        }
-        unread = []
-      } else if (!refusedByFold && !Number.isNaN(refStarts[k]!)) {
+      if (
+        !refusedByFold &&
+        onReference[node] === 0 &&
+        !Number.isNaN(refStarts[k]!)
+      ) {
         throw notContained(name)
-      } else if (nodes.placeholders?.[node] === 1) {
-        unread?.push(node)
       }
       sequence.push(`${reversed[k] === 1 ? '-' : ''}${nodes.names[node]}`)
     }
@@ -84,7 +79,6 @@ export function foldGraphInput({
     nodes: nodes.names.map((name, i) => ({
       name,
       sequenceLength: nodes.lengths[i]!,
-      lengthOnly: lengthOnly[i] === 1,
     })),
     tracks,
     options: {
@@ -179,14 +173,7 @@ export function foldRunsInput<F>(
       before: pastReference(withoutHoles(walks.before, runs)),
       after: pastReference(withoutHoles(walks.after, runs)),
     },
-    stretches: {
-      ...stretches,
-      // a name for each run the read has the length of and not the steps. A run is
-      // in one piece of the file, so none is read in part
-      lengthOnlyBefore: Array.from(stretches.loaded, (loaded, k) =>
-        loaded ? undefined : `unread:${k}`,
-      ),
-    },
+    stretches,
     ...held,
   }
 }

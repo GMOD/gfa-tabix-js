@@ -63,16 +63,15 @@ const fold = foldRuns(foldRunsInput(runs), { threshold: 1000 })
 ```
 
 - `foldRunsInput` takes the reference apart from the other walks, and gives
-  `foldRuns` each walk's haplotype, its [ends](#ends), which runs the read has
-  the length of alone, and `foldedAway`
+  `foldRuns` each walk's haplotype, its [ends](#ends) and `foldedAway`
 - A hole past the range is taken out of the ends, and so out of a branch's
   `beyond`, since no walk skips it
 - It throws where a walk has a stretch off the reference's nodes, which a read
   with `contained: true` never has
 - `foldRuns` comes back unfolded where the reference has a hole in the range.
   See [A hole in the reference](lines.md#a-hole-in-the-reference)
-- The branches are those of `foldGraph` on a cut of the same range with the same
-  walks read in full ([Folding a cut](api.md#folding-a-cut))
+- The branches are those of `foldGraph` on a cut of the same range
+  ([Folding a cut](api.md#folding-a-cut))
 
 A change is a place where a walk leaves the reference and comes back to it,
 where it skips reference, adds sequence of its own, or both. What the read folds
