@@ -3553,7 +3553,10 @@ export class WalkFile {
     })
     const abridgedCut = choice.result(
       abridgedRuns(runs),
-      runs.walks.names.filter(name => name !== refName),
+      // a walk that jumps the window is in the read too, as it is in a cut
+      [...runs.walks.names, ...runs.departing.names].filter(
+        name => name !== refName,
+      ),
       { refName, ...region, context, contained, attachBp },
     )
     return { ...runs, abridged: abridgedCut }

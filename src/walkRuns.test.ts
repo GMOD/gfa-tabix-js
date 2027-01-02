@@ -997,3 +997,54 @@ describe('getRunsForRange takes a range as the other range methods do', () => {
     expect(error).toBeInstanceOf(MissingSequenceError)
   })
 })
+
+describe('the haplotypes a read of runs says it holds', () => {
+  it('are those of the cut of the same range, and a name of one that jumps the window is matched, over every fixture', async () => {
+    const differences: string[] = []
+    let jumping = 0
+    for (const name of FIXTURES) {
+      const file = new HollowWalkFile({
+        walksFilehandle: new LocalFile(`${DATA}${name}.walks.gz`),
+        idxFilehandle: new LocalFile(`${DATA}${name}.walks.gz.idx`),
+      })
+      for (const refName of await file.getReferenceSequences()) {
+        const length = await file.getSequenceLength(refName)
+        const step = Math.max(5, Math.round(length / 12))
+        for (let start = 0; start < length; start += step) {
+          const end = Math.min(length, start + step)
+          const opts = { contained: true, context: 0 }
+          const runs = await settle(
+            file.getRunsForRange(refName, start, end, opts),
+          )
+          if (runs.value) {
+            const cut = await file.getCutForRange(refName, start, end, opts)
+            jumping += runs.value.departing.names.length
+            const [held, expected] = [
+              runs.value.abridged.haplotypes,
+              cut.abridged.haplotypes,
+            ]
+            if (held !== expected) {
+              differences.push(
+                `${name} ${refName}:${start}-${end}: ${held}, not ${expected}`,
+              )
+            }
+            const jumper = runs.value.departing.names[0]
+            if (jumper !== undefined) {
+              const asked = await file.getRunsForRange(refName, start, end, {
+                ...opts,
+                unabridged: [jumper],
+              })
+              for (const unmatched of asked.abridged.unmatched) {
+                differences.push(
+                  `${name} ${refName}:${start}-${end}: ${unmatched} unmatched`,
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(jumping).toBeGreaterThan(0)
+    expect(differences).toEqual([])
+  }, 120_000)
+})
