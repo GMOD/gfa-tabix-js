@@ -81,8 +81,9 @@ const fold = foldGraph(nodes, tracks, { ...options, threshold: 1000 })
   the reference and the number of haplotypes that have it
 - Insertions of different lengths at one place are listed apart. Pass
   `cluster: true` to `foldGraph` to list them as one
-- Read a region wider than the variants you look for. An inversion that turns
-  outside the region, or a deletion of all of it, is not listed
+- Read a region wider than the variants you look for. An inversion with one end in
+  the region is listed as a `strand switch` with no size. One with both ends
+  outside, or a deletion of all of the region, is not listed
 - A deletion in `fold.branches` can be sequence that the haplotype has close by.
   Check it against the [list of moved copies](docs/api.md#moved-copies)
 - `fold.folded` is false where the graph can't be folded, such as one whose
