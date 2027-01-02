@@ -32,17 +32,19 @@ const walks = new WalkFile({
   walksUrl:
     'https://jbrowse.org/demos/hprc/hprc-v2.1-mc-grch38-f8.GRCh38.walks.gz',
 })
-const { tables } = await walks.getGraphForRange(
+const { tables, refName } = await walks.getGraphForRange(
   'chr6',
   160_614_797,
   160_647_758,
-  { haplotypes: ['HG00097', 'HG00133'] },
+  { haplotypes: ['HG00097', 'HG00133'], contained: true },
 )
 ```
 
 - `tables` has the nodes and links of the region and the walks through them, the
   reference's first, as typed arrays. A haplotype has a walk for each contig, or
   piece of a contig, in the region
+- `contained: true` splits a walk where it goes on to reference outside the
+  region, which [simplifying the graph](#simplify-the-graph) needs
 - Coordinates are 0-based half-open, as in BED
 - `walksPath` opens a local file in place of a URL
 - To make a walk file from your own graph, run
@@ -68,10 +70,13 @@ npm install @jbrowse/graph-fold
 Pass it the `tables` of a read:
 
 ```ts
-import { panSNHaplotypeOrSample } from '@gmod/gfa-tabix'
+import { fragmentRuns, panSNHaplotypeOrSample } from '@gmod/gfa-tabix'
 import { foldGraph } from '@jbrowse/graph-fold'
 
 const { nodes, walks: paths, revisited } = tables
+// where each walk goes past its two ends, so that a deletion across the edge of
+// the region has its size
+const { before, after } = fragmentRuns(tables, refName, []).walks
 const fold = foldGraph(
   nodes.names.map((name, i) => ({
     name,
@@ -83,20 +88,25 @@ const fold = foldGraph(
     name,
     // counts the walks of one haplotype once
     haplotype: panSNHaplotypeOrSample(name),
+    indexOfFirstBase: paths.starts[w],
     sequence: Array.from(
       paths.steps.subarray(paths.offsets[w], paths.offsets[w + 1]),
       (node, k) =>
         `${paths.reversed[paths.offsets[w] + k] ? '-' : ''}${nodes.names[node]}`,
     ),
   })),
-  { threshold: 1000, referenceRevisits: revisited },
+  { threshold: 1000, referenceRevisits: revisited, ends: { before, after } },
 )
 ```
 
 - `fold.nodes` and `fold.tracks` are the simplified graph and the distinct walks
   through it
-- `fold.branches` lists the differences kept, each with its size and the number
-  of haplotypes that have it
+- `fold.branches` lists the differences kept, each with its size, its place on
+  the reference and the number of haplotypes that have it
+- Read a region wider than the variants you look for. An inversion that turns
+  outside the region, or a deletion of all of it, is not listed
+- A deletion in `fold.branches` can be sequence that the haplotype has close by.
+  Check it against the [list of moved copies](docs/api.md#moved-copies)
 - `fold.folded` is false where the graph can't be folded, such as one whose
   reference passes a node twice. `fold.reason` then says why, and `branches` is
   empty
@@ -122,9 +132,8 @@ and whether each was read in full. [Large genomic regions](docs/reads.md) has
 the limits and how to change them.
 
 To fold a region of megabases, read it with `getRunsForRange`, which returns
-stretches of the reference in place of nodes, and build the input of
-graph-fold's `foldRuns` from them
-([Runs for a fold](docs/runs.md#runs-for-a-fold)).
+stretches of the reference in place of nodes, and pass them to graph-fold's
+`foldRuns`. [Runs for a fold](docs/runs.md#runs-for-a-fold) has the code.
 
 ## Docs
 

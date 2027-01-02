@@ -43,9 +43,10 @@ gfa-to-tabix's `docs/events-format.md` has the format, under "Lines".
 - **The lines are not confirmed by anything outside the graph,** though the
   events of the same file can be. Do not present a change as confirmed
 - **A skip is not by itself a loss.** Where the graph has a
-  [list of moved copies](api.md#moved-copies), hand it to the fold as you do for
-  a walk file. The places are the walk file's, so the list matches. If the list
-  can't be read, tell the fold so
+  [list of moved copies](api.md#moved-copies), check the fold's deletions
+  against it, since graph-fold does not take the list. The places are the walk
+  file's, so the list matches. If the list can't be read, call no skip a
+  deletion
 
 ## Options
 
