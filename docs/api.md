@@ -471,3 +471,5 @@ haplotypes.filter(h => calledOver(h, 103_620_000, 103_621_000, window))
 | The same, with each change touching the range read whole  | `getWholeFormsForRange`            | [Structural forms](structural-forms.md)         |
 | The bytes a cut would read, before making it              | `getBytesForRange`                 | [Units a cut reads](reads.md#units-a-cut-reads) |
 | Every pass of the reference over a range                  | `getReferenceNodes`                |                                                 |
+| The skips of the reference that are not deletions         | `MovedCopiesFile`                  | [Moved copies](#moved-copies)                   |
+| The stretches two haplotypes share                        | `pairWalks`                        | [Pairing two walks](#pairing-two-walks)         |

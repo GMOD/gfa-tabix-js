@@ -40,12 +40,15 @@ const { tables } = await walks.getGraphForRange(
 )
 ```
 
-- `tables` has the nodes and links of the region and each haplotype's walk
-  through them, the reference's first, as typed arrays
+- `tables` has the nodes and links of the region and the walks through them, the
+  reference's first, as typed arrays. A haplotype has a walk for each contig, or
+  piece of a contig, in the region
 - Coordinates are 0-based half-open, as in BED
 - `walksPath` opens a local file in place of a URL
-- To make a walk file from your own graph, run `gfa-to-tabix --walks`. It also
-  writes an `.idx` file, which `WalkFile` looks for beside the walk file
+- To make a walk file from your own graph, run
+  `gfa-to-tabix graph.gfa --walks --refs GRCh38`, with the name of your
+  reference sample. It also writes an `.idx` file, which `WalkFile` looks for
+  beside the walk file
 
 ## Simplify the graph
 
@@ -53,7 +56,7 @@ A read returns every difference between the haplotypes, down to single letters,
 so a small region can have thousands of nodes.
 [@jbrowse/graph-fold](https://github.com/GMOD/graph-fold) merges the differences
 smaller than a threshold into the reference and keeps the large ones, the
-structural variants. With a threshold of 1 kb, it reduces the region above from
+structural variants. With a threshold of 1 kb, it reduces the read above from
 about 15,000 nodes to 13.
 
 ![Before: three people's DNA drawn along a reference genome, covered in tiny bumps wherever they differ. After: straight lines with only a deletion, an insertion and an inversion left](https://raw.githubusercontent.com/GMOD/graph-fold/main/docs/hero.svg)
@@ -65,6 +68,7 @@ npm install @jbrowse/graph-fold
 Pass it the `tables` of a read:
 
 ```ts
+import { panSNHaplotypeOrSample } from '@gmod/gfa-tabix'
 import { foldGraph } from '@jbrowse/graph-fold'
 
 const { nodes, walks: paths, revisited } = tables
@@ -77,6 +81,8 @@ const fold = foldGraph(
   })),
   paths.names.map((name, w) => ({
     name,
+    // counts the walks of one haplotype once
+    haplotype: panSNHaplotypeOrSample(name),
     sequence: Array.from(
       paths.steps.subarray(paths.offsets[w], paths.offsets[w + 1]),
       (node, k) =>
@@ -91,19 +97,19 @@ const fold = foldGraph(
   through it
 - `fold.branches` lists the differences kept, each with its size and the number
   of haplotypes that have it
-- For a region of megabases, `getRunsForRange` with a `threshold` leaves out the
-  small differences as it reads and `foldRuns` folds the result, which takes
-  less time and memory ([Runs for a fold](docs/runs.md#runs-for-a-fold))
+- `fold.folded` is false where the graph can't be folded, such as one whose
+  reference passes a node twice. `fold.reason` then says why, and `branches` is
+  empty
 
 ## Large regions
 
-A read of too wide a range throws a `RegionTooLargeError`, whose `fitsBp` is
-about how wide a range would fit.
+A read of too wide a range, or of too many haplotypes, throws a
+`RegionTooLargeError`. Its `fitsBp` is about how wide a range would fit.
 
 Some haplotypes have long extra sequence, such as the KIV-2 repeat array in the
-region above. A read returns as many of those haplotypes in full as fit, and
-returns the others with the length of each extra stretch in place of its nodes.
-To choose which are read in full first, name them in `unabridged`:
+region above. A read returns as many of those haplotypes in full as fit its
+limits, and returns the others with the length of each extra stretch in place of
+its nodes. To choose which are read in full first, name them in `unabridged`:
 
 ```ts
 const { tables, abridged } = await walks.getGraphForRange('chr6', start, end, {
@@ -111,9 +117,14 @@ const { tables, abridged } = await walks.getGraphForRange('chr6', start, end, {
 })
 ```
 
-`abridged.walks` lists these walks and whether each was read in full.
-[Large genomic regions and abridged walks](docs/reads.md) has the limits and how
-to change them.
+The walks with such stretches are called abridged. `abridged.walks` lists them
+and whether each was read in full. [Large genomic regions](docs/reads.md) has
+the limits and how to change them.
+
+To fold a region of megabases, read it with `getRunsForRange`, which returns
+stretches of the reference in place of nodes, and build the input of
+graph-fold's `foldRuns` from them
+([Runs for a fold](docs/runs.md#runs-for-a-fold)).
 
 ## Docs
 
