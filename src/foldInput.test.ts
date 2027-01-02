@@ -175,28 +175,42 @@ async function foldEveryFixture() {
 }
 
 describe('foldGraphInput and foldRunsInput', () => {
+  // the sweep takes some 10 s alone, and far longer beside other work
+  const SWEEP_MS = 120_000
   const swept = foldEveryFixture()
 
-  it('fold every fixture to the same branches', async () => {
-    const { differences, problems, unexpected } = await swept
-    expect(unexpected).toEqual([])
-    expect(problems).toEqual([])
-    expect(differences).toEqual([])
-  })
+  it(
+    'fold every fixture to the same branches',
+    async () => {
+      const { differences, problems, unexpected } = await swept
+      expect(unexpected).toEqual([])
+      expect(problems).toEqual([])
+      expect(differences).toEqual([])
+    },
+    SWEEP_MS,
+  )
 
-  it('fold walks left unread as they fold the same walks read in full', async () => {
-    expect((await swept).unread).toEqual([])
-  })
+  it(
+    'fold walks left unread as they fold the same walks read in full',
+    async () => {
+      expect((await swept).unread).toEqual([])
+    },
+    SWEEP_MS,
+  )
 
-  it('are compared over the cases a hand-made input gets wrong', async () => {
-    const counts = await swept
-    expect(counts.folds).toBeGreaterThan(0)
-    expect(counts.open).toBeGreaterThan(0)
-    expect(counts.placeholders).toBeGreaterThan(0)
-    expect(counts.unreadEnds).toBeGreaterThan(0)
-    expect(counts.holes).toBeGreaterThan(0)
-    expect(counts.plainRefused).toBeGreaterThan(0)
-  })
+  it(
+    'are compared over the cases a hand-made input gets wrong',
+    async () => {
+      const counts = await swept
+      expect(counts.folds).toBeGreaterThan(0)
+      expect(counts.open).toBeGreaterThan(0)
+      expect(counts.placeholders).toBeGreaterThan(0)
+      expect(counts.unreadEnds).toBeGreaterThan(0)
+      expect(counts.holes).toBeGreaterThan(0)
+      expect(counts.plainRefused).toBeGreaterThan(0)
+    },
+    SWEEP_MS,
+  )
 
   it('leave a reference that passes a node twice for foldGraph to refuse', async () => {
     const file = open('contained.R')
