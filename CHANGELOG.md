@@ -1,3 +1,65 @@
+## [14.11.0](https://github.com/GMOD/gfa-tabix-js/compare/v14.10.0...v14.11.0) (2027-01-02)
+
+### Documentation
+
+- The README says that the walk file holds nodes too, so it is enough to draw the haplotypes ([9025819](https://github.com/GMOD/gfa-tabix-js/commit/90258191985915d1933ddb86903856fdcc0b2877))
+- The README shows how to simplify a graph with graph-fold ([b503c9c](https://github.com/GMOD/gfa-tabix-js/commit/b503c9ca3d4ef959ace6a483e0883e0017895c72))
+
+  - A new section passes the `tables` of `getGraphForRange` to `foldGraph` of
+    `@jbrowse/graph-fold`, which merges differences smaller than a threshold into
+    the reference and keeps the structural variants
+  - The README links to the API reference in place of a list of every docs page.
+    The sections on `GfaTabixFile` and `MovedCopiesFile` are in the API reference
+- The README covers large regions in brief and has fewer links ([1ec4ff0](https://github.com/GMOD/gfa-tabix-js/commit/1ec4ff0f249a72ef5fccc45b76cbe9e43e018aef))
+
+  - "Large regions" says what `unabridged` and `abridged.walks` are for, and
+    leaves the limits and each walk's `status` to `docs/reads.md`
+  - The graph-fold example explains `lengthOnly`, and names `getRunsForRange` and
+    `foldRuns` for a region of megabases
+- The graph-fold example counts each haplotype once ([18d5cc3](https://github.com/GMOD/gfa-tabix-js/commit/18d5cc3525e144c748ad64c26ca69b7a8d866f05))
+
+  - The example gives each walk's `haplotype` to `foldGraph`. Without it, a
+    haplotype with several walks in the region was counted once for each
+  - The README says that `fold.folded` is false where a graph can't be folded, and
+    that `fold.reason` says why
+  - The `gfa-to-tabix` command has the `--refs` option that `--walks` needs
+  - "Going further" in the API reference lists `MovedCopiesFile` and `pairWalks`
+- Fold examples size a deletion across the edge of the region ([eaaa6aa](https://github.com/GMOD/gfa-tabix-js/commit/eaaa6aab783fb10e832586afa190cc210ea65a9b))
+
+  - The README's graph-fold example reads with `contained: true` and passes `ends`
+    and `indexOfFirstBase`. Without them, a deletion across the edge of the region
+    had 0 bp, reference from outside the region counted as inserted sequence, and
+    places did not count from the start of the chromosome
+  - The README says which differences a fold does not list, and that a deletion can
+    be a moved copy, which is sequence the haplotype has close by
+  - "Runs for a fold" has the whole code that turns the result of
+    `getRunsForRange` into the input of `foldRuns`
+
+### Features
+
+- FoldGraphInput and foldRunsInput make the input of graph-fold ([889d738](https://github.com/GMOD/gfa-tabix-js/commit/889d738c5707381ac53352014ad54c2d287a17fb))
+
+  - `foldGraphInput` turns a read of `getGraphForRange` into the nodes, tracks and
+    options of `foldGraph` from `@jbrowse/graph-fold`, which merges differences
+    under a threshold into the reference
+  - `foldRunsInput` turns a read of `getRunsForRange` or `getLineRunsForRange` into
+    the input of its `foldRuns`, for a range of megabases
+  - Both need a read with `contained: true`, and throw where a walk goes on to
+    reference outside the range
+  - The result of `getGraphForRange` has `holes`, the stretches of the sequence
+    that no line of the reference covers. A fold made with these functions does not
+    take a hole past the range for a deletion
+- A fold is the same whichever walks a read has in full ([c6b8a0f](https://github.com/GMOD/gfa-tabix-js/commit/c6b8a0f3001e8fbde9c7a760fdd5268d9dfa48d4))
+
+  - `foldGraphInput` and `foldRunsInput` fold a stretch that a read has the length
+    of alone, and not its nodes, by that length. The haplotypes of one insertion
+    are counted together, whether or not the read has each of them in full
+  - The README says that `cluster: true` lists the insertions at one place as one
+
+### Tests
+
+- The sweep of fold inputs has 120 s, as other sweeps do ([9d254cb](https://github.com/GMOD/gfa-tabix-js/commit/9d254cb10184e5880b05444d16b9a1495bb2866d))
+
 ## [14.10.0](https://github.com/GMOD/gfa-tabix-js/compare/v14.9.0...v14.10.0) (2026-12-31)
 
 ### Chores
