@@ -52,6 +52,52 @@ const { tables } = await walks.getGraphForRange(
 - `gfa-to-tabix --walks` writes the walk file, `<prefix>.<sample>.walks.gz`, and
   its directory
 
+## Simplify the graph
+
+A read returns every difference between the haplotypes, down to single letters,
+so a small region can have thousands of nodes.
+[@jbrowse/graph-fold](https://github.com/GMOD/graph-fold) merges each difference
+smaller than a threshold into the reference and keeps the large ones, the
+structural variants. With a threshold of 1 kb, it reduces the region above from
+about 15,000 nodes to 13.
+
+![Before: three people's DNA drawn along a reference genome, covered in tiny bumps wherever they differ. After: straight lines with only a deletion, an insertion and an inversion left](https://raw.githubusercontent.com/GMOD/graph-fold/main/docs/hero.svg)
+
+```bash
+npm install @jbrowse/graph-fold
+```
+
+Pass it the `tables` of a read:
+
+```ts
+import { foldGraph } from '@jbrowse/graph-fold'
+
+const { nodes, walks: paths, revisited } = tables
+const fold = foldGraph(
+  nodes.names.map((name, i) => ({
+    name,
+    sequenceLength: nodes.lengths[i],
+    lengthOnly: nodes.placeholders?.[i] === 1,
+  })),
+  paths.names.map((name, w) => ({
+    name,
+    sequence: Array.from(
+      paths.steps.subarray(paths.offsets[w], paths.offsets[w + 1]),
+      (node, k) =>
+        `${paths.reversed[paths.offsets[w] + k] ? '-' : ''}${nodes.names[node]}`,
+    ),
+  })),
+  { threshold: 1000, referenceRevisits: revisited },
+)
+```
+
+- `fold.nodes` and `fold.tracks` are the simplified graph and each distinct walk
+  through it
+- `fold.branches` lists the differences kept, each with its size and the number
+  of haplotypes that have it
+- Over megabases, [read runs for a fold](docs/runs.md#runs-for-a-fold) instead,
+  which takes less time and memory
+
 ## Large regions
 
 A read throws a `RegionTooLargeError` where the range is over its budgets. The
@@ -79,42 +125,12 @@ const { tables, abridged } = await walks.getGraphForRange('chr6', start, end, {
 - [Large genomic regions and abridged walks](docs/reads.md) has the limits and
   the other values of `unabridged`
 
-## The GFA tabix file
-
-`GfaTabixFile` reads the GFA tabix file as GFA text, for a viewer that draws the
-graph itself. It needs `@gmod/tabix`. The
-[API reference](docs/api.md#the-gfa-tabix-file) shows how to use it.
-
-## Moved copies
-
-A graph can have a haplotype skip a stretch of the reference that its own contig
-has near by, turned round or a little further on. That is no deletion. The
-[list of moved copies](https://github.com/GMOD/gfa-to-tabix/blob/main/docs/moved-copies.md)
-beside a walk file names these haplotypes, and `MovedCopiesFile` reads it:
-
-```ts
-const list = new MovedCopiesFile({ file: new RemoteFile(url), walks })
-const moved = await list.getMovedCopies('chr11')
-```
-
-`withoutMovedCopies(haplotypes, moved)` then leaves those haplotypes with no
-call there ([Moved copies](docs/api.md#moved-copies)).
-
 ## Docs
 
-- [API reference](docs/api.md)
-- [Large genomic regions and abridged walks](docs/reads.md)
-- [Cut objects](docs/cut.md)
-- [Runs](docs/runs.md)
-- [Runs over a whole chromosome](docs/lines.md)
-- [Counts](docs/counts.md)
-- [Structural forms](docs/structural-forms.md)
-- [Caching](docs/caching.md)
-
-## See also
-
-- [gfa-to-tabix](https://github.com/GMOD/gfa-to-tabix), which writes the files
-  this package reads
+The [API reference](docs/api.md) has every option and the columns of `tables`.
+It also covers `GfaTabixFile`, and its
+[Going further](docs/api.md#going-further) table lists the other calls, such as
+counts of haplotypes per node.
 
 ## License
 
