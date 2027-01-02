@@ -52,70 +52,27 @@ as `threshold`, and it folds the small changes away as it reads them, in a
 fraction of the time and memory:
 
 ```ts
-import { panSNHaplotypeOrSample } from '@gmod/gfa-tabix'
+import { foldRunsInput } from '@gmod/gfa-tabix'
 import { foldRuns } from '@jbrowse/graph-fold'
-
-import type { WalkRuns } from '@gmod/gfa-tabix'
-
-// The first walk is the reference. foldRuns takes it apart from the others, so
-// each column of `walks` is passed from its second entry
-function foldInput({ walks, stretches, reference, foldedAway }: WalkRuns) {
-  const track = (name: string) => ({
-    name,
-    haplotype: panSNHaplotypeOrSample(name),
-  })
-  const ends = (end: WalkRuns['walks']['before']) => ({
-    kinds: end.kinds.subarray(1),
-    pos: end.pos.subarray(1),
-    reversed: end.reversed.subarray(1),
-    ownBp: end.ownBp.subarray(1),
-    missingBp: end.missingBp.subarray(1),
-  })
-  return {
-    reference: {
-      track: track(walks.names[0]!),
-      nodes: reference.names.map((name, i) => ({
-        name,
-        sequenceLength: reference.lengths[i]!,
-      })),
-      starts: reference.starts,
-    },
-    tracks: walks.names.slice(1).map(track),
-    offsets: walks.offsets.subarray(1),
-    leadBp: walks.leadBp.subarray(1),
-    tailBp: walks.tailBp.subarray(1),
-    ends: { before: ends(walks.before), after: ends(walks.after) },
-    stretches: {
-      ...stretches,
-      // names each run that the read has the length of and not the sequence
-      lengthOnlyBefore: Array.from(stretches.loaded, (loaded, k) =>
-        loaded ? undefined : `unread:${k}`,
-      ),
-    },
-    foldedAway,
-  }
-}
 
 const runs = await walks.getRunsForRange('chr6', 30_500_000, 32_500_000, {
   contained: true,
   threshold: 1000,
 })
-const fold = foldRuns(foldInput(runs), { threshold: 1000 })
+const fold = foldRuns(foldRunsInput(runs), { threshold: 1000 })
 ```
 
-These mistakes change the fold and raise no error:
-
-- Leaving out `contained: true`. `foldRuns` has the reference's nodes over the
-  window and no others
-- Leaving out `lengthOnlyBefore`. The fold then treats sequence that was not
-  read as known
-- Leaving out `ends`. A deletion across the edge of the window is then a
-  `walk-end` of 0 bp
-
-The reference has to be in one piece. Where `holes` is not empty, see
-[A hole in the reference](lines.md#a-hole-in-the-reference). `getRunsForRange`
-throws a `RunsRefusedError` for a file whose header does not state
-`revisited:i:0`.
+- `foldRunsInput` takes the reference apart from the other walks, and gives
+  `foldRuns` each walk's haplotype, its [ends](#ends), which runs the read has
+  the length of alone, and `foldedAway`
+- A hole past the range is taken out of the ends, and so out of a branch's
+  `beyond`, since no walk skips it
+- It throws where a walk has a stretch off the reference's nodes, which a read
+  with `contained: true` never has
+- `foldRuns` comes back unfolded where the reference has a hole in the range.
+  See [A hole in the reference](lines.md#a-hole-in-the-reference)
+- The branches are those of `foldGraph` on a cut of the same range with the same
+  walks read in full ([Folding a cut](api.md#folding-a-cut))
 
 A change is a place where a walk leaves the reference and comes back to it,
 where it skips reference, adds sequence of its own, or both. What the read folds
@@ -124,9 +81,9 @@ the same variants, haplotypes, places, sizes and amounts folded away. Fold at
 the read's `threshold` or a larger one. graph-fold refuses a smaller one, since
 the changes it draws can be among those folded away.
 
-**Pass `foldedAway` on.** `@jbrowse/graph-fold` reads it from 6.3.0 on. An
-earlier one ignores it, gives walks other lengths than they have, and says
-nothing was folded away, so with an earlier one leave `threshold` out.
+`@jbrowse/graph-fold` reads `foldedAway` from 6.3.0 on. An earlier one ignores
+it, gives walks other lengths than they have, and says nothing was folded away,
+so with an earlier one leave `threshold` out.
 
 ### What differs with a threshold
 

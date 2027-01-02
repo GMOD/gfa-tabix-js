@@ -21,6 +21,9 @@ importers:
       '@gmod/tabix':
         specifier: ^3.13.4
         version: 3.13.4
+      '@jbrowse/graph-fold':
+        specifier: ^6.3.2
+        version: 6.3.2
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -53,6 +56,9 @@ packages:
 
   '@gmod/tabix@3.13.4':
     resolution: {integrity: sha512-obo5XW8EAn09WGM2RVZphF1D1lI5ao5Sd35sfrCjsfQccQt5+SUtz0R3LzJfVXW/nMrF6ARrYADLtFOn/1CgXA==}
+
+  '@jbrowse/graph-fold@6.3.2':
+    resolution: {integrity: sha512-IgCnUF3OtyeWBFjwV0D3zlyumeZkDxtYxpL07d8QZrkqE5Q/XDT0iK6pZMQ6nofA7kxAqmLrUgXzKq+TLFy5+Q==}
 
   '@jbrowse/quick-lru@8.0.0':
     resolution: {integrity: sha512-zToC0THd94TGr4cWMp9eOCRB8eeN004ncajZzVOoM8WEWV90YMTX5SX9zY6Nk1hhY7ASKWnfOmguXt7SoXaLzw==}
@@ -1057,6 +1063,8 @@ snapshots:
       '@gmod/shared-read-cache': 2.1.1
       '@jbrowse/quick-lru': 8.0.0
       generic-filehandle2: 2.7.4
+
+  '@jbrowse/graph-fold@6.3.2': {}
 
   '@jbrowse/quick-lru@8.0.0': {}
 

@@ -7,7 +7,8 @@ the rest. It reads all of chr1 for the 463 haplotypes of the HPRC graph in about
 two seconds.
 
 ```ts
-import { WalkFile } from '@gmod/gfa-tabix'
+import { WalkFile, foldRunsInput } from '@gmod/gfa-tabix'
+import { APART_BP, foldRuns } from '@jbrowse/graph-fold'
 
 const walks = new WalkFile({ walksUrl, eventsUrl: `${walksUrl}.events.gz` })
 const lines = await walks.getLinesHeader()
@@ -16,6 +17,7 @@ if (lines?.apart === APART_BP) {
     threshold: 10_000,
     contained: true,
   })
+  const fold = foldRuns(foldRunsInput(runs), { threshold: 10_000 })
 }
 ```
 
@@ -90,8 +92,10 @@ read whole. These differ or are more:
 
 - `reference.names` are names of no node of the graph, so nothing can be looked
   up by them
-- Pass `foldedAway` to graph-fold's `foldRuns` as it is, with the rows of the
-  stretches you pass. Without it the fold gives walks lengths they do not have
+- [`foldRunsInput`](runs.md#runs-for-a-fold) makes the input of graph-fold's
+  `foldRuns` from these runs too. Where you pick some of the stretches yourself,
+  pick the same rows of `foldedAway`, or the fold gives walks lengths they do
+  not have
 - Fold at `foldedAway.threshold` or more. The changes a fold at less would draw
   are not there. To fold at less, read again at that threshold, which makes no
   request

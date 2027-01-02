@@ -103,6 +103,7 @@ import {
   runsTile,
   skippedPiece,
   windowRuns,
+  holesOf,
 } from './walkRuns.ts'
 
 import type {
@@ -3214,7 +3215,8 @@ export class WalkFile {
    * The graph under the range as tables: the reference sample's sequence
    * over it, with `context` bp either side, and the walks of the haplotypes
    * asked for, every one by default; `refName` names the sequence as the
-   * file does, and `sequences` holds the nodes' bases when asked for.
+   * file does, `sequences` holds the nodes' bases when asked for, and `holes`
+   * are the stretches of the sequence that no line of the reference covers.
    */
   async getGraphForRange(
     refName: string,
@@ -3229,12 +3231,14 @@ export class WalkFile {
       { start, end },
       { ...rest, keep: walksKept(haplotypes, sequence.refName) },
     )
+    const { holes } = await this.getHeader(opts)
     return {
       tables: cut.tables(),
       refName: sequence.refName,
       sample: sequence.sample,
       sequences: opts.sequences === true ? cut.graph.sequences : undefined,
       abridged: cut.abridged,
+      holes: holesOf(holes, sequence.refName),
     }
   }
 

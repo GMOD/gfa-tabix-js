@@ -88,6 +88,8 @@ const { tables, refName, sample } = await walks.getGraphForRange(
   the list is empty
 - `sequences: true` adds `sequences`, each node's bases by id, from a file
   written with `--sequences`
+- `holes` in the result lists the stretches of the sequence that no line of the
+  reference covers
 - `abridged` in the result lists each abridged walk with a `status`. The status
   is `'full'` for a walk read in full. Any other status is a hollow walk, which
   has its length and no nodes
@@ -250,6 +252,44 @@ walks.names.forEach((name, w) => {
 - `'none'` lists no links, for a caller that draws no edges
 - Each link is written the way round with more `+` ends, and with the smaller
   first handle on a tie. A walk `>7>3` gives `L 7 + 3 +`
+
+## Folding a cut
+
+`foldGraphInput` turns a read of `getGraphForRange` into the input of
+`foldGraph` from [@jbrowse/graph-fold](https://github.com/GMOD/graph-fold),
+which merges the differences under a threshold into the reference:
+
+```ts
+import { foldGraphInput } from '@gmod/gfa-tabix'
+import { foldGraph } from '@jbrowse/graph-fold'
+
+const cut = await walks.getGraphForRange('chr1', 109_680_000, 109_715_000, {
+  contained: true,
+})
+const { nodes, tracks, options } = foldGraphInput(cut)
+const fold = foldGraph(nodes, tracks, { ...options, threshold: 1000 })
+```
+
+- `tracks` has an entry for each of the tables' `walks`, in their order, with
+  its `name`, `haplotype`, `indexOfFirstBase` and `sequence`
+- `options` has `ends`, what each walk does past its two ends, and
+  `referenceRevisits`. Without `ends`, a deletion across the edge of the range
+  is a `walk-end` of 0 bp
+- It throws where a walk steps reference outside the range, which a fold would
+  count as inserted sequence. A read with `contained: true` has no such step
+- It throws where the reference has a [hole](runs.md) in the range or its
+  `context`. A hole past them is taken out of `ends`, and so out of a branch's
+  `beyond`, since no walk skips it
+- Where the reference passes a node twice, `foldGraph` returns the graph
+  unfolded with a `reason`. Where the file's header has no `revisited` count, it
+  finds only the nodes passed twice in the range
+- A [placeholder](reads.md#placeholders) between two reference steps is marked
+  `lengthOnly`. The fold lists it as a `length-only` branch of its own, so the
+  haplotypes of one insertion can be split over several branches. One at a
+  walk's end is not marked, so a change across the edge of the range keeps its
+  size. It is drawn as sequence that was read is, and can share a branch with
+  other haplotypes. `tables.nodes.placeholders` marks it
+- To fold megabases, see [Runs for a fold](runs.md#runs-for-a-fold)
 
 ## The GFA tabix file
 
@@ -461,6 +501,7 @@ haplotypes.filter(h => calledOver(h, 103_620_000, 103_621_000, window))
 | To get                                                    | Call                               | Page                                            |
 | --------------------------------------------------------- | ---------------------------------- | ----------------------------------------------- |
 | Fragments, departures and gaps as objects                 | `getCutForRange`                   | [Cut objects](cut.md)                           |
+| The input of graph-fold, to simplify a graph              | `foldGraphInput`                   | [Folding a cut](#folding-a-cut)                 |
 | A region too large to load, or a file with abridged walks | `unabridged`, budgets              | [Large genomic regions](reads.md)               |
 | Each walk as stretches of reference, with no step decoded | `getRunsForRange`                  | [Runs](runs.md)                                 |
 | The same for a fold, its small changes folded away        | `getRunsForRange` with `threshold` | [Runs for a fold](runs.md#runs-for-a-fold)      |

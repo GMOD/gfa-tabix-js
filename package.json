@@ -70,6 +70,7 @@
   },
   "devDependencies": {
     "@gmod/tabix": "^3.13.4",
+    "@jbrowse/graph-fold": "^6.3.2",
     "@types/node": "^26.6.11",
     "git-cliff": "^2.14.2",
     "oxfmt": "^0.82.0",

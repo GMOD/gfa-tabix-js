@@ -152,8 +152,15 @@ export const refuseRevisited = (revisited: number | undefined) =>
   revisited === 0
     ? undefined
     : new RunsRefusedError(
-        `The walk file's header states ${revisited === undefined ? 'no revisited:i:' : `revisited:i:${revisited}`}, and runs are read only from a file stating revisited:i:0; cut the window instead`,
+        `The walk file's header states ${revisited === undefined || Number.isNaN(revisited) ? 'no revisited:i:' : `revisited:i:${revisited}`}, and runs are read only from a file stating revisited:i:0; cut the window instead`,
       )
+
+// The header's holes on one sequence, in order
+export const holesOf = (holes: Hole[], refName: string) =>
+  holes
+    .filter(h => h.refName === refName)
+    .map(({ start, end }) => ({ start, end }))
+    .sort((a, b) => a.start - b.start)
 
 // A stretch, as one piece's steps along its tile's R from position `a` to
 // `b` in the walk's order
@@ -1260,10 +1267,7 @@ function runsTables(
     refName,
     drawn,
     revisited,
-    holes: holes
-      .filter(h => h.refName === refName)
-      .map(({ start, end }) => ({ start, end }))
-      .sort((a, b) => a.start - b.start),
+    holes: holesOf(holes, refName),
     reference: {
       names,
       starts: Float64Array.from(starts),

@@ -32,17 +32,15 @@ const walks = new WalkFile({
   walksUrl:
     'https://jbrowse.org/demos/hprc/hprc-v2.1-mc-grch38-f8.GRCh38.walks.gz',
 })
-const { tables, refName } = await walks.getGraphForRange(
-  'chr6',
-  160_614_797,
-  160_647_758,
-  { haplotypes: ['HG00097', 'HG00133'], contained: true },
-)
+const cut = await walks.getGraphForRange('chr6', 160_614_797, 160_647_758, {
+  haplotypes: ['HG00097', 'HG00133'],
+  contained: true,
+})
 ```
 
-- `tables` has the nodes and links of the region and the walks through them, the
-  reference's first, as typed arrays. A haplotype has a walk for each contig, or
-  piece of a contig, in the region
+- `cut.tables` has the nodes and links of the region and the walks through them,
+  the reference's first, as typed arrays. A haplotype has a walk for each
+  contig, or piece of a contig, in the region
 - `contained: true` splits a walk where it goes on to reference outside the
   region, which [simplifying the graph](#simplify-the-graph) needs
 - Coordinates are 0-based half-open, as in BED
@@ -67,36 +65,14 @@ about 15,000 nodes to 13.
 npm install @jbrowse/graph-fold
 ```
 
-Pass it the `tables` of a read:
+`foldGraphInput` turns a read into what graph-fold takes:
 
 ```ts
-import { fragmentRuns, panSNHaplotypeOrSample } from '@gmod/gfa-tabix'
+import { foldGraphInput } from '@gmod/gfa-tabix'
 import { foldGraph } from '@jbrowse/graph-fold'
 
-const { nodes, walks: paths, revisited } = tables
-// where each walk goes past its two ends, so that a deletion across the edge of
-// the region has its size
-const { before, after } = fragmentRuns(tables, refName, []).walks
-const fold = foldGraph(
-  nodes.names.map((name, i) => ({
-    name,
-    sequenceLength: nodes.lengths[i],
-    // a stretch read as a length, without its nodes: see Large regions
-    lengthOnly: nodes.placeholders?.[i] === 1,
-  })),
-  paths.names.map((name, w) => ({
-    name,
-    // counts the walks of one haplotype once
-    haplotype: panSNHaplotypeOrSample(name),
-    indexOfFirstBase: paths.starts[w],
-    sequence: Array.from(
-      paths.steps.subarray(paths.offsets[w], paths.offsets[w + 1]),
-      (node, k) =>
-        `${paths.reversed[paths.offsets[w] + k] ? '-' : ''}${nodes.names[node]}`,
-    ),
-  })),
-  { threshold: 1000, referenceRevisits: revisited, ends: { before, after } },
-)
+const { nodes, tracks, options } = foldGraphInput(cut)
+const fold = foldGraph(nodes, tracks, { ...options, threshold: 1000 })
 ```
 
 - `fold.nodes` and `fold.tracks` are the simplified graph and the distinct walks
@@ -132,8 +108,8 @@ and whether each was read in full. [Large genomic regions](docs/reads.md) has
 the limits and how to change them.
 
 To fold a region of megabases, read it with `getRunsForRange`, which returns
-stretches of the reference in place of nodes, and pass them to graph-fold's
-`foldRuns`. [Runs for a fold](docs/runs.md#runs-for-a-fold) has the code.
+stretches of the reference in place of nodes, and pass it to graph-fold's
+`foldRuns` ([Runs for a fold](docs/runs.md#runs-for-a-fold)).
 
 ## Docs
 

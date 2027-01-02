@@ -90,6 +90,7 @@ export { END_KINDS, RunsRefusedError, fragmentRuns } from './walkRuns.ts'
 export type { EndKind, WalkEnds, WalkRuns } from './walkRuns.ts'
 export type { RunsFoldedAway } from './foldedRuns.ts'
 export { ownRuns } from './ownRuns.ts'
+export { foldGraphInput, foldRunsInput } from './foldInput.ts'
 export { COUNT_REASONS, countReasons } from './walkCounts.ts'
 export type { CountColumns, CountReason, WalkCounts } from './walkCounts.ts'
 export {
