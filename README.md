@@ -9,9 +9,9 @@ walk through them.
 
 The package reads two kinds of file, in node and the browser:
 
-- **The walk file** holds each haplotype's route through the graph. `WalkFile`
-  reads it
-- **The GFA tabix file** holds the graph's segments and links with no walks.
+- **The walk file** holds nodes and each haplotype's path through them, called a
+  walk. It is enough to draw the haplotypes. `WalkFile` reads it
+- **The GFA tabix file** holds nodes and links, with no haplotype paths.
   `GfaTabixFile` reads it
 
 ![A stretch of chromosome 6 zooms out into each genome's route through it, as colored lines through shared pieces of DNA, one detouring through extra DNA and one skipping a part](docs/hero.svg)
