@@ -1,3 +1,14 @@
+## [14.11.1](https://github.com/GMOD/gfa-tabix-js/compare/v14.11.0...v14.11.1) (2027-01-02)
+
+### Bug Fixes
+
+- A read of runs holds the haplotypes that jump its window ([0f1ce3f](https://github.com/GMOD/gfa-tabix-js/commit/0f1ce3f1e1794246c79cb8f4b151ba9ebc8396f9))
+
+  - `abridged.haplotypes` of `getRunsForRange` counts a haplotype that leaves the
+    reference before the range and rejoins it after, as `getGraphForRange` does
+  - Such a haplotype named in `unabridged` is no longer listed in
+    `abridged.unmatched`, which is for names that no walk of the read has
+
 ## [14.11.0](https://github.com/GMOD/gfa-tabix-js/compare/v14.10.0...v14.11.0) (2027-01-02)
 
 ### Documentation
